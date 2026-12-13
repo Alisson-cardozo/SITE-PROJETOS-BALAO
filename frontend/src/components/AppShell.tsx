@@ -5,7 +5,7 @@ import { LogoCreditsModal, type LogoCreditPackageItem } from './LogoCreditsModal
 import type { NavItem } from '../config/userNavigation';
 import type { SystemSettings, User } from '../types';
 import { hasPaidAccess } from '../lib/access';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 
 const COLLAPSE_STORAGE_KEY = 'sidebar_collapsed';
 
@@ -14,7 +14,7 @@ interface AppShellProps {
   navGroups: NavItem[][];
   activeId: string;
   onSelect: (id: string) => void;
-  onLogout: () => void;
+  onLogout: (options?: { skipServer?: boolean }) => void;
   socialLinks?: SystemSettings | null;
   adminUnreadNotifs?: number;
   children: ReactNode;
@@ -129,10 +129,12 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
     if (!token) return;
 
     const sendHeartbeat = () => {
-      api.heartbeat(token).catch(() => {
-        // If the heartbeat fails (e.g. 401 Unauthorized because session was revoked/expired),
-        // trigger logout to clean client state and redirect to login screen
-        onLogout();
+      api.heartbeat(token).catch((err) => {
+        // Só encerra a sessão se o servidor explicitamente rejeitar o token (401/403).
+        // Quedas de rede ao reabrir o PWA/celular nunca devem deslogar o usuário.
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          onLogout({ skipServer: true });
+        }
       });
     };
 
@@ -348,7 +350,7 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
             </span>
           </button>
 
-          <button type="button" className="topbar-logout" onClick={onLogout}>
+          <button type="button" className="topbar-logout" onClick={() => onLogout()}>
             Sair
           </button>
         </div>

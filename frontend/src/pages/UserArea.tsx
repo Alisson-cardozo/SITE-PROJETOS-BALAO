@@ -414,7 +414,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       navGroups={navGroups}
       activeId={activeId}
       onSelect={handleSelect}
-      onLogout={() => void logout()}
+      onLogout={(opts) => void logout(opts)}
       socialLinks={systemSettings}
       adminUnreadNotifs={adminUnreadNotifs}
     >

@@ -295,10 +295,11 @@ export function LoginPage() {
             <span>E-mail</span>
             <input
               type="email"
+              name="email"
               autoFocus={inModal && mode === 'login'}
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-              autoComplete="email"
+              autoComplete={mode === 'login' ? 'username' : 'email'}
               required
             />
             {fieldErrors.email && <small className="auth-error">{fieldErrors.email}</small>}
@@ -308,6 +309,7 @@ export function LoginPage() {
             <span>Senha</span>
             <input
               type="password"
+              name="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
