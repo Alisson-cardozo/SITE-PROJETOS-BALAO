@@ -24,9 +24,7 @@ import {
 } from '../lib/painelPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { SendPainelEmailModal } from '../components/SendPainelEmailModal';
-import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
 import { PdfSplitPreview } from '../components/PdfSplitPreview';
-import { useLogoWatermark } from '../hooks/useLogoWatermark';
 import { ImageCropModal } from '../components/ImageCropModal';
 import { numericFieldProps } from '../lib/numericInput';
 import './EditorStudioPolish.css';
@@ -78,7 +76,6 @@ interface PainelWorkspaceProps {
 }
 
 export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWorkspaceProps = {}) {
-  const wm = useLogoWatermark('logo_painel');
   const draftData = (() => {
     try {
       const saved = window.localStorage.getItem('sistema-novo:draft:painel');
@@ -941,7 +938,6 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
       divisionCols,
       divisionRows,
       showNumbers,
-      watermarkDataUrl: wm.watermarkDataUrl,
       splitX,
       splitY,
     });
@@ -953,11 +949,6 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
     }
     setDownloadingPdf(true);
     setPdfError(null);
-    const allowed = await wm.authorizeLogoPrint();
-    if (!allowed) {
-      setDownloadingPdf(false);
-      return;
-    }
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
@@ -1807,7 +1798,6 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                     ))}
                   </div>
 
-                  <PdfWatermarkCard wm={wm} compact />
                   {pdfError ? <p className="mold-import-error">{pdfError}</p> : null}
                   <button type="button" className="mold-save-button" onClick={() => void handleDownloadPdf()} disabled={downloadingPdf}>
                     {downloadingPdf ? <Loader2 size={16} className="mold-import-spinner" /> : <Download size={16} />}
@@ -1933,7 +1923,6 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
           larguraCm={Number(larguraCm) || gridWidth * malhaCm}
           alturaCm={Number(alturaCm) || gridHeight * malhaCm}
           coresDistintas={countableColorSummary.length}
-          beforeBuild={wm.authorizeLogoPrint}
           buildPdfBlob={buildCurrentPdfBlob}
           onClose={() => setShowEmailModal(false)}
         />

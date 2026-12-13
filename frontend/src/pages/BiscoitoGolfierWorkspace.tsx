@@ -5,11 +5,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildBiscoitoPdf, buildBiscoitoPlotterPdf } from '../lib/biscoitoPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
-import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
-import { useLogoWatermark } from '../hooks/useLogoWatermark';
 
 export function BiscoitoGolfierWorkspace() {
-  const wm = useLogoWatermark('logo_biscoito');
   // Entradas de medidas (em cm)
   const [nome, setNome] = useState('Biscoito de Golfier');
   
@@ -471,8 +468,6 @@ export function BiscoitoGolfierWorkspace() {
 
   // Plotar Molde em Tamanho Real 1:1
   async function handlePlotarMolde() {
-    const allowed = await wm.authorizeLogoPrint();
-    if (!allowed) return;
     const blob = buildBiscoitoPlotterPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,
@@ -483,15 +478,12 @@ export function BiscoitoGolfierWorkspace() {
       areaTotalCm2,
       tacoCm: tacoCmEffective,
       bainhaCm: bainhaCmEffective,
-      watermarkDataUrl: wm.watermarkDataUrl,
     });
     downloadBlob(blob, `plotter-${slugifyFilename(nome || 'biscoito-golfier')}-escala-1-1.pdf`);
   }
 
   // Exportar PDF do Molde
   async function handleDownloadPdf() {
-    const allowed = await wm.authorizeLogoPrint();
-    if (!allowed) return;
     const blob = buildBiscoitoPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,
@@ -502,7 +494,6 @@ export function BiscoitoGolfierWorkspace() {
       areaTotalCm2,
       tacoCm: tacoCmEffective,
       bainhaCm: bainhaCmEffective,
-      watermarkDataUrl: wm.watermarkDataUrl,
     });
     downloadBlob(blob, `${slugifyFilename(nome || 'biscoito-golfier')}.pdf`);
   }
@@ -690,7 +681,6 @@ export function BiscoitoGolfierWorkspace() {
 
 
           <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <PdfWatermarkCard wm={wm} compact />
             <button type="button" className="mold-save-button" style={{ background: '#2563eb' }} onClick={() => void handlePlotarMolde()}>
               <Printer size={16} />
               Plotar Molde em Tamanho Real (1:1)

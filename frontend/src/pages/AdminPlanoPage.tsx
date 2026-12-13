@@ -41,26 +41,6 @@ const CREDIT_RULE_ITEMS: Array<{
     description: 'Cobra 1 crédito ao baixar ou enviar o PDF do leque / 1:1 com a logo própria.',
   },
   {
-    key: 'logo_bandeiras',
-    title: 'Bandeiras (Tacos) — Minha Logo',
-    description: 'Cobra 1 crédito ao baixar ou enviar o PDF da bandeira com a logo própria.',
-  },
-  {
-    key: 'logo_painel',
-    title: 'Painel e Letreiros — Minha Logo',
-    description: 'Cobra 1 crédito ao baixar ou enviar o PDF do painel com a logo própria.',
-  },
-  {
-    key: 'logo_lanternagem',
-    title: 'Lanternagem de Bojo — Minha Logo',
-    description: 'Cobra 1 crédito ao baixar ou enviar o PDF da lanternagem com a logo própria.',
-  },
-  {
-    key: 'logo_biscoito',
-    title: 'Biscoito de Golfier — Minha Logo',
-    description: 'Cobra 1 crédito ao baixar o PDF do biscoito com a logo própria.',
-  },
-  {
     key: 'fan_artwork',
     title: 'Colocar imagem no Leque (para criar riscado)',
     description: 'Recomendado desligado (Grátis). Só ligue se quiser cobrar crédito para subir imagem nos gomos.',

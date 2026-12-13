@@ -46,8 +46,6 @@ import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfEx
 import { numericFieldProps } from '../lib/numericInput';
 import { api, ApiError, sendPlotterEmail } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
-import { useLogoWatermark } from '../hooks/useLogoWatermark';
 import type { LanternaProject, LanternaProjectState } from '../types';
 
 const CELL_BASE_PX_DEFAULT = 14;
@@ -107,7 +105,6 @@ interface LanternagemBojoWorkspaceProps {
 
 export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWorkspaceProps) {
   const { token, user } = useAuth();
-  const wm = useLogoWatermark('logo_lanternagem');
   
   // Estado para armazenar e carregar o rascunho temporario da lanternagem
   const draftData = (() => {
@@ -1057,7 +1054,6 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
       showDivisaoLines,
       divisaoInterval,
       divisaoLineColor,
-      watermarkDataUrl: wm.watermarkDataUrl,
     });
   }
 
@@ -1067,11 +1063,6 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
     }
     setDownloadingPdf(true);
     setPdfError(null);
-    const allowed = await wm.authorizeLogoPrint();
-    if (!allowed) {
-      setDownloadingPdf(false);
-      return;
-    }
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
@@ -1111,11 +1102,6 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
     setMailError(null);
     setMailSuccess(null);
     try {
-      const allowed = await wm.authorizeLogoPrint();
-      if (!allowed) {
-        setSendingMail(false);
-        return;
-      }
       const blob = buildCurrentPdfBlob();
       const filename = `${slugifyFilename(nome || 'lanternagem-bojo')}.pdf`;
       const formData = new FormData();
@@ -1924,7 +1910,6 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
                 Gera um PDF de referencia pra contar/montar — capa com a contagem de cores numerada, e o desenho da
                 lanternagem com a linha de gomo e o numero de cada cor em cima.
               </p>
-              <PdfWatermarkCard wm={wm} compact />
               {pdfError ? <p className="mold-import-error">{pdfError}</p> : null}
               <button type="button" className="mold-save-button" onClick={() => void handleDownloadPdf()} disabled={downloadingPdf}>
                 {downloadingPdf ? <Loader2 size={16} className="mold-import-spinner" /> : <Download size={16} />}

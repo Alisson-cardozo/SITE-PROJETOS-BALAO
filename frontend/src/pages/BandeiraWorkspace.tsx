@@ -33,9 +33,7 @@ import {
   type BandeiraDivisionMode,
 } from '../lib/bandeiraPdf';
 import { SendBandeiraEmailModal } from '../components/SendBandeiraEmailModal';
-import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
 import { PdfSplitPreview } from '../components/PdfSplitPreview';
-import { useLogoWatermark } from '../hooks/useLogoWatermark';
 import { ImageCropModal } from '../components/ImageCropModal';
 import { numericFieldProps } from '../lib/numericInput';
 import './EditorStudioPolish.css';
@@ -87,7 +85,6 @@ interface BandeiraWorkspaceProps {
 }
 
 export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: BandeiraWorkspaceProps = {}) {
-  const wm = useLogoWatermark('logo_bandeiras');
   const draftData = (() => {
     try {
       const saved = window.localStorage.getItem('sistema-novo:draft:bandeira');
@@ -968,7 +965,6 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       coarseRows: realCoarseRows,
       tacoSizeCm,
       showNumbers,
-      watermarkDataUrl: wm.watermarkDataUrl,
       splitX: splitXReal,
       splitY: splitYReal,
     });
@@ -982,11 +978,6 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     }
     setDownloadingPdf(true);
     setPdfError(null);
-    const allowed = await wm.authorizeLogoPrint();
-    if (!allowed) {
-      setDownloadingPdf(false);
-      return;
-    }
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
@@ -1754,7 +1745,6 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 ))}
               </div>
 
-              <PdfWatermarkCard wm={wm} compact />
               {pdfError ? <p className="mold-import-error">{pdfError}</p> : null}
               <button type="button" className="mold-save-button" onClick={() => void handleDownloadPdf()} disabled={downloadingPdf}>
                 {downloadingPdf ? <Loader2 size={16} className="mold-import-spinner" /> : <Download size={16} />}
@@ -1779,7 +1769,6 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
           larguraCm={Number(larguraCm) || gridWidth}
           alturaCm={Number(alturaCm) || gridHeight}
           coresDistintas={colorSummary.length}
-          beforeBuild={wm.authorizeLogoPrint}
           buildPdfBlob={buildCurrentPdfBlob}
           onClose={() => setShowEmailModal(false)}
         />
