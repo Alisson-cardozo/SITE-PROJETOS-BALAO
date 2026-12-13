@@ -253,6 +253,9 @@ final class MoldController
             return ['errors' => $errors];
         }
 
+        $wizardConfigRaw = $request->input('wizard_config');
+        $wizardConfig = is_array($wizardConfigRaw) ? $wizardConfigRaw : null;
+
         return [
             'data' => [
                 'nome' => $nome,
@@ -260,6 +263,7 @@ final class MoldController
                 'quantidade_gomos' => (int) $quantidadeGomos,
                 'bainha_cm' => round((float) $bainhaCm, 2),
                 'pontos' => $pontos,
+                'wizard_config' => $wizardConfig,
             ],
         ];
     }

@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { BandeiraColorSummaryEntry } from './bandeiraImage';
-import { BG_LIGHT, BORDER_LIGHT, drawCaption, hexToRgb, MARGIN_CM, ptToCm, TEXT_BODY, TEXT_DARK, TEXT_MUTED } from './pdfDrawHelpers';
+import { BG_LIGHT, BORDER_LIGHT, drawCaption, drawPdfWatermark, hexToRgb, MARGIN_CM, ptToCm, TEXT_BODY, TEXT_DARK, TEXT_MUTED } from './pdfDrawHelpers';
 
 export interface LanternaPdfOptions {
   nome: string;
@@ -23,6 +23,8 @@ export interface LanternaPdfOptions {
   /** A cada quantas colunas cai 1 linha de divisao (largura total / N partes). */
   divisaoInterval: number;
   divisaoLineColor: string;
+  /** Data URL da logo (sistema ou cliente) para marca d'agua no PDF. */
+  watermarkDataUrl?: string | null;
 }
 
 const INFO_WIDTH_CM = 19;
@@ -181,6 +183,7 @@ function addLanternaPage(doc: jsPDF, options: LanternaPdfOptions, colorNumberMap
     drawDivisaoLines(doc, options.gridWidth, options.gridHeight, options.divisaoInterval, options.divisaoLineColor, cellCm, originX, originY);
   }
   drawCellNumbers(doc, options.colors, options.gridWidth, options.gridHeight, colorNumberMap, cellCm, originX, originY);
+  drawPdfWatermark(doc, options.watermarkDataUrl, pageWidthCm / 2, MARGIN_CM + CAPTION_H_CM + height / 2, Math.min(width, height) * 0.35, 0.16);
 }
 
 function renderInfoPage(doc: jsPDF, options: LanternaPdfOptions, pageWidthCm: number): number {
@@ -299,6 +302,7 @@ export function buildLanternaPdf(options: LanternaPdfOptions): Blob {
   });
   doc.setProperties({ title: `${options.nome} - Alisson Projetos` });
   renderInfoPage(doc, options, infoWidthCm);
+  drawPdfWatermark(doc, options.watermarkDataUrl, infoWidthCm / 2, infoHeightCm / 2, Math.min(infoWidthCm, infoHeightCm) * 0.42, 0.11);
 
   addLanternaPage(doc, options, colorNumberMap);
 

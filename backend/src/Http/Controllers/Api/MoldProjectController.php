@@ -228,6 +228,114 @@ final class MoldProjectController
         return Response::json(['ok' => true]);
     }
 
+    public function sendPlotterEmail(Request $request): Response
+    {
+        $user = $this->currentUser($request);
+        if ($user === null) {
+            return Response::json(['error' => 'Usuario nao encontrado.'], 404);
+        }
+
+        $recipientEmail = trim((string) ($request->input('recipient_email', '') ?: $request->input('client_email', '')));
+        if (!filter_var($recipientEmail, FILTER_VALIDATE_EMAIL)) {
+            return Response::json(['error' => 'Informe um e-mail valido da grafica ou do cliente.'], 422);
+        }
+
+        $recipientName = trim((string) $request->input('recipient_name', ''));
+        $projectName = trim((string) $request->input('project_name', 'Molde'));
+        $rollWidthCm = trim((string) $request->input('roll_width_cm', ''));
+        $totalLengthCm = trim((string) $request->input('total_length_cm', ''));
+        $gomos = trim((string) $request->input('gomos', ''));
+        $message = trim((string) $request->input('message', ''));
+
+        $uploaded = $_FILES['pdf'] ?? null;
+        if (!is_array($uploaded) || ($uploaded['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            return Response::json(['error' => 'Envie o PDF 1:1 do molde para anexar ao e-mail.'], 422);
+        }
+        if ((int) ($uploaded['size'] ?? 0) > self::MAX_PDF_SIZE_BYTES) {
+            return Response::json(['error' => 'PDF muito grande (limite de 15MB).'], 422);
+        }
+
+        $binary = file_get_contents((string) $uploaded['tmp_name']);
+        if ($binary === false || $binary === '') {
+            return Response::json(['error' => 'Nao foi possivel ler o PDF enviado.'], 500);
+        }
+
+        $safeBase = preg_replace('/[^A-Za-z0-9_\-.]/', '_', $projectName !== '' ? $projectName : 'molde');
+        $filename = $safeBase . '-plotter-1-1.pdf';
+        $senderName = trim((string) ($user['name'] ?? 'Alisson Projetos'));
+
+        $bodyLines = [];
+        $bodyLines[] = $recipientName !== '' ? "Ola, {$recipientName}!" : 'Ola!';
+        $bodyLines[] = '';
+        if ($message !== '') {
+            $bodyLines[] = $message;
+            $bodyLines[] = '';
+        } else {
+            $bodyLines[] = "Segue em anexo o molde \"{$projectName}\" pronto para impressao em plotter (escala real 1:1).";
+            $bodyLines[] = '';
+        }
+        $bodyLines[] = 'Resumo tecnico:';
+        $bodyLines[] = "- Projeto: {$projectName}";
+        if ($gomos !== '') {
+            $bodyLines[] = "- Quantidade de gomos: {$gomos}";
+        }
+        if ($rollWidthCm !== '' && $totalLengthCm !== '') {
+            $bodyLines[] = "- Bobina: {$rollWidthCm} cm x {$totalLengthCm} cm (Escala 1:1)";
+        }
+        $bodyLines[] = "- Enviado por: {$senderName}";
+        $bodyLines[] = '';
+        $bodyLines[] = 'Atenciosamente,';
+        $bodyLines[] = 'Alisson Projetos';
+
+        $e = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $greeting = $recipientName !== '' ? 'Ola, ' . $e($recipientName) . '!' : 'Ola!';
+        $msgHtml = $message !== ''
+            ? '<div style="background:#f4f6fb;border-left:3px solid #0d9488;border-radius:6px;padding:14px 18px;margin:16px 0;font-size:14px;line-height:1.6;color:#1f2937;white-space:pre-line;">' . $e($message) . '</div>'
+            : '<p style="font-size:14px;line-height:1.6;color:#374151;">Segue em anexo o molde <strong>' . $e($projectName) . '</strong> pronto para impressao em plotter (escala real 1:1).</p>';
+
+        $html = <<<HTML
+<!doctype html>
+<html lang="pt-BR">
+<body style="margin:0;padding:24px;background:#f3f4f6;font-family:Segoe UI,Arial,sans-serif;color:#111827;">
+  <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e5e7eb;">
+    <div style="background:#0f172a;color:#ffffff;padding:20px 28px;">
+      <div style="font-size:18px;font-weight:700;">Alisson Projetos</div>
+      <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Arquivo 1:1 para Plotter em anexo</div>
+    </div>
+    <div style="padding:24px 28px;">
+      <p style="margin:0 0 12px;font-size:15px;font-weight:600;">{$greeting}</p>
+      {$msgHtml}
+      <table width="100%" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:13px;margin-top:12px;border-top:1px solid #e5e7eb;">
+        <tr><td style="color:#6b7280;">Projeto</td><td style="text-align:right;font-weight:600;">{$e($projectName)}</td></tr>
+        <tr><td style="color:#6b7280;">Escala</td><td style="text-align:right;font-weight:600;">1:1 (tamanho real)</td></tr>
+        <tr><td style="color:#6b7280;">Bobina / Comprimento</td><td style="text-align:right;font-weight:600;">{$e($rollWidthCm)} cm x {$e($totalLengthCm)} cm</td></tr>
+        <tr><td style="color:#6b7280;">Enviado por</td><td style="text-align:right;font-weight:600;">{$e($senderName)}</td></tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>
+HTML;
+
+        try {
+            Mailer::send($recipientEmail, "Molde para impressao (1:1): {$projectName}", [
+                'body' => implode("\n", $bodyLines),
+                'html' => $html,
+                'files' => [
+                    [
+                        'filename' => $filename,
+                        'contentType' => 'application/pdf',
+                        'contentBase64' => base64_encode($binary),
+                    ],
+                ],
+            ]);
+        } catch (Throwable $exception) {
+            return Response::json(['error' => 'Nao foi possivel enviar o e-mail: ' . $exception->getMessage()], 502);
+        }
+
+        return Response::json(['ok' => true]);
+    }
+
     /**
      * @param array<string, mixed> $project
      */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Trash2, Users, DollarSign, CheckCircle2, Clock, Search, Filter, Hammer } from 'lucide-react';
+import { Loader2, Trash2, Users, CheckCircle2, Clock, Search, Filter } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { isExpired } from '../lib/access';
 import { useAuth } from '../lib/auth';
@@ -480,10 +480,6 @@ export function AdminUsersPage() {
     expired: 0,
     pending: 0,
     blocked: 0,
-    monthly_billing: 0,
-    molds_sold_total: 0,
-    molds_billing: 0,
-    total_billing: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -546,10 +542,11 @@ export function AdminUsersPage() {
       const response = await api.adminListUsers(token);
       setUsers(response.data);
       setStats({
-        ...response.stats,
-        molds_sold_total: response.stats.molds_sold_total ?? 0,
-        molds_billing: response.stats.molds_billing ?? 0,
-        total_billing: response.stats.total_billing ?? 0,
+        total: response.stats.total,
+        active: response.stats.active,
+        expired: response.stats.expired,
+        pending: response.stats.pending,
+        blocked: response.stats.blocked,
       });
 
       // Carregar os planos na mesma request sequencial
@@ -654,40 +651,11 @@ export function AdminUsersPage() {
         {/* Header da Página */}
         <div className="bandeira-panel-header" style={{ marginBottom: '24px', borderBottom: '1px solid #1f293d', paddingBottom: '16px' }}>
           <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#f7fafc', margin: 0 }}>Gerenciamento de Clientes</h2>
-          <p style={{ color: '#a0aec0', margin: '4px 0 0 0', fontSize: '14px' }}>Gerencie acessos, planos e visualize o faturamento mensal real.</p>
+          <p style={{ color: '#a0aec0', margin: '4px 0 0 0', fontSize: '14px' }}>Gerencie acessos, planos, validações e contas dos usuários cadastrados.</p>
         </div>
 
-        {/* Dashboard de Métricas / Faturamento */}
+        {/* Resumo de Contas (sem valores financeiros — faturamento fica na aba Dashboard) */}
         <div className="admin-stats-grid">
-
-          {/* Card Acessos / Planos */}
-          <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #1e3c72 0%, #2a5298 100%)', border: 'none' }}>
-            <div className="admin-stat-info">
-              <span className="admin-stat-label" style={{ color: '#cbd5e0' }}>Acessos / Planos (Mês)</span>
-              <h3 className="admin-stat-value">{formatCurrency(stats.monthly_billing)}</h3>
-            </div>
-            <div className="admin-stat-icon"><DollarSign size={22} color="#9ae6b4" /></div>
-          </div>
-
-          {/* Card Vendas de Moldes */}
-          <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #2d1b4e 0%, #4a2a6e 100%)', border: 'none' }}>
-            <div className="admin-stat-info">
-              <span className="admin-stat-label" style={{ color: '#d6bcfa' }}>Vendas de Moldes (Mês)</span>
-              <h3 className="admin-stat-value">{formatCurrency(stats.molds_billing)}</h3>
-              <span className="admin-stat-sub" style={{ color: '#b794f4' }}>{stats.molds_sold_total} molde(s) vendido(s) no total</span>
-            </div>
-            <div className="admin-stat-icon"><Hammer size={22} color="#d6bcfa" /></div>
-          </div>
-
-          {/* Card Faturamento Total (planos + moldes) */}
-          <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #1a3c2e 0%, #256e4a 100%)', border: 'none' }}>
-            <div className="admin-stat-info">
-              <span className="admin-stat-label" style={{ color: '#c6f6d5' }}>Faturamento Total (Mês)</span>
-              <h3 className="admin-stat-value">{formatCurrency(stats.total_billing)}</h3>
-              <span className="admin-stat-sub" style={{ color: '#9ae6b4' }}>Planos + Moldes</span>
-            </div>
-            <div className="admin-stat-icon"><DollarSign size={22} color="#9ae6b4" /></div>
-          </div>
 
           {/* Card Ativos */}
           <div className="admin-stat-card">

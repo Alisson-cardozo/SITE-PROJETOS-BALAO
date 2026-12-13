@@ -50,10 +50,32 @@ export interface TutorialConfig {
   video_url: string;
 }
 
+export type CreditRuleKey =
+  | 'logo_molde_tacos'
+  | 'logo_molde_leque'
+  | 'logo_bandeiras'
+  | 'logo_painel'
+  | 'logo_lanternagem'
+  | 'logo_biscoito'
+  | 'fan_artwork';
+
+export type CreditRules = Record<CreditRuleKey, boolean>;
+
+export const DEFAULT_CREDIT_RULES: CreditRules = {
+  logo_molde_tacos: true,
+  logo_molde_leque: true,
+  logo_bandeiras: true,
+  logo_painel: true,
+  logo_lanternagem: true,
+  logo_biscoito: true,
+  fan_artwork: false,
+};
+
 export interface SystemSettings {
   telegram: string | null;
   instagram: string | null;
   whatsapp: string | null;
+  github?: string | null;
   /** Link do canal do YouTube (mostrado pros clientes verem as funcionalidades). */
   youtube: string | null;
   /** Exigir validação de telefone (portão obrigatório) — só se o admin ligar. */
@@ -70,6 +92,8 @@ export interface SystemSettings {
   no_plan_msg_text: string | null;
   no_plan_msg_delay_min: number;
   no_plan_msg_repeat_min: number;
+  /** Regras configuraveis de cobranca de creditos por funcionalidade/aba. */
+  credit_rules?: CreditRules;
 }
 
 export interface Plano {
@@ -119,7 +143,7 @@ export type PagamentoMetodo = 'pix' | 'cartao';
 
 export interface Pagamento {
   id: number;
-  plano_id: number;
+  plano_id: number | null;
   valor: number;
   status: PagamentoStatus;
   /** Como foi cobrado. Pix gera qr_code; cartao resolve na hora (sem QR). */
@@ -229,6 +253,32 @@ export interface MoldPlotterConfig {
   taco_configs: Record<'boca' | 'bojo' | 'bico', { partitions: MoldTacoPartitionData[] }>;
 }
 
+export interface SavedMoldWizardConfig {
+  taqSettings: import('./lib/gomoWizardEngine').TaqueamentoSettings;
+  coneHeights: number[];
+  printByModules: boolean;
+  rollWidthCm: number;
+  joinAllowanceCm: number;
+  printMode: import('./lib/gomoWizardEngine').PlotPrintMode;
+  thumb?: {
+    perimeter: number[];
+    heightAcum: number[];
+  };
+  summary: {
+    totalTacosPerGomo: number;
+    totalTacosAllGomos: number;
+    rowsCount: number;
+    effectiveMouthCols: number;
+    effectiveBellyCols: number;
+    effectiveTipCols: number;
+    larguraMaxGomoCm: number;
+    alturaCheioCm: number;
+    diametroBocaCm: number;
+    totalLengthCm: number;
+    piecesCount: number;
+  };
+}
+
 export interface MoldSummary {
   id: number;
   nome: string;
@@ -238,6 +288,7 @@ export interface MoldSummary {
   altura_total_cm: number;
   pontos_count: number;
   pontos: MoldPoint[];
+  wizard_config?: SavedMoldWizardConfig | null;
   created_by: MoldUserRef;
   updated_by: MoldUserRef;
   created_at: string;
@@ -255,6 +306,7 @@ export interface MoldPayload {
   quantidade_gomos: number;
   bainha_cm: number;
   pontos: MoldPoint[];
+  wizard_config?: SavedMoldWizardConfig | null;
 }
 
 /** Modelo de referencia so pra preview 3D (aba "3D e Fotos") — separado dos
@@ -474,6 +526,8 @@ export interface LanternaProjectState {
   gridGomos: number;
   gridLanternasPorGomo: number;
   gridLanternasSubindo: number;
+  /** Distancia vertical real (cm) entre uma lanterna e outra subindo/descendo (ex: 30 cm), usada em escala real no 3D. */
+  distanciaVerticalCm?: number;
   bolinha?: boolean;
   showFineGrid?: boolean;
   fineGridColor?: string;
@@ -621,12 +675,39 @@ export interface SolicitacaoPedido {
   qr_code_base64: string | null;
   created_at?: string | null;
   paid_at?: string | null;
+  entregue_at?: string | null;
+  taco_config_json?: {
+    tipo: 'unico' | 'progressivo';
+    tamanho_unico: number;
+    partes: Array<{ tacosPorGomo: number; tacosSubindo: number; tamanhoTaco?: number }>;
+    print_settings?: {
+      formato?: 'plotter' | 'a4' | 'a3';
+      roll_width_cm?: number;
+      print_mode?: 'economy' | 'whole';
+      join_allowance_cm?: number;
+      incluir_fatiados?: boolean;
+    };
+  } | null;
 }
 
 export interface AdminSolicitacaoConfig {
   valor_metro: number;
   video_url: string | null;
   ativo?: boolean;
+}
+
+export interface SolicitacaoPedidoAdminRow {
+  id: number;
+  modelo_nome: string;
+  tamanho_cm: number;
+  gomos: number;
+  bainha_cm: number;
+  valor: number;
+  email: string;
+  status: SolicitacaoStatus;
+  chave_unica: string | null;
+  created_at: string | null;
+  paid_at: string | null;
 }
 
 /** Consulta de chave pelo admin: mostra se o molde foi entregue e qual é. */
@@ -743,4 +824,239 @@ export interface Notificacao {
   dados: NotificacaoDados | null;
   lida: boolean;
   created_at: string;
+}
+
+export interface AdminDashboardResumo {
+  planos_mes: number;
+  planos_total: number;
+  planos_qtd_mes: number;
+  planos_qtd_total: number;
+  creditos_mes: number;
+  creditos_total: number;
+  creditos_pacotes_total: number;
+  creditos_unidades_total: number;
+  moldes_mes: number;
+  moldes_total: number;
+  moldes_qtd_mes: number;
+  moldes_qtd_total: number;
+  loja_mes: number;
+  loja_total: number;
+  loja_qtd_total: number;
+  prestadores_mes?: number;
+  prestadores_total?: number;
+  prestadores_qtd_total?: number;
+  faturamento_mes: number;
+  faturamento_total: number;
+  clientes_total: number;
+  clientes_ativos: number;
+  clientes_comprando: number;
+  clientes_nao_comprando: number;
+}
+
+export interface AdminDashboardBuyer {
+  user_id: number | null;
+  name: string;
+  email: string;
+  cadastrado: boolean;
+  status: string;
+  plano_nome: string | null;
+  logo_credits: number;
+  planos_valor: number;
+  creditos_valor: number;
+  moldes_valor: number;
+  loja_valor: number;
+  total_gasto: number;
+  total_compras: number;
+  ultima_compra_at: string | null;
+  tipos: string[];
+}
+
+export interface AdminDashboardNonBuyer {
+  user_id: number;
+  name: string;
+  email: string;
+  status: string;
+  email_verified: boolean;
+  has_pending_payment: boolean;
+  is_online: boolean;
+  plano_nome: string | null;
+  access_expires_at: string | null;
+  created_at: string | null;
+  last_activity: string | null;
+}
+
+export interface AdminDashboardData {
+  resumo: AdminDashboardResumo;
+  comprando: AdminDashboardBuyer[];
+  nao_comprando: AdminDashboardNonBuyer[];
+}
+
+export type ServiceProviderType =
+  | 'projeto_taqueado'
+  | 'projeto_riscado'
+  | 'impressao_molde_taqueado'
+  | 'impressao_molde_riscado';
+
+export interface ServiceProviderProfile {
+  id: number;
+  user_id: number;
+  user_name?: string | null;
+  nome: string;
+  email: string;
+  whatsapp: string;
+  whatsapp_digits: string;
+  cidade_uf: string | null;
+  descricao: string | null;
+  valor_base: number;
+  servicos: ServiceProviderType[];
+  status: 'pending_payment' | 'active' | 'expired' | 'inactive';
+  is_active_monthly: boolean;
+  monthly_expires_at: string | null;
+  created_at: string | null;
+}
+
+export interface ServiceProviderPayment {
+  id: number;
+  provider_id: number;
+  valor: number;
+  dias_acesso: number;
+  metodo: string;
+  status: string;
+  qr_code: string | null;
+  qr_code_base64: string | null;
+  paid_at: string | null;
+  created_at: string | null;
+}
+
+export interface ServiceProviderConfig {
+  valor_mensal: number;
+  dias_ciclo: number;
+  mp_public_key: string | null;
+  dev_mode: boolean;
+}
+
+export type AffiliateCommissionType = 'percent' | 'fixed';
+
+export interface AffiliateConfig {
+  commission_type: AffiliateCommissionType;
+  commission_value: number;
+  min_withdrawal: number;
+}
+
+export interface AffiliateReferral {
+  id: number;
+  name: string;
+  email_masked: string;
+  status: string;
+  plano_ativado: boolean;
+  plano_nome: string | null;
+  plano_valor: number | null;
+  commission_amount: number;
+  created_at: string;
+  activated_at: string | null;
+}
+
+export interface AffiliateWithdrawal {
+  id: number;
+  amount: number;
+  pix_type: string | null;
+  pix_key: string;
+  holder_name: string;
+  whatsapp?: string | null;
+  receipt_data?: string | null;
+  status: 'pending' | 'paid' | 'rejected';
+  admin_note: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface AffiliateMeData {
+  config: AffiliateConfig;
+  profile: {
+    affiliate_code: string;
+    referral_link: string;
+    affiliate_registered_at: string | null;
+    pix_type: string;
+    pix_key: string;
+    holder_name: string;
+    holder_document: string;
+    whatsapp: string;
+    stats: {
+      total_referrals: number;
+      activated_referrals: number;
+      total_earned: number;
+      total_pending: number;
+      total_paid: number;
+      available_balance: number;
+    };
+  };
+  referrals: AffiliateReferral[];
+  withdrawals: AffiliateWithdrawal[];
+}
+
+export interface AdminAffiliateRow {
+  user_id: number;
+  name: string;
+  email: string;
+  affiliate_code: string;
+  affiliate_registered_at: string | null;
+  pix_type: string | null;
+  pix_key: string | null;
+  holder_name: string | null;
+  holder_document: string | null;
+  whatsapp: string | null;
+  total_referrals: number;
+  activated_referrals: number;
+  total_earned: number;
+  total_pending: number;
+  total_paid: number;
+  available_balance: number;
+}
+
+export interface AdminAffiliateWithdrawal {
+  id: number;
+  affiliate_user_id: number;
+  affiliate_name: string;
+  affiliate_email: string;
+  affiliate_whatsapp: string | null;
+  amount: number;
+  pix_type: string | null;
+  pix_key: string;
+  holder_name: string;
+  holder_document: string | null;
+  receipt_data?: string | null;
+  status: 'pending' | 'paid' | 'rejected';
+  admin_note: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface AdminAffiliateCommission {
+  id: number;
+  affiliate_user_id: number;
+  affiliate_name: string;
+  referred_user_id: number;
+  referred_name: string;
+  referred_email: string;
+  plano_nome: string;
+  plano_valor: number;
+  commission_type: AffiliateCommissionType;
+  commission_rate: number;
+  commission_amount: number;
+  created_at: string;
+}
+
+export interface AdminAffiliateOverview {
+  config: AffiliateConfig;
+  summary: {
+    total_affiliates: number;
+    total_referrals: number;
+    total_activated: number;
+    total_commissions: number;
+    total_pending_withdrawals: number;
+    total_paid_withdrawals: number;
+  };
+  affiliates: AdminAffiliateRow[];
+  withdrawals: AdminAffiliateWithdrawal[];
+  commissions: AdminAffiliateCommission[];
 }

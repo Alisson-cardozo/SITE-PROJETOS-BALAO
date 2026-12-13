@@ -1,9 +1,14 @@
-import { useState, useMemo, useSyncExternalStore, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import { useAuth, ApiError } from '../lib/auth';
-import { Smartphone, X, Download, Trophy } from 'lucide-react';
-import { getPwaInstallState, promptPwaInstall, subscribePwaInstall } from '../lib/pwaInstall';
+import { ArrowRight, Bot, Gift, Menu, Smartphone, Sparkles, X } from 'lucide-react';
+import { isStandaloneDisplay } from '../lib/pwaInstall';
 import { api } from '../lib/api';
-import type { PlanoPublic } from '../types';
+import type { AffiliateConfig, Comunicado, PlanoPublic, ServiceProviderProfile } from '../types';
+import { PushActivationCard } from '../components/PushActivationCard';
+import { ComunicadoPopupModal } from '../components/ComunicadoPopupModal';
+import { LandingShowcase } from '../components/LandingShowcase';
+import type { PublicSocialLinksData } from '../components/EcoCommitmentFooter';
+import './LandingPage.css';
 
 type Mode = 'login' | 'register';
 
@@ -14,14 +19,47 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // PWA and Ranking state
-  const pwaState = useSyncExternalStore(subscribePwaInstall, getPwaInstallState, getPwaInstallState);
-  const [showPwaPromo, setShowPwaPromo] = useState(() => localStorage.getItem('plotar_pwa_dismissed') !== '1');
+  // PWA/Notificações corner card + Pop-up de comunicado (mesmo deslogado)
+  const [showCornerCard, setShowCornerCard] = useState(() => localStorage.getItem('plotar_pwa_dismissed') !== '1');
+  const [cornerHiddenForever, setCornerHiddenForever] = useState(false);
+  const [publicComm, setPublicComm] = useState<Pick<Comunicado, 'id' | 'titulo' | 'conteudo'> | null>(null);
   const [publicPlanos, setPublicPlanos] = useState<PlanoPublic[]>([]);
+  const [publicProviders, setPublicProviders] = useState<ServiceProviderProfile[]>([]);
+  const [affiliateConfig, setAffiliateConfig] = useState<AffiliateConfig | null>(null);
+  const [socialLinks, setSocialLinks] = useState<PublicSocialLinksData | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [referralCode, setReferralCode] = useState<string>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const fromUrl = (p.get('ref') || '').trim();
+      if (fromUrl) {
+        localStorage.setItem('alisson_affiliate_ref', fromUrl);
+        return fromUrl;
+      }
+      return (localStorage.getItem('alisson_affiliate_ref') || '').trim();
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const fromUrl = (p.get('ref') || '').trim();
+    if (fromUrl) {
+      setReferralCode(fromUrl);
+      try {
+        localStorage.setItem('alisson_affiliate_ref', fromUrl);
+      } catch {}
+      setMode('register');
+    }
+  }, []);
 
   useEffect(() => {
     api.listPublicPlanos()
@@ -31,26 +69,110 @@ export function LoginPage() {
       .catch(() => {
         // ignore fetch failures on login screen
       });
+    api.getPublicSocialLinks()
+      .then((res) => {
+        setSocialLinks(res.data);
+      })
+      .catch(() => {});
+    api.publicProviders()
+      .then((res) => {
+        setPublicProviders(res.data);
+      })
+      .catch(() => {});
+    api.publicAffiliateConfig()
+      .then((res) => {
+        setAffiliateConfig(res.data);
+      })
+      .catch(() => {});
   }, []);
 
-  // Filter plans configured to show in ranking, sorted descending by override count
-  const rankedPlanos = useMemo(() => {
-    return publicPlanos
-      .filter((p) => p.show_in_ranking === true)
-      .sort((a, b) => (b.sales_override_count ?? 0) - (a.sales_override_count ?? 0));
-  }, [publicPlanos]);
-
-  async function handlePwaInstall() {
+  const markPublicSeen = useCallback((id: number) => {
     try {
-      await promptPwaInstall();
-    } catch (err) {
-      console.error('Failed to trigger PWA prompt', err);
+      localStorage.setItem(`seen_public_comm_${id}`, '1');
+    } catch {
+      // ignore storage errors
     }
+  }, []);
+
+  const openPublicComunicado = useCallback(async (id: number, fallback?: { titulo?: string; conteudo?: string }) => {
+    try {
+      const res = await api.getPublicComunicadoById(id);
+      if (res.data) {
+        setPublicComm(res.data);
+        return;
+      }
+    } catch {
+      // fallback abaixo se ja vier no payload do push
+    }
+    if (fallback?.titulo && fallback?.conteudo) {
+      setPublicComm({ id, titulo: fallback.titulo, conteudo: fallback.conteudo });
+    }
+  }, []);
+
+  useEffect(() => {
+    // 1. Abertura direta via notificacao push (/?comunicado=123)
+    const params = new URLSearchParams(window.location.search);
+    const commParam = Number(params.get('comunicado') || '0');
+    if (commParam > 0) {
+      void openPublicComunicado(commParam);
+    }
+
+    // 2. Se o app esta instalado ou notificacoes ativas, verifica comunicado recente
+    const checkLatestIfSubscribed = async () => {
+      const notifGranted = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+      if (!isStandaloneDisplay() && !notifGranted) return;
+      try {
+        const res = await api.getPublicLatestComunicado();
+        const c = res.data;
+        if (c && localStorage.getItem(`seen_public_comm_${c.id}`) !== '1') {
+          setPublicComm(c);
+        }
+      } catch {
+        // silencioso
+      }
+    };
+
+    void checkLatestIfSubscribed();
+    const timer = window.setInterval(() => void checkLatestIfSubscribed(), 30000);
+    const onFocus = () => void checkLatestIfSubscribed();
+    window.addEventListener('focus', onFocus);
+
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; payload?: { data?: Record<string, unknown>; title?: string; body?: string }; data?: Record<string, unknown> } | null;
+      if (!msg) return;
+      const d = msg.payload?.data ?? msg.data;
+      const cid = Number(d?.comunicado_id ?? 0);
+      if ((msg.type === 'PUSH_RECEIVED' || msg.type === 'OPEN_COMUNICADO') && cid > 0) {
+        void openPublicComunicado(cid, {
+          titulo: typeof d?.titulo === 'string' ? d.titulo : msg.payload?.title,
+          conteudo: typeof d?.conteudo === 'string' ? d.conteudo : msg.payload?.body,
+        });
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+    };
+  }, [openPublicComunicado]);
+
+  function handleDismissCornerCard() {
+    setShowCornerCard(false);
+    localStorage.setItem('plotar_pwa_dismissed', '1');
   }
 
-  function handleDismissPwaPromo() {
-    setShowPwaPromo(false);
-    localStorage.setItem('plotar_pwa_dismissed', '1');
+  function handleClosePublicComunicado() {
+    if (publicComm) {
+      markPublicSeen(publicComm.id);
+    }
+    setPublicComm(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('comunicado')) {
+      url.searchParams.delete('comunicado');
+      window.history.replaceState({}, '', url.toString());
+    }
   }
 
   function switchMode(nextMode: Mode) {
@@ -70,13 +192,18 @@ export function LoginPage() {
       return;
     }
 
+    if (mode === 'register' && !acceptedTerms) {
+      setFieldErrors({ terms: 'Você precisa aceitar o Compromisso com a Segurança e o Meio Ambiente para criar sua conta.' });
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
       if (mode === 'login') {
         await login(email, password);
       } else {
-        await register(name, email, password);
+        await register(name, email, password, acceptedTerms, referralCode);
       }
     } catch (error) {
       if (error instanceof ApiError) {
@@ -92,187 +219,439 @@ export function LoginPage() {
     }
   }
 
+  function goToAuth(targetMode: Mode) {
+    switchMode(targetMode);
+    setMobileMenuOpen(false);
+    setAuthModalOpen(true);
+  }
+
+  function renderAuthCard(inModal = false) {
+    return (
+      <div className="auth-card" style={inModal ? { margin: 0, width: '100%', maxWidth: '100%' } : undefined}>
+        <div className="auth-brand" style={inModal ? { justifyContent: 'space-between', width: '100%' } : undefined}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <img src="/logo-badge.png" alt="Alisson Projetos" className="auth-brand-badge" />
+            <div>
+              <h1>Acessar Sistema</h1>
+              <p>Entre na sua conta ou cadastre-se em segundos.</p>
+            </div>
+          </div>
+          {inModal && (
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(false)}
+              aria-label="Fechar janela de acesso"
+              style={{ background: 'rgba(15,23,42,0.8)', border: '1px solid rgba(148,163,184,0.35)', color: '#cbd5e1', borderRadius: '8px', width: '34px', height: '34px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0 }}
+            >
+              <X size={17} />
+            </button>
+          )}
+        </div>
+
+        <div className="auth-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'login'}
+            className={mode === 'login' ? 'active' : ''}
+            onClick={() => switchMode('login')}
+          >
+            Entrar
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'register'}
+            className={mode === 'register' ? 'active' : ''}
+            onClick={() => switchMode('register')}
+          >
+            Criar conta
+          </button>
+        </div>
+
+        <form className="auth-form" onSubmit={handleSubmit} noValidate>
+          {mode === 'register' && referralCode && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(52, 211, 153, 0.35)', color: '#6ee7b7', borderRadius: '9px', padding: '8px 11px', fontSize: '12px', fontWeight: 600 }}>
+              <Gift size={15} />
+              <span>Indicação de afiliado aplicada: <strong>{referralCode}</strong></span>
+            </div>
+          )}
+          {mode === 'register' && (
+            <label className="auth-field">
+              <span>Nome completo</span>
+              <input
+                type="text"
+                autoFocus={inModal}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                autoComplete="name"
+                required
+              />
+              {fieldErrors.name && <small className="auth-error">{fieldErrors.name}</small>}
+            </label>
+          )}
+
+          <label className="auth-field">
+            <span>E-mail</span>
+            <input
+              type="email"
+              autoFocus={inModal && mode === 'login'}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              autoComplete="email"
+              required
+            />
+            {fieldErrors.email && <small className="auth-error">{fieldErrors.email}</small>}
+          </label>
+
+          <label className="auth-field">
+            <span>Senha</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              required
+              minLength={mode === 'register' ? 8 : undefined}
+            />
+            {fieldErrors.password && <small className="auth-error">{fieldErrors.password}</small>}
+          </label>
+
+          {mode === 'register' && (
+            <label className="auth-field">
+              <span>Repita a senha</span>
+              <input
+                type="password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                autoComplete="new-password"
+                required
+                minLength={8}
+              />
+              {fieldErrors.confirmPassword && <small className="auth-error">{fieldErrors.confirmPassword}</small>}
+            </label>
+          )}
+
+          {mode === 'register' && (
+            <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.28)', borderRadius: '10px', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <strong style={{ fontSize: '12px', color: '#6ee7b7', letterSpacing: '0.02em' }}>
+                  Termo de Compromisso Ambiental e Segurança
+                </strong>
+                <button
+                  type="button"
+                  onClick={() => setTermsOpen((v) => !v)}
+                  style={{ background: 'none', border: 'none', color: '#7dd3fc', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer', padding: 0, textDecoration: 'underline' }}
+                >
+                  {termsOpen ? 'Ocultar termos' : 'Ler termos completos'}
+                </button>
+              </div>
+
+              {termsOpen && (
+                <div style={{ fontSize: '11.5px', color: '#cbd5e1', lineHeight: 1.5, background: 'rgba(2, 6, 23, 0.55)', borderRadius: '8px', padding: '10px', maxHeight: '150px', overflowY: 'auto', border: '1px solid rgba(148, 163, 184, 0.2)' }}>
+                  <p style={{ margin: '0 0 6px', fontWeight: 700, color: '#a7f3d0' }}>
+                    ALISSON PROJETOS — COMPROMISSO COM A SEGURANÇA E O MEIO AMBIENTE
+                  </p>
+                  <p style={{ margin: '0 0 6px' }}>
+                    O <strong>ALISSON PROJETOS</strong> apoia e valoriza exclusivamente a cultura do balão ecológico, sem fogo ou dispositivos incendiários, promovendo a arte, a criatividade e a preservação ambiental.
+                  </p>
+                  <p style={{ margin: '0 0 6px' }}>
+                    Não incentivamos práticas que coloquem em risco vidas, propriedades ou a natureza. Ao criar sua conta, você declara estar ciente e de acordo em utilizar a plataforma exclusivamente para fins ecológicos, artísticos e seguros.
+                  </p>
+                  <p style={{ margin: '0 0 6px' }}>
+                    Nosso compromisso está alinhado à <strong>Lei Federal nº 9.605/1998, Art. 42 (Lei de Crimes Ambientais)</strong>, que estabelece penalidades para atividades envolvendo balões que possam provocar incêndios.
+                  </p>
+                  <p style={{ margin: 0, fontWeight: 700, color: '#6ee7b7' }}>
+                    ALISSON PROJETOS — Nossa arte respeita a vida e o meio ambiente.
+                  </p>
+                </div>
+              )}
+
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '12px', color: '#e2e8f0', lineHeight: 1.45, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => {
+                    setAcceptedTerms(e.target.checked);
+                    if (e.target.checked) {
+                      setFieldErrors((prev) => {
+                        if (!prev.terms) return prev;
+                        const next = { ...prev };
+                        delete next.terms;
+                        return next;
+                      });
+                    }
+                  }}
+                  style={{ marginTop: '3px', accentColor: '#10b981', flexShrink: 0 }}
+                />
+                <span>
+                  Li e aceito os <strong>Termos de Compromisso com a Segurança e o Meio Ambiente</strong> (cultura exclusivamente ecológica, sem fogo — Lei nº 9.605/1998, Art. 42).
+                </span>
+              </label>
+              {fieldErrors.terms && <small className="auth-error">{fieldErrors.terms}</small>}
+            </div>
+          )}
+
+          {formError && <p className="auth-form-error">{formError}</p>}
+
+          <button type="submit" className="auth-submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar conta'}
+          </button>
+        </form>
+
+        {/* Botão chamativo da IA dentro do card de acesso */}
+        <a href="/solicitar-molde" className="lp-ai-spotlight-btn auth-molde-cta-v2">
+          <span className="lp-ai-btn-left">
+            <span className="lp-ai-icon-orb">
+              <Bot size={20} />
+            </span>
+            <span className="lp-ai-btn-copy">
+              <span className="lp-ai-tag-row">
+                <span className="lp-ai-dot" />
+                IA · Comprar Molde Avulso
+              </span>
+              <strong>Gerar Laudo com a IA</strong>
+              <small>Compre só o seu molde sem assinar o sistema</small>
+            </span>
+          </span>
+          <span className="lp-ai-action-pill">
+            Abrir IA <ArrowRight size={13} />
+          </span>
+        </a>
+      </div>
+    );
+  }
+
   return (
-    <div className="auth-screen">
+    <div className="lp-page">
       <div className="auth-glow auth-glow-a" aria-hidden="true" />
       <div className="auth-glow auth-glow-b" aria-hidden="true" />
       <div className="auth-glow auth-glow-c" aria-hidden="true" />
-      <img src="/logo-bg.webp" alt="" aria-hidden="true" className="auth-logo-watermark" />
-      
-      <div className="auth-container">
-        {/* Card de Formulario */}
-        <div className="auth-card">
-          <div className="auth-brand">
-            <img src="/logo-badge.png" alt="" className="auth-brand-badge" />
-            <div>
-              <h1>Alisson Projetos</h1>
-              <p>Acesse com sua conta de usuario ou administrador.</p>
-            </div>
-          </div>
 
-          <div className="auth-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'login'}
-              className={mode === 'login' ? 'active' : ''}
-              onClick={() => switchMode('login')}
-            >
-              Entrar
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'register'}
-              className={mode === 'register' ? 'active' : ''}
-              onClick={() => switchMode('register')}
-            >
+      {/* Top Navigation */}
+      <header className="lp-nav">
+        <div className="lp-nav-inner">
+          <a href="#topo" className="lp-brand">
+            <img src="/logo-badge.png" alt="Alisson Projetos" />
+            <div className="lp-brand-title">
+              <strong>Alisson Projetos</strong>
+              <span>Sistema Completo em Escala 1:1</span>
+            </div>
+          </a>
+
+          <nav className="lp-nav-links" aria-label="Navegação da landing page">
+            <a href="#ferramentas">Ferramentas</a>
+            <a href="#etapas">Todas as Etapas</a>
+            <a href="#ia-laudo">IA &amp; Laudo</a>
+            {publicPlanos.length > 0 && <a href="#planos">Planos</a>}
+            <a href="#prestadores">Serviços</a>
+            <a href="#afiliados">Seja Afiliado</a>
+          </nav>
+
+          <div className="lp-nav-actions">
+            <a href="/solicitar-molde" className="lp-nav-ai-pill">
+              <Bot size={15} /> IA · Gerar Laudo
+            </a>
+            <button type="button" className="lp-nav-login-btn" onClick={() => goToAuth('register')}>
               Criar conta
             </button>
           </div>
 
-          <form className="auth-form" onSubmit={handleSubmit} noValidate>
-            {mode === 'register' && (
-              <label className="auth-field">
-                <span>Nome completo</span>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  autoComplete="name"
-                  required
-                />
-                {fieldErrors.name && <small className="auth-error">{fieldErrors.name}</small>}
-              </label>
-            )}
-
-            <label className="auth-field">
-              <span>E-mail</span>
-              <input
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                autoComplete="email"
-                required
-              />
-              {fieldErrors.email && <small className="auth-error">{fieldErrors.email}</small>}
-            </label>
-
-            <label className="auth-field">
-              <span>Senha</span>
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                required
-                minLength={mode === 'register' ? 8 : undefined}
-              />
-              {fieldErrors.password && <small className="auth-error">{fieldErrors.password}</small>}
-            </label>
-
-            {mode === 'register' && (
-              <label className="auth-field">
-                <span>Repita a senha</span>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                />
-                {fieldErrors.confirmPassword && <small className="auth-error">{fieldErrors.confirmPassword}</small>}
-              </label>
-            )}
-
-            {formError && <p className="auth-form-error">{formError}</p>}
-
-            <button type="submit" className="auth-submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar conta'}
-            </button>
-          </form>
-
-          {/* Atalho pra página pública de molde sob encomenda (sem login) */}
-          <a href="/solicitar-molde" className="auth-molde-cta">
-            <span className="auth-molde-cta-icon">🤖</span>
-            <span className="auth-molde-cta-text">
-              <strong>Molde sob medida com nossa Inteligência Artificial</strong>
-              <small>Peça já — sem precisar de conta</small>
-            </span>
-          </a>
+          <button
+            type="button"
+            className="lp-nav-menu-toggle"
+            aria-label={mobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
+          </button>
         </div>
 
-        {/* Card do Ranking de Planos */}
-        {rankedPlanos.length > 0 && (
-          <div className="auth-ranking-card">
-            <div className="auth-ranking-title-area">
-              <h2>
-                <Trophy size={20} style={{ color: '#ffd700' }} />
-                Mais Vendidos
-              </h2>
-              <p>Os planos preferidos dos nossos clientes e parceiros.</p>
-            </div>
-
-            <div className="auth-ranking-list">
-              {rankedPlanos.map((plano, index) => {
-                const rank = index + 1;
-                const badgeClass = rank === 1 ? 'rank-1' : rank === 2 ? 'rank-2' : rank === 3 ? 'rank-3' : 'rank-default';
-                return (
-                  <div key={plano.id} className="auth-ranking-item">
-                    <div className={`auth-ranking-badge ${badgeClass}`}>
-                      {rank}º
-                    </div>
-                    <div className="auth-ranking-info">
-                      <span className="auth-ranking-name">{plano.nome}</span>
-                      <span className="auth-ranking-sold-count">
-                        🔥 {plano.sales_override_count} vendas realizadas
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+        {mobileMenuOpen && (
+          <div className="lp-mobile-drawer">
+            <a href="#ferramentas" onClick={() => setMobileMenuOpen(false)}>Ferramentas do Sistema</a>
+            <a href="#etapas" onClick={() => setMobileMenuOpen(false)}>Todas as Etapas</a>
+            <a href="#ia-laudo" onClick={() => setMobileMenuOpen(false)}>IA e Laudo Técnico</a>
+            {publicPlanos.length > 0 && (
+              <a href="#planos" onClick={() => setMobileMenuOpen(false)}>Planos</a>
+            )}
+            <a href="#prestadores" onClick={() => setMobileMenuOpen(false)}>Prestação de Serviços</a>
+            <a href="#afiliados" onClick={() => setMobileMenuOpen(false)}>Seja Afiliado</a>
+            <a href="/solicitar-molde" className="lp-nav-ai-pill" style={{ justifyContent: 'center' }}>
+              <Bot size={15} /> Acessar IA · Gerar Laudo
+            </a>
+            <button type="button" className="lp-nav-login-btn" onClick={() => goToAuth('register')}>
+              Criar conta
+            </button>
           </div>
         )}
-      </div>
+      </header>
 
-      {/* Card Flutuante PWA Promo */}
-      {showPwaPromo && pwaState.canPrompt && !pwaState.installed && (
-        <div className="pwa-promo-card">
-          <div className="pwa-promo-header">
-            <div className="pwa-promo-icon-wrapper">
-              <Smartphone size={20} />
+      {/* Hero + Acesso */}
+      <section id="topo" className="lp-hero">
+        <div className="lp-wrap">
+          <div className="lp-hero-grid">
+            {/* Esquerda: Apresentação + Botão IA + Métricas */}
+            <div className="lp-hero-copy">
+              <span className="lp-hero-badge">
+                <Sparkles size={14} /> O 1º Sistema Mais Completo do Mercado · Pioneiro em Projetos 1:1
+              </span>
+
+              <h1 className="lp-hero-title">
+                O primeiro e mais completo sistema para projetos de <span>balões ecológicos</span> em escala real 1:1
+              </h1>
+
+              <p className="lp-hero-sub">
+                Somos o <strong>primeiro sistema lançado no mercado</strong> para facilitar o dia a dia de quem trabalha com
+                projetos — e também a opção perfeita para <strong>quem quer um projeto mais em conta</strong>, seja no
+                plano completo ilimitado ou comprando apenas um molde avulso. Catálogo com mais de{' '}
+                <strong>500 modelos reais</strong>, taqueamento, leque, bandeiras, painéis LED, bojo, prestadores de
+                serviço, afiliados e estúdio 3D com vídeo.
+              </p>
+
+              {/* Balão da IA falando + Botão Principal para acessar a IA e comprar molde separado / gerar Laudo */}
+              <div className="lp-ai-speech-wrap">
+                <div className="lp-ai-avatar-ring" aria-hidden="true">
+                  <Bot size={22} />
+                </div>
+                <div className="lp-ai-speech-bubble">
+                  <strong>IA do Alisson Projetos:</strong> “Não quer assinar o sistema agora? Clique no botão abaixo para
+                  falar comigo — eu calculo suas medidas, gero o <strong>laudo</strong> e você pode{' '}
+                  <strong>comprar apenas o seu molde separadamente</strong>!”
+                </div>
+              </div>
+
+              <a href="/solicitar-molde" className="lp-ai-spotlight-btn">
+                <span className="lp-ai-btn-left">
+                  <span className="lp-ai-icon-orb">
+                    <Bot size={24} />
+                  </span>
+                  <span className="lp-ai-btn-copy">
+                    <span className="lp-ai-tag-row">
+                      <span className="lp-ai-dot" />
+                      Botão da Inteligência Artificial · Clique aqui
+                    </span>
+                    <strong>Medida e Laudo com nossa Inteligência Artificial</strong>
+                    <small>Acesse a IA para gerar seu laudo e comprar um molde avulso sem assinar plano</small>
+                  </span>
+                </span>
+                <span className="lp-ai-action-pill">
+                  Acessar IA <ArrowRight size={15} />
+                </span>
+              </a>
+
+              <div className="lp-hero-ctas">
+                <a href="#ferramentas" className="lp-btn-primary">
+                  Ver Ferramentas Reais <ArrowRight size={16} />
+                </a>
+                <a href="#etapas" className="lp-btn-ghost">
+                  Todas as Etapas do Sistema
+                </a>
+              </div>
+
+              <div className="lp-stats-grid">
+                <div className="lp-stat-box">
+                  <strong>500+</strong>
+                  <span>Modelos oficiais no catálogo</span>
+                </div>
+                <div className="lp-stat-box">
+                  <strong>1:1 Real</strong>
+                  <span>Plotagem pronta p/ gráfica e corte</span>
+                </div>
+                <div className="lp-stat-box">
+                  <strong>3D + Vídeo</strong>
+                  <span>Cenários Dia/Noite, Fogos e Bojo</span>
+                </div>
+                <div className="lp-stat-box">
+                  <strong>PWA App</strong>
+                  <span>Instalável no Android, iOS e PC</span>
+                </div>
+              </div>
             </div>
-            <button
-              type="button"
-              className="pwa-promo-close"
-              onClick={handleDismissPwaPromo}
-              aria-label="Fechar promoção de aplicativo"
-            >
-              <X size={16} />
-            </button>
-          </div>
 
-          <div className="pwa-promo-body">
-            <h3>Baixe o Aplicativo Celular</h3>
-            <p>
-              Instale o Alisson Projetos direto no seu aparelho. Ocupa menos espaço, funciona offline e abre sem barra do navegador!
-            </p>
+            {/* Direita: Login / Cadastro */}
+            <div id="acesso" className="lp-hero-auth-col">
+              {renderAuthCard(false)}
+            </div>
           </div>
+        </div>
+      </section>
 
-          <div className="pwa-promo-action">
-            <button
-              type="button"
-              className="pwa-promo-btn"
-              onClick={() => void handlePwaInstall()}
-            >
-              <Download size={14} />
-              <span>Instalar Aplicativo</span>
-            </button>
+      {/* Vitrine Interativa com todas as imagens reais, abas e etapas */}
+      <LandingShowcase
+        publicPlanos={publicPlanos}
+        publicProviders={publicProviders}
+        affiliateConfig={affiliateConfig}
+        socialLinks={socialLinks}
+        onGoRegister={() => goToAuth('register')}
+      />
+
+      {/* Card Flutuante no canto: Baixar Aplicativo + Ativar Notificações */}
+      {!cornerHiddenForever && (
+        showCornerCard ? (
+          <PushActivationCard
+            variant="floating"
+            showAppInstall
+            onClose={handleDismissCornerCard}
+            onAlreadyActive={() => setCornerHiddenForever(true)}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.removeItem('plotar_pwa_dismissed');
+              setShowCornerCard(true);
+            }}
+            style={{
+              position: 'fixed',
+              right: '16px',
+              bottom: '16px',
+              zIndex: 9000,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '10px 14px',
+              borderRadius: '999px',
+              border: '1px solid rgba(56, 189, 248, 0.45)',
+              background: 'rgba(15, 23, 42, 0.94)',
+              color: '#e0f2fe',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              boxShadow: '0 10px 25px rgba(0, 0, 0, 0.45)',
+            }}
+          >
+            <Smartphone size={15} color="#38bdf8" />
+            Baixar App e Notificações
+          </button>
+        )
+      )}
+
+      {/* Modal de Acesso ao clicar em Entrar / Criar conta */}
+      {authModalOpen && (
+        <div
+          onClick={() => setAuthModalOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9500,
+            background: 'rgba(2, 6, 23, 0.82)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            overflowY: 'auto',
+          }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: '450px' }}>
+            {renderAuthCard(true)}
           </div>
         </div>
       )}
+
+      {/* Pop-up de Comunicado mesmo quando o cliente ainda não fez login */}
+      {publicComm && <ComunicadoPopupModal comunicado={publicComm} onClose={handleClosePublicComunicado} />}
     </div>
   );
 }

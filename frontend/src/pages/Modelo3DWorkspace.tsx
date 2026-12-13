@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { AlertTriangle, Box, Building2, ChevronLeft, Cloud, Cookie, Download, Eye, EyeOff, Film, Flag, ImagePlus, Lightbulb, Loader2, Moon, PaintBucket, RotateCcw, Sparkles, Sun, Triangle, X } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { MoldSilhouettePreview } from '../components/MoldSilhouettePreview';
+import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
 import { LekWarpEditor, type WarpGrid } from '../components/LekWarpEditor';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { hexToRgb } from '../lib/colorMath';
-import { renderLanternaGridToImageFile } from '../lib/lanternaGrid';
 import type { LanternaProject } from '../types';
+import './Modelo3DWorkspace.css';
 
 interface MoldData {
   name?: string;
@@ -1339,7 +1339,15 @@ async function recordCanvasToMp4(
   return new Blob([buffer], { type: 'video/mp4' });
 }
 
-export function Modelo3DWorkspace() {
+export interface Modelo3DWorkspaceProps {
+  initialMoldKey?: string | null;
+  onInitialMoldKeyConsumed?: () => void;
+}
+
+export function Modelo3DWorkspace({
+  initialMoldKey = null,
+  onInitialMoldKeyConsumed,
+}: Modelo3DWorkspaceProps = {}) {
   const { token } = useAuth();
 
   const draft3D = (() => {
@@ -1356,7 +1364,14 @@ export function Modelo3DWorkspace() {
   const [modelsByCategory, setModelsByCategory] = useState<Record<string, MoldModel[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedMoldKey, setSelectedMoldKey] = useState<string>(() => draft3D?.selectedMoldKey ?? '');
+  const [selectedMoldKey, setSelectedMoldKey] = useState<string>(() => initialMoldKey ?? draft3D?.selectedMoldKey ?? '');
+
+  useEffect(() => {
+    if (initialMoldKey && currentData && currentData[initialMoldKey]) {
+      setSelectedMoldKey(initialMoldKey);
+      onInitialMoldKeyConsumed?.();
+    }
+  }, [initialMoldKey, currentData, onInitialMoldKeyConsumed]);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -1373,6 +1388,10 @@ export function Modelo3DWorkspace() {
   const [lanternaPickerError, setLanternaPickerError] = useState<string | null>(null);
   const [applyingLanternaId, setApplyingLanternaId] = useState<number | null>(() => draft3D?.applyingLanternaId ?? null);
   const [appliedLanternaLabel, setAppliedLanternaLabel] = useState<string | null>(() => draft3D?.appliedLanternaLabel ?? null);
+  const [lanternaBalloonHeightM, setLanternaBalloonHeightM] = useState<number>(12);
+  const [lanternaShowWireGrid, setLanternaShowWireGrid] = useState<boolean>(true);
+  const [lanternaSpacingCmInfo, setLanternaSpacingCmInfo] = useState<number | null>(null);
+  const [lanternaRowsInfo, setLanternaRowsInfo] = useState<number>(0);
 
   // Bandeira/Painel/Letreiro pendurados embaixo do balao -- so importa uma
   // imagem qualquer do celular/PC (igual "Subir imagem"), sem projeto salvo.
@@ -1456,7 +1475,12 @@ export function Modelo3DWorkspace() {
   // texMesh (que so serve pra "Subir imagem"/foto do balao inteiro).
   const lanternaMeshRef = useRef<THREE.Mesh | null>(null);
   const lanternaTextureRef = useRef<THREE.Texture | null>(null);
-  const lanternaGridRef = useRef<{ gridWidth: number; gridHeight: number } | null>(null);
+  const lanternaGridRef = useRef<{
+    colors: string[];
+    gridWidth: number;
+    gridHeight: number;
+    distanciaVerticalCm?: number;
+  } | null>(null);
 
   const bannerGroupRef = useRef<THREE.Group | null>(null);
 
@@ -1886,51 +1910,128 @@ export function Modelo3DWorkspace() {
       lanternaMeshRef.current = null;
     }
 
-    const texture = lanternaTextureRef.current;
     const grid = lanternaGridRef.current;
     const points = profilePointsRef.current;
-    if (!scene || !texture || !grid || points.length < 2) {
+    if (!scene || !grid || points.length < 2) {
       return;
     }
 
     let maxRadius = 0;
     let ringLocalY = points[0].y;
-    for (const p of points) {
+    let profileArcLength = 0;
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
       if (p.x > maxRadius) {
         maxRadius = p.x;
         ringLocalY = p.y;
       }
+      if (i > 0) {
+        profileArcLength += Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y);
+      }
     }
-    if (maxRadius <= 0) {
+    if (maxRadius <= 0 || profileArcLength <= 0) {
       return;
     }
 
-    const totalHeight = Math.max(0.001, points[points.length - 1].y - points[0].y);
     const ringWorldY = yOffsetRef.current + ringLocalY;
 
-    // Alarga pra fora tipo sininho/cupula, igual a franja penduarada na foto
-    // real (mais larga que o rabo do balao logo acima dela).
-    const topRadius = maxRadius;
-    const bottomRadius = maxRadius * 1.3;
-    const avgRadius = (topRadius + bottomRadius) / 2;
-    const circumference = 2 * Math.PI * avgRadius;
-    const aspect = grid.gridHeight / Math.max(1, grid.gridWidth);
-    const desiredHeight = circumference * aspect;
-    const skirtHeight = Math.min(Math.max(desiredHeight, totalHeight * 0.12), totalHeight * 0.45);
+    // Cilindro reto vertical pendurado exatamente da reta do bojo (equador mais largo) para baixo
+    const cylRadius = maxRadius * 1.015;
+    const circumference = 2 * Math.PI * cylRadius;
 
-    const skirtGeometry = new THREE.CylinderGeometry(topRadius, bottomRadius, skirtHeight, 60, 1, true);
+    // Escala real baseada no tamanho do balao (comprimento de gomo em metros):
+    // 1 cm real = profileArcLength / (tamanhoBalaoM * 100) em unidades 3D
+    const balloonSizeCm = Math.max(100, (lanternaBalloonHeightM || 12) * 100);
+    const worldPerCm = profileArcLength / balloonSizeCm;
+    const spacingCm = Math.max(1, grid.distanciaVerticalCm || 30);
+    const realSkirtHeightCm = Math.max(1, grid.gridHeight) * spacingCm;
+    const skirtHeight = realSkirtHeightCm * worldPerCm;
+
+    // Gera a textura da grade de lanternas na proporcao fisica EXATA do cilindro
+    // para que nenhuma lanterna fique esticada nem distorcida!
+    const cellWWorld = circumference / Math.max(1, grid.gridWidth);
+    const cellHWorld = skirtHeight / Math.max(1, grid.gridHeight);
+    const cellAspect = cellHWorld / Math.max(1e-5, cellWWorld);
+
+    let pxW = Math.max(16, Math.min(36, Math.floor(3072 / Math.max(1, grid.gridWidth))));
+    let pxH = Math.max(16, Math.round(pxW * cellAspect));
+    if (pxH * grid.gridHeight > 3072) {
+      const shrink = 3072 / (pxH * grid.gridHeight);
+      pxH = Math.max(10, Math.floor(pxH * shrink));
+      pxW = Math.max(10, Math.floor(pxW * shrink));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, grid.gridWidth * pxW);
+    canvas.height = Math.max(1, grid.gridHeight * pxH);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Grade branca dos fios verticais e aneis horizontais (nitida em qualquer angulo)
+    if (lanternaShowWireGrid) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(2, Math.min(pxW, pxH) * 0.12);
+      ctx.beginPath();
+      for (let x = 0; x <= grid.gridWidth; x++) {
+        const px = Math.min(canvas.width - 0.5, x * pxW + 0.5);
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, canvas.height);
+      }
+      for (let y = 0; y <= grid.gridHeight; y++) {
+        const py = Math.min(canvas.height - 0.5, y * pxH + 0.5);
+        ctx.moveTo(0, py);
+        ctx.lineTo(canvas.width, py);
+      }
+      ctx.stroke();
+    }
+
+    // Desenha cada lanterna sem distorcao (formato de copinho/lanterna real centralizado na celula)
+    const iconUnit = Math.min(pxW, pxH);
+    const lanternW = Math.max(4, iconUnit * 0.64);
+    const lanternH = Math.max(5, iconUnit * 0.74);
+    const capW = Math.max(3, lanternW * 0.72);
+    const capH = Math.max(2, lanternH * 0.2);
+
+    for (let y = 0; y < grid.gridHeight; y++) {
+      for (let x = 0; x < grid.gridWidth; x++) {
+        const hex = grid.colors[y * grid.gridWidth + x];
+        if (!hex || hex.toLowerCase() === '#000000') continue;
+        const cx = x * pxW + pxW / 2;
+        const cy = y * pxH + pxH / 2;
+        ctx.fillStyle = hex;
+        // Corpo da lanterna
+        ctx.fillRect(cx - lanternW / 2, cy - lanternH / 2 + capH * 0.5, lanternW, lanternH - capH * 0.5);
+        // Chapéu/tampa superior da lanterna
+        ctx.fillRect(cx - capW / 2, cy - lanternH / 2, capW, capH);
+      }
+    }
+
+    lanternaTextureRef.current?.dispose();
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.anisotropy = rendererRef.current ? rendererRef.current.capabilities.getMaxAnisotropy() : 16;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    lanternaTextureRef.current = texture;
+
+    const skirtGeometry = new THREE.CylinderGeometry(cylRadius, cylRadius, skirtHeight, 72, 1, true);
     const material = new THREE.MeshBasicMaterial({
       map: texture,
       transparent: true,
       side: THREE.DoubleSide,
-      alphaTest: 0.1,
+      alphaTest: 0.35,
     });
 
     const mesh = new THREE.Mesh(skirtGeometry, material);
     mesh.position.y = ringWorldY - skirtHeight / 2;
     scene.add(mesh);
     lanternaMeshRef.current = mesh;
-  }, []);
+  }, [lanternaBalloonHeightM, lanternaShowWireGrid]);
 
   // Effect B: Rebuild geometry when selectedMoldKey or data changes
   useEffect(() => {
@@ -2466,27 +2567,15 @@ export function Modelo3DWorkspace() {
       setApplyingLanternaId(project.id);
       setLanternaPickerError(null);
       try {
-        const { colors, gridWidth, gridHeight, bolinha } = project.state;
-        const file = await renderLanternaGridToImageFile(colors, gridWidth, gridHeight, {
-          bolinha,
-          transparentBackground: true,
-          filename: `${project.nome || 'lanternagem-de-bojo'}.png`,
-        });
-        const url = URL.createObjectURL(file);
-        const texture = await new Promise<THREE.Texture>((resolve, reject) => {
-          new THREE.TextureLoader().load(
-            url,
-            (tex) => resolve(tex),
-            undefined,
-            () => reject(new Error('Nao foi possivel carregar a textura da lanternagem.'))
-          );
-        });
-        URL.revokeObjectURL(url);
-        texture.colorSpace = THREE.SRGBColorSpace;
-
-        lanternaTextureRef.current?.dispose();
-        lanternaTextureRef.current = texture;
-        lanternaGridRef.current = { gridWidth, gridHeight };
+        const { colors, gridWidth, gridHeight } = project.state;
+        lanternaGridRef.current = {
+          colors,
+          gridWidth,
+          gridHeight,
+          distanciaVerticalCm: project.state.distanciaVerticalCm ?? 30,
+        };
+        setLanternaSpacingCmInfo(project.state.distanciaVerticalCm ?? 30);
+        setLanternaRowsInfo(gridHeight);
         rebuildLanternaSkirt();
 
         setAppliedLanternaLabel(project.nome);
@@ -2506,6 +2595,8 @@ export function Modelo3DWorkspace() {
     lanternaTextureRef.current = null;
     rebuildLanternaSkirt();
     setAppliedLanternaLabel(null);
+    setLanternaSpacingCmInfo(null);
+    setLanternaRowsInfo(0);
   }, [rebuildLanternaSkirt]);
 
   const handleToggleWireframe = useCallback(() => {
@@ -2708,15 +2799,68 @@ export function Modelo3DWorkspace() {
     return [];
   }, [allModels, modelsByCategory, currentCategory, searchQuery]);
 
+  const activeModelName = useMemo(
+    () => allModels.find((m) => m.key === selectedMoldKey)?.name ?? 'Carregando...',
+    [allModels, selectedMoldKey]
+  );
+
+  const TAB_GUIDES: Record<ThreeDTab, { title: string; desc: string }> = {
+    modelos: {
+      title: '1. Escolha o Modelo 3D',
+      desc: 'Navegue pelas categorias ou busque pelo nome do molde para trocar o formato do balão na hora.',
+    },
+    imagem: {
+      title: '2. Subir Imagem / Arte no Balão',
+      desc: 'Envie uma foto ou desenho pronto para envolver o balão inteiro em 3D. Você também pode alternar a malha.',
+    },
+    lek: {
+      title: '3. Aplicar Lek (Desenho de Gomo)',
+      desc: 'Suba o desenho de um gomo em fundo branco. O sistema recorta o fundo e repete em volta de todo o balão.',
+    },
+    lanternagem: {
+      title: '4. Lanternagem de Bojo (Escala Real)',
+      desc: 'Escolha um projeto salvo de lanternagem e informe o tamanho real do balão (m) para ver a proporção exata.',
+    },
+    bandeira: {
+      title: '5. Bandeira, Painel ou Letreiro',
+      desc: 'Pendure uma bandeira, painel ou letreiro logo abaixo da boca do balão para visualizar o conjunto completo.',
+    },
+    biscoito: {
+      title: '6. Biscoito de Golfier',
+      desc: 'Ative e ajuste o diâmetro e a altura do biscoito acoplado diretamente na boca do balão 3D.',
+    },
+    fogos: {
+      title: '7. Fogos / Gaiolas e Pratos',
+      desc: 'Simule fogos pendurados abaixo do balão definindo a quantidade de gaiolas e pratos.',
+    },
+    exportar: {
+      title: '8. Cenário, Foto e Vídeo 3D',
+      desc: 'Escolha o fundo (Dia, Noite, Cidade ou Nuvens), baixe uma foto em alta qualidade ou grave um vídeo de 10s.',
+    },
+  };
+
   return (
-    <div className="bandeira-workspace">
-      <div className="bandeira-main-panel">
-        <div className="bandeira-panel-header">
-          <h2>3D e Fotos — Preview do Molde</h2>
-          <p>Escolha um modelo 3D, suba a foto do cliente e veja ela aplicada no balão em 3D.</p>
+    <div className="m3d-studio">
+      <div className="m3d-stage-col">
+        <div className="m3d-header">
+          <div className="m3d-header-title">
+            <h2>3D e Fotos — Estúdio do Balão</h2>
+            <p>Monte o balão completo em 3D com imagem, lanternagem, bandeira, biscoito e fogos.</p>
+          </div>
+          <div className="m3d-active-badges">
+            <span className="m3d-badge accent">
+              <Box size={12} /> {activeModelName}
+            </span>
+            {imageFile && <span className="m3d-badge active">Imagem ativa</span>}
+            {lekFile && <span className="m3d-badge active">Lek ativo</span>}
+            {appliedLanternaLabel && <span className="m3d-badge active">Lanternagem: {appliedLanternaLabel}</span>}
+            {bannerFile && <span className="m3d-badge active">Bandeira ativa</span>}
+            {biscoitoActive && <span className="m3d-badge active">Biscoito ativo</span>}
+            {fogosActive && <span className="m3d-badge active">Fogos ativos</span>}
+          </div>
         </div>
 
-        <div className="modelo3d-canvas-stage">
+        <div className="m3d-viewport-wrap">
           {webglError && (
             <div className="modelo3d-canvas-fallback">
               <AlertTriangle size={28} />
@@ -2737,37 +2881,95 @@ export function Modelo3DWorkspace() {
             className="modelo3d-canvas-container"
             style={webglError ? { display: 'none' } : undefined}
           />
+          {!webglError && (
+            <div className="m3d-viewport-hint">
+              Arraste para girar 360° · Scroll / pinça para zoom
+            </div>
+          )}
+        </div>
+      </div>
+
+      <aside className="m3d-panel-col">
+        <div className="m3d-tool-grid" role="tablist" aria-label="Ferramentas do Estúdio 3D">
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'modelos' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('modelos')}
+          >
+            <Box size={16} />
+            <span>Modelos</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'imagem' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('imagem')}
+          >
+            {imageFile && <span className="m3d-tool-dot" />}
+            <ImagePlus size={16} />
+            <span>Imagem</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'lek' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('lek')}
+          >
+            {lekFile && <span className="m3d-tool-dot" />}
+            <Triangle size={16} />
+            <span>Lek</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'lanternagem' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('lanternagem')}
+          >
+            {appliedLanternaLabel && <span className="m3d-tool-dot" />}
+            <Lightbulb size={16} />
+            <span>Lanternagem</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'bandeira' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('bandeira')}
+          >
+            {bannerFile && <span className="m3d-tool-dot" />}
+            <Flag size={16} />
+            <span>Bandeira</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'biscoito' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('biscoito')}
+          >
+            {biscoitoActive && <span className="m3d-tool-dot" />}
+            <Cookie size={16} />
+            <span>Biscoito</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'fogos' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('fogos')}
+          >
+            {fogosActive && <span className="m3d-tool-dot" />}
+            <Sparkles size={16} />
+            <span>Fogos</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'exportar' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('exportar')}
+          >
+            <Download size={16} />
+            <span>Cenário / Salvar</span>
+          </button>
         </div>
 
-        <div className="auth-tabs bandeira-sidebar-tabs" role="tablist">
-          <button type="button" className={threeDTab === 'imagem' ? 'active' : ''} onClick={() => setThreeDTab('imagem')}>
-            Subir Imagem
-          </button>
-          <button type="button" className={threeDTab === 'lek' ? 'active' : ''} onClick={() => setThreeDTab('lek')}>
-            Lek (Gomo)
-          </button>
-          <button type="button" className={threeDTab === 'lanternagem' ? 'active' : ''} onClick={() => setThreeDTab('lanternagem')}>
-            Lanternagem
-          </button>
-          <button type="button" className={threeDTab === 'bandeira' ? 'active' : ''} onClick={() => setThreeDTab('bandeira')}>
-            Bandeira / Letreiro
-          </button>
-          <button type="button" className={threeDTab === 'biscoito' ? 'active' : ''} onClick={() => setThreeDTab('biscoito')}>
-            <Cookie size={14} style={{ verticalAlign: 'middle', marginRight: '4px' }} />
-            Biscoito Golfier
-          </button>
-          <button type="button" className={threeDTab === 'fogos' ? 'active' : ''} onClick={() => setThreeDTab('fogos')}>
-            Fogos
-          </button>
-          <button type="button" className={threeDTab === 'exportar' ? 'active' : ''} onClick={() => setThreeDTab('exportar')}>
-            Fundo / Exportar
-          </button>
-          <button type="button" className={threeDTab === 'modelos' ? 'active' : ''} onClick={() => setThreeDTab('modelos')}>
-            Modelos 3D
-          </button>
+        <div className="m3d-tab-guide">
+          <strong>{TAB_GUIDES[threeDTab].title}</strong>
+          <span>{TAB_GUIDES[threeDTab].desc}</span>
         </div>
 
-        <div className="modelo3d-actions-row">
+        <div className="m3d-tab-body">
+          <div className="modelo3d-actions-row">
           {threeDTab === 'imagem' ? (
             <>
               <label className="mold-save-button modelo3d-upload-label">
@@ -2867,6 +3069,7 @@ export function Modelo3DWorkspace() {
                             <span className="modelo3d-lanterna-picker-item-name">{project.nome}</span>
                             <span className="modelo3d-lanterna-picker-item-meta">
                               {project.gomos} gomos · {project.lanternas_por_gomo}/gomo
+                              {project.state?.distanciaVerticalCm ? ` · ${project.state.distanciaVerticalCm} cm` : ''}
                             </span>
                             {applyingLanternaId === project.id && <Loader2 size={14} className="mold-import-spinner" />}
                           </button>
@@ -2878,10 +3081,63 @@ export function Modelo3DWorkspace() {
               </div>
 
               {appliedLanternaLabel && (
-                <button type="button" className="mold-secondary-button" onClick={handleRemoveLanterna}>
-                  <RotateCcw size={16} />
-                  Remover lanternagem
-                </button>
+                <>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      background: 'rgba(15, 23, 42, 0.78)',
+                      border: '1px solid #334155',
+                      fontSize: '0.79rem',
+                      color: '#cbd5e1',
+                    }}
+                  >
+                    <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: 0 }}>
+                      <span style={{ fontWeight: 600, color: '#f8fafc' }}>Tamanho do balão (m):</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={80}
+                        step={0.5}
+                        value={lanternaBalloonHeightM || ''}
+                        onChange={(e) => setLanternaBalloonHeightM(e.target.value ? Number(e.target.value) : 1)}
+                        style={{
+                          width: 92,
+                          padding: '5px 8px',
+                          borderRadius: 6,
+                          border: '1px solid #475569',
+                          background: '#0f172a',
+                          color: '#f8fafc',
+                          fontWeight: 700,
+                        }}
+                      />
+                    </label>
+                    {lanternaSpacingCmInfo ? (
+                      <div style={{ color: '#94a3b8', fontSize: '0.75rem' }}>
+                        Escala real: <strong style={{ color: '#38bdf8' }}>{lanternaRowsInfo} fileiras × {lanternaSpacingCmInfo} cm</strong> ={' '}
+                        <strong style={{ color: '#34d399' }}>
+                          {((lanternaRowsInfo * lanternaSpacingCmInfo) / 100).toFixed(2).replace('.', ',')} m
+                        </strong>{' '}
+                        descendo do bojo
+                      </div>
+                    ) : null}
+                    <label className="bandeira-toolbar-check" style={{ margin: 0, fontSize: '0.78rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={lanternaShowWireGrid}
+                        onChange={(e) => setLanternaShowWireGrid(e.target.checked)}
+                      />
+                      Mostrar grade branca (fios da lanternagem)
+                    </label>
+                  </div>
+                  <button type="button" className="mold-secondary-button" onClick={handleRemoveLanterna}>
+                    <RotateCcw size={16} />
+                    Remover lanternagem
+                  </button>
+                </>
               )}
             </>
           ) : null}
@@ -3146,111 +3402,118 @@ export function Modelo3DWorkspace() {
             balão (as duas podem estar ligadas ao mesmo tempo).
           </p>
         )}
-      </div>
 
-      {threeDTab === 'modelos' ? (
-        <div className="bandeira-side-panel">
-          <h3>Modelos 3D</h3>
-          {loading ? (
-            <p className="bandeira-size-hint flex items-center justify-center p-4">
-              <Loader2 size={14} className="animate-spin mr-2" /> Carregando modelos...
-            </p>
-          ) : error ? (
-            <p className="mold-import-error">{error}</p>
-          ) : (
-            <div className="modelo3d-sidebar-content">
-              <div className="modelo3d-search-box">
-                <input
-                  type="text"
-                  placeholder="Buscar molde..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="modelo3d-search-input-field"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="modelo3d-search-clear-btn"
-                  >
-                    <X size={14} />
-                  </button>
-                )}
-              </div>
-
-              {searchQuery || currentCategory ? (
-                <div className="modelo3d-list-wrapper">
-                  <div className="modelo3d-list-header">
+        {threeDTab === 'modelos' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {loading ? (
+              <p className="bandeira-size-hint flex items-center justify-center p-4">
+                <Loader2 size={14} className="animate-spin mr-2" /> Carregando modelos...
+              </p>
+            ) : error ? (
+              <p className="mold-import-error">{error}</p>
+            ) : (
+              <div className="modelo3d-sidebar-content">
+                <div className="modelo3d-search-box">
+                  <input
+                    type="text"
+                    placeholder="Buscar molde..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="modelo3d-search-input-field"
+                  />
+                  {searchQuery && (
                     <button
                       type="button"
-                      onClick={handleBackToCategories}
-                      className="modelo3d-back-btn"
+                      onClick={() => setSearchQuery('')}
+                      className="modelo3d-search-clear-btn"
                     >
-                      <ChevronLeft size={16} />
-                      <span>Categorias</span>
+                      <X size={14} />
                     </button>
-                    {currentCategory && !searchQuery && (
-                      <span className="modelo3d-category-title">{currentCategory}</span>
-                    )}
-                  </div>
-
-                  <div className="modelo3d-mold-grid">
-                    {filteredModels.length === 0 ? (
-                      <div className="modelo3d-empty-state">Nenhum molde encontrado</div>
-                    ) : (
-                      filteredModels.map((m) => {
-                        const isSelected = m.key === selectedMoldKey;
-                        const g = currentData?.[m.key];
-                        const previewPoints = g
-                          ? g.perimeter.map((perim, idx) => ({
-                              alturaAcumuladaCm: g.heightAcum[idx] || 0,
-                              larguraMeiaCm: perim / (2 * Math.PI),
-                            }))
-                          : [];
-
-                        return (
-                          <button
-                            key={m.key}
-                            type="button"
-                            className={`modelo3d-mold-item-card${isSelected ? ' selected' : ''}`}
-                            onClick={() => handleSelectMold(m.key)}
-                          >
-                            <div className="modelo3d-mold-preview-wrap">
-                              <MoldSilhouettePreview points={previewPoints} />
-                            </div>
-                            <span className="modelo3d-mold-name" title={m.name}>
-                              {m.name}
-                            </span>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
+                  )}
                 </div>
-              ) : (
-                <div className="modelo3d-categories-grid">
-                  {CATEGORY_ORDER.map((cat) => {
-                    const items = modelsByCategory[cat];
-                    if (!items || items.length === 0) return null;
 
-                    return (
+                {searchQuery || currentCategory ? (
+                  <div className="modelo3d-list-wrapper">
+                    <div className="modelo3d-list-header">
                       <button
-                        key={cat}
                         type="button"
-                        className="modelo3d-category-card"
-                        onClick={() => handleSelectCategory(cat)}
+                        onClick={handleBackToCategories}
+                        className="modelo3d-back-btn"
                       >
-                        <span className="modelo3d-category-name">{cat}</span>
-                        <span className="modelo3d-category-badge">{items.length}</span>
+                        <ChevronLeft size={16} />
+                        <span>Categorias</span>
                       </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+                      {currentCategory && !searchQuery && (
+                        <span className="modelo3d-category-title">{currentCategory}</span>
+                      )}
+                    </div>
+
+                    <div className="modelo3d-mold-grid">
+                      {filteredModels.length === 0 ? (
+                        <div className="modelo3d-empty-state">Nenhum molde encontrado</div>
+                      ) : (
+                        filteredModels.map((m) => {
+                          const isSelected = m.key === selectedMoldKey;
+                          const g = currentData?.[m.key];
+
+                          return (
+                            <button
+                              key={m.key}
+                              type="button"
+                              className={`modelo3d-mold-item-card${isSelected ? ' selected' : ''}`}
+                              onClick={() => handleSelectMold(m.key)}
+                            >
+                              <div
+                                className="modelo3d-mold-preview-wrap"
+                                style={{ width: '100%', height: 118, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                              >
+                                {g ? (
+                                  <BalloonThumbSvg
+                                    id={`m3d-${m.key}`}
+                                    perimeter={g.perimeter}
+                                    heightAcum={g.heightAcum}
+                                  />
+                                ) : null}
+                              </div>
+                              <span
+                                className="modelo3d-mold-name"
+                                title={m.name}
+                                style={{ color: '#f59e0b', fontWeight: 700 }}
+                              >
+                                {m.name}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="modelo3d-categories-grid">
+                    {CATEGORY_ORDER.map((cat) => {
+                      const items = modelsByCategory[cat];
+                      if (!items || items.length === 0) return null;
+
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          className="modelo3d-category-card"
+                          onClick={() => handleSelectCategory(cat)}
+                        >
+                          <span className="modelo3d-category-name">{cat}</span>
+                          <span className="modelo3d-category-badge">{items.length}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ) : null}
         </div>
-      ) : null}
+      </aside>
 
       <nav className="bandeira-mobile-bottom-bar" aria-label="Navegação inferior móvel 3D">
         <button

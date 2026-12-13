@@ -254,7 +254,7 @@ CREATE TABLE IF NOT EXISTS notificacoes (
 -- chaves da subscription usadas pra criptografar o payload (RFC 8291).
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  user_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NULL,
   endpoint VARCHAR(500) NOT NULL,
   p256dh VARCHAR(255) NOT NULL,
   auth VARCHAR(255) NOT NULL,
@@ -387,6 +387,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
   telegram VARCHAR(255) NULL,
   instagram VARCHAR(255) NULL,
   whatsapp VARCHAR(255) NULL,
+  github VARCHAR(255) NULL,
   -- Link do canal do YouTube (mostrado pros clientes verem as funcionalidades).
   youtube VARCHAR(255) NULL,
   hidden_nav_items_json TEXT NULL,
@@ -411,6 +412,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
   -- VAPID e vai criptografada em repouso (Crypto::encrypt, chave = APP_KEY).
   vapid_public_key VARCHAR(255) NULL,
   vapid_private_key_encrypted TEXT NULL,
+  credit_rules_json TEXT NULL,
   updated_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -477,7 +479,7 @@ CREATE TABLE IF NOT EXISTS planos (
 CREATE TABLE IF NOT EXISTS pagamentos (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   user_id BIGINT UNSIGNED NOT NULL,
-  plano_id BIGINT UNSIGNED NOT NULL,
+  plano_id BIGINT UNSIGNED NULL,
   valor DECIMAL(10, 2) NOT NULL,
   status ENUM('pendente', 'aprovado', 'rejeitado') NOT NULL DEFAULT 'pendente',
   metodo VARCHAR(20) NOT NULL DEFAULT 'pix',
@@ -493,7 +495,7 @@ CREATE TABLE IF NOT EXISTS pagamentos (
   KEY idx_pagamentos_user (user_id),
   KEY idx_pagamentos_status (status),
   CONSTRAINT fk_pagamentos_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_pagamentos_plano FOREIGN KEY (plano_id) REFERENCES planos(id) ON DELETE RESTRICT ON UPDATE CASCADE
+  CONSTRAINT fk_pagamentos_plano FOREIGN KEY (plano_id) REFERENCES planos(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Se o banco ja tinha a tabela `pagamentos` de uma versao anterior (so Pix),

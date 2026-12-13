@@ -1,0 +1,149 @@
+/* Clean didactic studio polish for Bandeiras and Painel e Letreiros */
+
+.studio-header-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.studio-identity-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.studio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid #334155;
+  color: #cbd5e1;
+}
+
+.studio-pill.bandeira {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+
+.studio-pill.painel {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #38bdf8;
+}
+
+.studio-pill.amber {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+
+.studio-tool-tip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid #243247;
+  font-size: 0.77rem;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.studio-tool-tip strong {
+  color: #f8fafc;
+}
+
+.studio-tool-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  vertical-align: middle;
+}
+
+.studio-step-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+
+.studio-step-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 9px;
+  background: #141e33;
+  border: 1px solid #243247;
+  color: #94a3b8;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.studio-step-tab:hover {
+  background: #1b2842;
+  border-color: #475569;
+  color: #e2e8f0;
+}
+
+.studio-step-tab.active.bandeira {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: #10b981;
+  color: #f8fafc;
+}
+
+.studio-step-tab.active.painel {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+.studio-editor-wrap .bandeira-guide-box {
+  border-left: 3px solid #38bdf8;
+  background: rgba(15, 23, 42, 0.85);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 0.76rem;
+  line-height: 1.42;
+  color: #cbd5e1;
+  margin-bottom: 10px;
+}
+
+.studio-editor-wrap.is-bandeira .bandeira-guide-box {
+  border-left-color: #10b981;
+}
+
+.studio-editor-wrap .bandeira-side-panel h3 {
+  font-size: 0.74rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  margin: 14px 0 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(51, 65, 85, 0.55);
+}
+
+.studio-editor-wrap .bandeira-side-panel h3:first-of-type {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+}

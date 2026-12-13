@@ -1,7 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Smartphone } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { SectionPlaceholder } from '../components/SectionPlaceholder';
 import { PushActivationCard } from '../components/PushActivationCard';
+import { ComunicadoPopupModal } from '../components/ComunicadoPopupModal';
 import {
   accountNavItems,
   filterHiddenNavItems,
@@ -15,7 +17,8 @@ import {
 import { api } from '../lib/api';
 import { hasPaidAccess } from '../lib/access';
 import { useAuth } from '../lib/auth';
-import type { LanternaProject, MoldProjectSummary, MoldSummary, SystemSettings, Comunicado } from '../types';
+import type { LanternaProject, SystemSettings, Comunicado } from '../types';
+import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 // Tela de planos fica "eager" — e o que o cliente SEM plano ve (caso mais
 // comum), entao nao vale a pena separar num pedaco a parte.
 import { SolicitarAcessoPage } from './SolicitarAcessoPage';
@@ -27,26 +30,18 @@ import { SolicitarAcessoPage } from './SolicitarAcessoPage';
 const BaixarAppPage = lazy(() => import('./BaixarAppPage').then((m) => ({ default: m.BaixarAppPage })));
 const BandeiraWorkspace = lazy(() => import('./BandeiraWorkspace').then((m) => ({ default: m.BandeiraWorkspace })));
 const BiscoitoGolfierWorkspace = lazy(() => import('./BiscoitoGolfierWorkspace').then((m) => ({ default: m.BiscoitoGolfierWorkspace })));
+const GomoWizardWorkspace = lazy(() => import('./GomoWizardWorkspace').then((m) => ({ default: m.GomoWizardWorkspace })));
 const LanternagemBojoWorkspace = lazy(() => import('./LanternagemBojoWorkspace').then((m) => ({ default: m.LanternagemBojoWorkspace })));
 const LanternagemProjectGallery = lazy(() => import('./LanternagemProjectGallery').then((m) => ({ default: m.LanternagemProjectGallery })));
+const LogoCreditsPage = lazy(() => import('./LogoCreditsPage').then((m) => ({ default: m.LogoCreditsPage })));
 const Modelo3DWorkspace = lazy(() => import('./Modelo3DWorkspace').then((m) => ({ default: m.Modelo3DWorkspace })));
 const MoldGallery = lazy(() => import('./MoldGallery').then((m) => ({ default: m.MoldGallery })));
 const MoldTableForm = lazy(() => import('./MoldTableForm').then((m) => ({ default: m.MoldTableForm })));
 const PainelWorkspace = lazy(() => import('./PainelWorkspace').then((m) => ({ default: m.PainelWorkspace })));
-const PlotterRiscadoPage = lazy(() => import('./PlotterRiscadoPage').then((m) => ({ default: m.PlotterRiscadoPage })));
-const PlotterTacosPage = lazy(() => import('./PlotterTacosPage').then((m) => ({ default: m.PlotterTacosPage })));
-const ProjectGallery = lazy(() => import('./ProjectGallery').then((m) => ({ default: m.ProjectGallery })));
+const PrestadorServicoPage = lazy(() => import('./PrestadorServicoPage').then((m) => ({ default: m.PrestadorServicoPage })));
 const ReduzirImagemPage = lazy(() => import('./ReduzirImagemPage').then((m) => ({ default: m.ReduzirImagemPage })));
-const RifasWorkspace = lazy(() => import('./RifasWorkspace').then((m) => ({ default: m.RifasWorkspace })));
+const SejaAfiliadoPage = lazy(() => import('./SejaAfiliadoPage').then((m) => ({ default: m.SejaAfiliadoPage })));
 const UserSettingsPage = lazy(() => import('./UserSettingsPage').then((m) => ({ default: m.UserSettingsPage })));
-
-interface PlotterTarget {
-  moldId: number;
-  projectId: number | null;
-  nome: string;
-  modelo: string;
-  isBlank?: boolean;
-}
 
 /** Ultima aba visitada (ver useState de activeId) -- so a aba em si, nao o
  * projeto especifico que estava aberto (ex: "Modificar" um molde nao
@@ -66,17 +61,43 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   const { user, token, logout } = useAuth();
   const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
   const [pendingComm, setPendingComm] = useState<Comunicado | null>(null);
+  const [adminUnreadNotifs, setAdminUnreadNotifs] = useState<number>(0);
 
-  // Card flutuante "ativar notificacoes" — so pra usuario que ainda nao ativou
-  // e nao dispensou. Some sozinho se o push ja estiver ativo (onAlreadyActive).
+  // Card flutuante "Baixar App & Ativar Notificações" — visivel pra quem ainda nao
+  // instalou o app ou nao ativou push. Pode ser minimizado para um atalho discreto no canto.
   const [pushCardVisible, setPushCardVisible] = useState(
     () => typeof window !== 'undefined' && window.localStorage.getItem('push_card_dismissed') !== '1'
   );
+  const [cornerFullySatisfied, setCornerFullySatisfied] = useState(false);
   const dismissPushCard = useCallback(() => {
     window.localStorage.setItem('push_card_dismissed', '1');
     setPushCardVisible(false);
   }, []);
-  const hidePushCard = useCallback(() => setPushCardVisible(false), []);
+  const reopenPushCard = useCallback(() => {
+    window.localStorage.removeItem('push_card_dismissed');
+    setPushCardVisible(true);
+  }, []);
+  const hidePushCard = useCallback(() => {
+    setPushCardVisible(false);
+    setCornerFullySatisfied(true);
+  }, []);
+
+  // Ao logar, vincula automaticamente qualquer subscription push ja ativa no navegador ao user_id atual
+  useEffect(() => {
+    if (!token || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        if (!sub) return;
+        const json = sub.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+        if (json.endpoint && json.keys?.p256dh && json.keys?.auth) {
+          void api
+            .subscribePush({ endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } }, token)
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -87,19 +108,65 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         // silencioso -- rodape/ocultar abas sao cosmeticos, nao pode travar o app se falhar
       });
 
-    // Carregar comunicados pendentes
-    api
-      .getPendingComunicado(token)
-      .then((res) => {
-        if (res.data) {
-          setPendingComm(res.data);
+    const loadPendingComunicado = () => {
+      api
+        .getPendingComunicado(token)
+        .then((res) => {
+          if (res.data) {
+            setPendingComm(res.data);
+          }
+        })
+        .catch(() => {});
+    };
+
+    // Se abriu direto de uma notificacao push (/?comunicado=ID), busca/exibe tambem
+    const params = new URLSearchParams(window.location.search);
+    const commIdParam = Number(params.get('comunicado') || '0');
+    if (commIdParam > 0) {
+      api
+        .getPublicComunicadoById(commIdParam)
+        .then((res) => {
+          if (res.data) setPendingComm(res.data);
+        })
+        .catch(() => {});
+    }
+
+    loadPendingComunicado();
+    const pollId = window.setInterval(loadPendingComunicado, 30000);
+    const onFocus = () => loadPendingComunicado();
+    window.addEventListener('focus', onFocus);
+
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; payload?: { data?: Record<string, unknown>; title?: string; body?: string }; data?: Record<string, unknown> } | null;
+      if (!msg) return;
+      if (msg.type === 'PUSH_RECEIVED' || msg.type === 'OPEN_COMUNICADO') {
+        loadPendingComunicado();
+        const d = msg.payload?.data ?? msg.data;
+        const cid = Number(d?.comunicado_id ?? 0);
+        if (cid > 0 && typeof d?.titulo === 'string' && typeof d?.conteudo === 'string') {
+          setPendingComm({ id: cid, titulo: d.titulo, conteudo: d.conteudo, created_at: new Date().toISOString() });
         }
-      })
-      .catch(() => {});
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+
+    return () => {
+      window.clearInterval(pollId);
+      window.removeEventListener('focus', onFocus);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+    };
   }, [token]);
 
   const handleCloseComunicado = async () => {
-    if (!pendingComm || !token) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('comunicado')) {
+      url.searchParams.delete('comunicado');
+      window.history.replaceState({}, '', url.toString());
+    }
+    if (!pendingComm || !token) {
+      setPendingComm(null);
+      return;
+    }
     try {
       await api.markComunicadoAsRead(pendingComm.id, token);
       setPendingComm(null);
@@ -128,10 +195,13 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
 
   const navGroups = useMemo(
     () => {
-      // Sem plano pago: menu mostra "Solicitar Acesso" (os planos) + as opcoes de
-      // conta ("Configuracoes do Usuario" — trocar senha/e-mail). O resto some.
+      // Sem plano pago: menu mostra "Solicitar Acesso" + "Seja um prestador de servico" + "Seja Afiliado" + conta.
       if (locked) {
-        return [[solicitarAcessoNavItem], visibleAccountNavItems];
+        const freeTabs = visibleMainNavItems.filter(
+          (item) => item.id === 'prestador-servico' || item.id === 'seja-afiliado'
+        );
+        const unlockedGroup = [solicitarAcessoNavItem, ...freeTabs];
+        return [unlockedGroup, visibleAccountNavItems];
       }
       // Com plano: mostra SO as abas que o plano do usuario libera (allowed_abas).
       // As que o plano nao inclui somem do menu (nao aparecem mais com cadeado).
@@ -204,15 +274,6 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     }
   });
 
-  const [plotterTarget, setPlotterTarget] = useState<PlotterTarget | null>(() => {
-    try {
-      const saved = window.localStorage.getItem('sistema-novo:user-area:plotter-target');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-
   const [lanternaProjectId, setLanternaProjectId] = useState<number | null>(() => {
     try {
       const saved = window.localStorage.getItem('sistema-novo:user-area:lanterna-project-id');
@@ -221,6 +282,9 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       return null;
     }
   });
+
+  const [gomoWizardConfig, setGomoWizardConfig] = useState<GomoWizardInitialConfig | null>(null);
+  const [initial3dMoldKey, setInitial3dMoldKey] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -248,16 +312,6 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       }
     } catch {}
   }, [editingMoldId]);
-
-  useEffect(() => {
-    try {
-      if (plotterTarget !== null) {
-        window.localStorage.setItem('sistema-novo:user-area:plotter-target', JSON.stringify(plotterTarget));
-      } else {
-        window.localStorage.removeItem('sistema-novo:user-area:plotter-target');
-      }
-    } catch {}
-  }, [plotterTarget]);
 
   useEffect(() => {
     try {
@@ -293,9 +347,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   function handleSelect(id: string) {
     // Navegacao pelo menu sempre abre a secao limpa; edicao so via botao "Modificar".
     setEditingMoldId(null);
-    if (id !== 'plotter-tacos') {
-      setPlotterTarget(null);
-    }
+    setGomoWizardConfig(null);
     if (id !== 'acabamento-lanternagem-bojo') {
       setLanternaProjectId(null);
     }
@@ -305,42 +357,6 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   function handleOpenLanternaProject(project: LanternaProject) {
     setLanternaProjectId(project.id);
     setActiveId('acabamento-lanternagem-bojo');
-  }
-
-  function handleEditMold(moldId: number) {
-    setEditingMoldId(moldId);
-    setActiveId('moldes-tabela');
-  }
-
-  function handleCopiedMold(moldId: number) {
-    // Copia criada no nome do usuario atual; abre para ele ajustar e salvar.
-    setEditingMoldId(moldId);
-    setActiveId('moldes-tabela');
-  }
-
-  /** "Plotar no Taco" na Galeria: sempre comeca do zero, sem projeto, molde em branco —
-   * salvar cria um projeto NOVO, nunca reaproveita um ja existente desse molde. */
-  function handlePlotTaco(mold: MoldSummary) {
-    setPlotterTarget({
-      moldId: mold.id,
-      projectId: null,
-      nome: mold.nome,
-      modelo: mold.modelo,
-      isBlank: true,
-    });
-    setActiveId('plotter-tacos');
-  }
-
-
-  /** "Modificar" em Meus Projetos: edita ESSE projeto especifico. */
-  function handleModifyProject(project: MoldProjectSummary) {
-    setPlotterTarget({
-      moldId: project.mold_id,
-      projectId: project.id,
-      nome: project.display_nome,
-      modelo: project.modelo,
-    });
-    setActiveId('plotter-tacos');
   }
 
   function handleMoldSaved() {
@@ -365,8 +381,31 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   // "Solicitar Acesso" com o aviso de aba bloqueada.
   const isLockedTab =
     activeId !== 'solicitar-acesso' &&
+    activeId !== 'prestador-servico' &&
+    activeId !== 'seja-afiliado' &&
     activeId !== 'configuracoes' &&
+    activeId !== 'baixar-app' &&
     (locked || isBlockedByPlano(activeId));
+
+  useEffect(() => {
+    if (!token || user?.role !== 'admin') {
+      setAdminUnreadNotifs(0);
+      return;
+    }
+    const fetchPending = () => {
+      api
+        .adminGetPendingNotificacoes(token)
+        .then((res) => setAdminUnreadNotifs(res.count))
+        .catch(() => {});
+    };
+    fetchPending();
+    const timer = window.setInterval(fetchPending, 20000);
+    window.addEventListener('admin-notifs-updated', fetchPending);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('admin-notifs-updated', fetchPending);
+    };
+  }, [token, user?.role, activeId]);
 
   return (
     <>
@@ -377,6 +416,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       onSelect={handleSelect}
       onLogout={() => void logout()}
       socialLinks={systemSettings}
+      adminUnreadNotifs={adminUnreadNotifs}
     >
       <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center', color: '#94a3b8' }}>Carregando…</div>}>
       {blocked ? (
@@ -385,15 +425,8 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         <SolicitarAcessoPage lockedTabLabel={activeItem.label} systemSettings={systemSettings} />
       ) : activeId === 'solicitar-acesso' ? (
         <SolicitarAcessoPage systemSettings={systemSettings} />
-      ) : activeId === 'moldes-galeria' ? (
-        <MoldGallery
-          onEdit={handleEditMold}
-          onCopied={handleCopiedMold}
-          onPlotTaco={handlePlotTaco}
-          showPlotTaco={canUse('plotter-tacos')}
-        />
-      ) : activeId === 'projetos-moldes-taqueados' ? (
-        <ProjectGallery onModify={handleModifyProject} showModify={canUse('plotter-tacos')} />
+      ) : activeId === 'moldes-galeria' || activeId === 'projetos-moldes-taqueados' ? (
+        <MoldGallery />
       ) : activeId === 'bandeiras' ? (
         <BandeiraWorkspace initialFile={imageHandoff} onInitialFileConsumed={() => setImageHandoff(null)} />
       ) : activeId === 'acabamento-lanternagem-bojo' ? (
@@ -405,42 +438,43 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       ) : activeId === 'painel-letreiros' ? (
         <PainelWorkspace initialFile={imageHandoff} onInitialFileConsumed={() => setImageHandoff(null)} />
       ) : activeId === '3d-fotos' ? (
-        <Modelo3DWorkspace />
+        <Modelo3DWorkspace
+          initialMoldKey={initial3dMoldKey}
+          onInitialMoldKeyConsumed={() => setInitial3dMoldKey(null)}
+        />
       ) : activeId === 'reduzir-imagem' ? (
         <ReduzirImagemPage onUseIn={handleUseReducedImage} />
-      ) : activeId === 'profissionais' ? (
-        <RifasWorkspace />
+      ) : activeId === 'creditos-logo' ? (
+        <LogoCreditsPage />
+      ) : activeId === 'prestador-servico' ? (
+        <PrestadorServicoPage />
+      ) : activeId === 'seja-afiliado' ? (
+        <SejaAfiliadoPage />
       ) : activeId === 'baixar-app' ? (
         <BaixarAppPage />
       ) : activeId === 'configuracoes' ? (
         <UserSettingsPage />
-      ) : activeId === 'plotter-riscado' ? (
-        <PlotterRiscadoPage />
-      ) : activeId === 'moldes-tabela' ? (
-        <MoldTableForm
-          editMoldId={editingMoldId}
-          onSaved={handleMoldSaved}
-          onCancelEdit={editingMoldId != null ? handleCancelEdit : undefined}
-        />
-      ) : activeId === 'plotter-tacos' ? (
-        <PlotterTacosPage
-          moldId={plotterTarget?.moldId ?? null}
-          moldHint={
-            plotterTarget
-              ? { id: plotterTarget.moldId, nome: plotterTarget.nome, modelo: plotterTarget.modelo }
-              : null
-          }
-          projectId={plotterTarget?.projectId ?? null}
-          isBlank={plotterTarget?.isBlank}
-          onBackToGallery={() => {
-            setPlotterTarget(null);
-            setActiveId('moldes-galeria');
-          }}
-          onGoToTaqueados={() => {
-            setPlotterTarget(null);
-            setActiveId('projetos-moldes-taqueados');
-          }}
-        />
+      ) : activeId === 'moldes-tabela' || activeId === 'plotter-tacos' || activeId === 'plotter-riscado' ? (
+        gomoWizardConfig ? (
+          <GomoWizardWorkspace
+            initialConfig={gomoWizardConfig}
+            onExit={() => setGomoWizardConfig(null)}
+          />
+        ) : (
+          <MoldTableForm
+            editMoldId={editingMoldId}
+            catalogOnly={activeId === 'plotter-tacos'}
+            lequeOnly={activeId === 'plotter-riscado'}
+            onSaved={handleMoldSaved}
+            onCancelEdit={editingMoldId != null ? handleCancelEdit : undefined}
+            onOpenGomoWizard={(config) => setGomoWizardConfig(config)}
+            onOpenIn3D={(moldKey) => {
+              setInitial3dMoldKey(moldKey);
+              setActiveId('3d-fotos');
+            }}
+            onOpenInLeque={() => setActiveId('plotter-riscado')}
+          />
+        )
       ) : extraContent ? (
         extraContent
       ) : (
@@ -449,91 +483,50 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       </Suspense>
     </AppShell>
 
-    {/* Card flutuante pra ativar as notificacoes push (so usuario). */}
-    {user?.role === 'user' && pushCardVisible && (
-      <PushActivationCard variant="floating" onClose={dismissPushCard} onAlreadyActive={hidePushCard} />
+    {/* Card flutuante no canto pra baixar o app e ativar notificacoes push */}
+    {!cornerFullySatisfied && (
+      pushCardVisible ? (
+        <PushActivationCard
+          variant="floating"
+          showAppInstall
+          onClose={dismissPushCard}
+          onAlreadyActive={hidePushCard}
+          onOpenDownloadPage={() => {
+            dismissPushCard();
+            handleSelect('baixar-app');
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={reopenPushCard}
+          style={{
+            position: 'fixed',
+            right: '16px',
+            bottom: '16px',
+            zIndex: 8500,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '9px 13px',
+            borderRadius: '999px',
+            border: '1px solid rgba(56, 189, 248, 0.45)',
+            background: 'rgba(15, 23, 42, 0.92)',
+            color: '#e0f2fe',
+            fontSize: '12px',
+            fontWeight: 700,
+            cursor: 'pointer',
+            boxShadow: '0 8px 22px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          <Smartphone size={14} color="#38bdf8" />
+          App e Avisos
+        </button>
+      )
     )}
 
-    {/* Pop-up de Comunicado (exibido apenas 1 vez para cada cliente) */}
-    {pendingComm && (
-      <div style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.8)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 99999,
-        padding: '20px',
-        backdropFilter: 'blur(4px)'
-      }}>
-        <div style={{
-          background: '#111622',
-          border: '2px solid #3182ce',
-          borderRadius: '12px',
-          padding: '28px',
-          maxWidth: '520px',
-          width: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '16px',
-          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 10px 10px -5px rgba(0, 0, 0, 0.4)'
-        }}>
-          {/* Header */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '1px solid #1f293d', paddingBottom: '12px' }}>
-            <div style={{ background: 'rgba(49,130,206,0.1)', padding: '8px', borderRadius: '8px' }}>
-              <span style={{ fontSize: '20px' }}>📢</span>
-            </div>
-            <div>
-              <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#fff', margin: 0 }}>Aviso Importante</h3>
-              <span style={{ fontSize: '11px', color: '#718096' }}>Comunicado oficial</span>
-            </div>
-          </div>
-
-          {/* Titulo & Conteudo */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <h4 style={{ fontSize: '16px', fontWeight: 600, color: '#3182ce', margin: 0 }}>{pendingComm.titulo}</h4>
-            <p style={{
-              color: '#cbd5e0',
-              fontSize: '14px',
-              lineHeight: '1.5',
-              whiteSpace: 'pre-wrap',
-              margin: '6px 0 0 0',
-              maxHeight: '260px',
-              overflowY: 'auto',
-              paddingRight: '6px'
-            }}>
-              {pendingComm.conteudo}
-            </p>
-          </div>
-
-          {/* Action */}
-          <button
-            type="button"
-            onClick={() => void handleCloseComunicado()}
-            style={{
-              background: '#3182ce',
-              color: '#fff',
-              border: 'none',
-              padding: '12px',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontWeight: 700,
-              fontSize: '14px',
-              marginTop: '8px',
-              textAlign: 'center',
-              boxShadow: '0 4px 6px rgba(0, 0, 0, 0.2)',
-              transition: 'background 0.2s'
-            }}
-          >
-            Entendi / Fechar
-          </button>
-        </div>
-      </div>
-    )}
+    {/* Pop-up de Comunicado */}
+    {pendingComm && <ComunicadoPopupModal comunicado={pendingComm} onClose={() => void handleCloseComunicado()} />}
 
     </>
   );

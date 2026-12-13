@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, Lock, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
-import { InstagramIcon, TelegramIcon, WhatsAppIcon } from './BrandIcons';
+import { Bell, CalendarCheck, ChevronDown, CreditCard, Lock, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
+import { EcoCommitmentBanner, SocialLinksRow } from './EcoCommitmentFooter';
+import { LogoCreditsModal, type LogoCreditPackageItem } from './LogoCreditsModal';
 import type { NavItem } from '../config/userNavigation';
-import { buildSocialUrl } from '../lib/socialLinks';
 import type { SystemSettings, User } from '../types';
 import { hasPaidAccess } from '../lib/access';
 import { api } from '../lib/api';
@@ -16,6 +16,7 @@ interface AppShellProps {
   onSelect: (id: string) => void;
   onLogout: () => void;
   socialLinks?: SystemSettings | null;
+  adminUnreadNotifs?: number;
   children: ReactNode;
 }
 
@@ -26,42 +27,25 @@ function AppFooter({
   socialLinks?: SystemSettings | null;
   onDownloadApp: () => void;
 }) {
-  const socials = [
-    { platform: 'telegram' as const, value: socialLinks?.telegram, Icon: TelegramIcon },
-    { platform: 'instagram' as const, value: socialLinks?.instagram, Icon: InstagramIcon },
-    { platform: 'whatsapp' as const, value: socialLinks?.whatsapp, Icon: WhatsAppIcon },
-  ].filter((s) => s.value);
-
   return (
     <footer className="app-footer">
-      <p className="app-footer-text">
-        <Sparkles size={15} className="app-footer-sparkle" />
-        Tenha um sistema próprio! <span className="app-footer-cta">Entre em contato</span>
-      </p>
+      <div className="app-footer-top">
+        <p className="app-footer-text">
+          <Sparkles size={15} className="app-footer-sparkle" />
+          Tenha um sistema próprio! <span className="app-footer-cta">Entre em contato</span>
+        </p>
 
-      <div className="app-footer-actions">
-        <button type="button" className="app-footer-download app-footer-download-glow" onClick={onDownloadApp}>
-          <Smartphone size={15} />
-          Baixe o App no Celular
-        </button>
+        <div className="app-footer-actions">
+          <button type="button" className="app-footer-download app-footer-download-glow" onClick={onDownloadApp}>
+            <Smartphone size={15} />
+            Baixe o App no Celular
+          </button>
 
-        {socials.length > 0 ? (
-          <div className="app-footer-socials">
-            {socials.map(({ platform, value, Icon }) => (
-              <a
-                key={platform}
-                className={`app-footer-social-link ${platform}`}
-                href={buildSocialUrl(platform, value!)}
-                target="_blank"
-                rel="noreferrer"
-                title={platform === 'telegram' ? 'Telegram' : platform === 'instagram' ? 'Instagram' : 'WhatsApp'}
-              >
-                <Icon size={17} />
-              </a>
-            ))}
-          </div>
-        ) : null}
+          <SocialLinksRow socialLinks={socialLinks} />
+        </div>
       </div>
+
+      <EcoCommitmentBanner />
     </footer>
   );
 }
@@ -77,7 +61,7 @@ function findOpenParentId(navGroups: NavItem[][], activeId: string): string | nu
   return null;
 }
 
-export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, children }: AppShellProps) {
+export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, adminUnreadNotifs = 0, children }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_STORAGE_KEY) === '1');
   const [openIds, setOpenIds] = useState<Set<string>>(() => {
@@ -87,6 +71,36 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
 
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [tutorialMinimized, setTutorialMinimized] = useState(false);
+  const [logoCredits, setLogoCredits] = useState<number>(0);
+  const [logoPackages, setLogoPackages] = useState<LogoCreditPackageItem[]>([]);
+  const [logoModalOpen, setLogoModalOpen] = useState(false);
+
+  const authToken = localStorage.getItem('plotter_token');
+
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    api
+      .getLogoCreditsMe(authToken)
+      .then((res) => {
+        if (cancelled) return;
+        setLogoCredits(res.data.credits);
+        setLogoPackages(res.data.packages);
+      })
+      .catch(() => {});
+
+    const onUpdated = (ev: Event) => {
+      const next = (ev as CustomEvent<number>).detail;
+      if (typeof next === 'number' && Number.isFinite(next)) {
+        setLogoCredits(next);
+      }
+    };
+    window.addEventListener('logo-credits-updated', onUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('logo-credits-updated', onUpdated);
+    };
+  }, [authToken]);
 
   useEffect(() => {
     setTutorialOpen(false);
@@ -151,11 +165,47 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
 
   const isItemLocked = (id: string) => {
     if (!isUserLocked) return false;
-    if (id === 'solicitar-acesso' || id === 'configuracoes' || id === 'baixar-app') {
+    if (
+      id === 'solicitar-acesso' ||
+      id === 'prestador-servico' ||
+      id === 'seja-afiliado' ||
+      id === 'configuracoes' ||
+      id === 'baixar-app'
+    ) {
       return false;
     }
     return true;
   };
+
+  // Resumo curto da assinatura do cliente no topo (quando assinou + tempo restante)
+  const subChip = (() => {
+    if (user.role === 'admin') return null;
+    const paid = hasPaidAccess(user);
+    const expIso = user.access_expires_at ?? null;
+    const startIso = user.access_started_at ?? user.data_pagamento ?? null;
+    const fmtShort = (iso: string | null) => {
+      if (!iso) return null;
+      const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T'));
+      if (Number.isNaN(d.getTime())) return null;
+      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    };
+    const startedShort = fmtShort(startIso);
+    if (paid && expIso) {
+      const expMs = new Date(expIso.includes('T') ? expIso : expIso.replace(' ', 'T')).getTime();
+      const diffMs = expMs - Date.now();
+      const dias = Math.max(0, Math.ceil(diffMs / 86400000));
+      return {
+        active: true,
+        text: `Falta${dias === 1 ? '' : 'm'} ${dias}d${startedShort ? ` · Assinou ${startedShort}` : ''}`,
+        target: 'configuracoes',
+      };
+    }
+    return {
+      active: false,
+      text: expIso ? 'Assinatura expirada · Renovar' : 'Sem plano ativo · Assinar',
+      target: 'solicitar-acesso',
+    };
+  })();
 
   return (
     <div className="app-shell">
@@ -222,6 +272,81 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
               <span>Vídeo Tutorial</span>
             </button>
           )}
+
+          {user.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => handleSelect('admin-notificacoes')}
+              title="Ver notificações do sistema (novos clientes, pagamentos, créditos e afiliados)"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '7px 11px',
+                borderRadius: 10,
+                background: adminUnreadNotifs > 0 ? 'rgba(245, 158, 11, 0.18)' : 'rgba(15, 23, 42, 0.65)',
+                border: adminUnreadNotifs > 0 ? '1px solid rgba(251, 191, 36, 0.55)' : '1px solid #263349',
+                color: adminUnreadNotifs > 0 ? '#fde68a' : '#cbd5e1',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Bell size={14} />
+              <span>{adminUnreadNotifs > 0 ? `${adminUnreadNotifs} aviso(s)` : 'Avisos'}</span>
+            </button>
+          )}
+
+          {subChip && (
+            <button
+              type="button"
+              onClick={() => handleSelect(subChip.target)}
+              title="Ver detalhes da sua assinatura"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '7px 11px',
+                borderRadius: 10,
+                background: subChip.active ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.14)',
+                border: `1px solid ${subChip.active ? 'rgba(52, 211, 153, 0.4)' : 'rgba(251, 191, 36, 0.45)'}`,
+                color: subChip.active ? '#6ee7b7' : '#fde68a',
+                fontSize: '0.76rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <CalendarCheck size={14} />
+              <span>{subChip.text}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setLogoModalOpen(true)}
+            title="Ver saldo e comprar créditos"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '7px 11px',
+              borderRadius: 10,
+              background: 'rgba(14, 165, 233, 0.14)',
+              border: '1px solid rgba(56, 189, 248, 0.4)',
+              color: '#7dd3fc',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <CreditCard size={14} />
+            <span>
+              Créditos: {logoCredits}
+            </span>
+          </button>
 
           <button type="button" className="topbar-logout" onClick={onLogout}>
             Sair
@@ -431,6 +556,18 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
           </div>
         </div>
       )}
+
+      <LogoCreditsModal
+        open={logoModalOpen}
+        token={authToken}
+        packages={logoPackages}
+        currentCredits={logoCredits}
+        onClose={() => setLogoModalOpen(false)}
+        onCredited={(newBalance) => {
+          setLogoCredits(newBalance);
+          window.dispatchEvent(new CustomEvent('logo-credits-updated', { detail: newBalance }));
+        }}
+      />
     </div>
   );
 }

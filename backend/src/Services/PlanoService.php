@@ -199,10 +199,30 @@ final class PlanoService
 
     public function delete(int $id): bool
     {
-        $stmt = Db::connection()->prepare('DELETE FROM planos WHERE id = :id');
-        $stmt->execute(['id' => $id]);
-
-        return $stmt->rowCount() > 0;
+        $pdo = Db::connection();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE pagamentos SET plano_id = NULL WHERE plano_id = :id')
+                ->execute(['id' => $id]);
+            $pdo->prepare('UPDATE users SET plano_id = NULL WHERE plano_id = :id')
+                ->execute(['id' => $id]);
+            try {
+                $pdo->prepare('DELETE FROM cupom_planos WHERE plano_id = :id')
+                    ->execute(['id' => $id]);
+            } catch (\Throwable) {
+                // Tabela cupom_planos pode nao existir em ambiente antigo
+            }
+            $stmt = $pdo->prepare('DELETE FROM planos WHERE id = :id');
+            $stmt->execute(['id' => $id]);
+            $deleted = $stmt->rowCount() > 0;
+            $pdo->commit();
+            return $deleted;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     private function toPublicArray(array $row): array

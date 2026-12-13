@@ -1,6 +1,7 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Check, Download, Share, Smartphone, Monitor, AlertCircle } from 'lucide-react';
 import { getPwaInstallState, promptPwaInstall, subscribePwaInstall } from '../lib/pwaInstall';
+import { PushActivationCard } from '../components/PushActivationCard';
 
 type Platform = 'ios' | 'android' | 'desktop';
 
@@ -44,7 +45,7 @@ export function BaixarAppPage() {
             
             <div className="pwa-install-hero-section">
               <div className="pwa-icon-glow-wrapper">
-                <img src="/pwa-512-v3.png" alt="Alisson Projetos" className="pwa-install-large-icon" />
+                <img src="/pwa-512-v4.png" alt="Alisson Projetos" className="pwa-install-large-icon" />
               </div>
               <h1 className="pwa-install-title-glow">Baixe o App em seu Celular</h1>
               <p className="pwa-install-subtitle">
@@ -138,6 +139,10 @@ export function BaixarAppPage() {
                   </ol>
                 </div>
               </div>
+            </div>
+
+            <div style={{ marginTop: '20px' }}>
+              <PushActivationCard variant="inline" showAppInstall={false} />
             </div>
           </div>
         </div>

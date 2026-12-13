@@ -22,12 +22,17 @@ final class SystemSettingsController
         return Response::json(['data' => $this->settings->get()]);
     }
 
+    public function publicSocials(Request $request): Response
+    {
+        return Response::json(['data' => $this->settings->publicSocialLinks()]);
+    }
+
     public function update(Request $request): Response
     {
         $data = [];
         $errors = [];
 
-        foreach (['telegram', 'instagram', 'whatsapp', 'youtube'] as $field) {
+        foreach (['telegram', 'instagram', 'whatsapp', 'github', 'youtube'] as $field) {
             if ($request->input($field) === null) {
                 continue;
             }
@@ -139,6 +144,21 @@ final class SystemSettingsController
         }
         if ($request->input('no_plan_msg_repeat_min') !== null) {
             $data['no_plan_msg_repeat_min'] = max(1, (int) $request->input('no_plan_msg_repeat_min'));
+        }
+
+        $creditRulesInput = $request->input('credit_rules');
+        if ($creditRulesInput !== null) {
+            if (!is_array($creditRulesInput)) {
+                $errors['credit_rules'] = 'Regras de credito invalidas.';
+            } else {
+                $cleanRules = [];
+                foreach (array_keys(SystemSettingsService::DEFAULT_CREDIT_RULES) as $ruleKey) {
+                    if (array_key_exists($ruleKey, $creditRulesInput)) {
+                        $cleanRules[$ruleKey] = (bool) $creditRulesInput[$ruleKey];
+                    }
+                }
+                $data['credit_rules'] = $cleanRules;
+            }
         }
 
         if ($errors !== []) {

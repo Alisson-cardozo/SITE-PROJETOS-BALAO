@@ -8,6 +8,7 @@ export function AdminSocialPage() {
   const [telegram, setTelegram] = useState('');
   const [instagram, setInstagram] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [github, setGithub] = useState('');
   const [youtube, setYoutube] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -23,6 +24,7 @@ export function AdminSocialPage() {
       setTelegram(response.data.telegram ?? '');
       setInstagram(response.data.instagram ?? '');
       setWhatsapp(response.data.whatsapp ?? '');
+      setGithub(response.data.github ?? '');
       setYoutube(response.data.youtube ?? '');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Nao foi possivel carregar as redes sociais.');
@@ -42,7 +44,13 @@ export function AdminSocialPage() {
     setSaving(true);
     try {
       await api.adminUpdateSystemSettings(
-        { telegram: telegram.trim(), instagram: instagram.trim(), whatsapp: whatsapp.trim(), youtube: youtube.trim() },
+        {
+          telegram: telegram.trim(),
+          instagram: instagram.trim(),
+          whatsapp: whatsapp.trim(),
+          github: github.trim(),
+          youtube: youtube.trim(),
+        },
         token
       );
       setSuccess(true);
@@ -57,8 +65,8 @@ export function AdminSocialPage() {
     <div className="bandeira-workspace">
       <div className="bandeira-main-panel">
         <div className="bandeira-panel-header">
-          <h2>Redes Sociais</h2>
-          <p>Aparecem como icones no rodape do sistema, pra quem estiver logado. Deixe em branco pra esconder uma rede.</p>
+          <h2>Redes Sociais e Git</h2>
+          <p>Aparecem como ícones no rodapé do sistema e da landing page. Deixe em branco para ocultar uma rede.</p>
         </div>
 
         {loading ? (
@@ -94,6 +102,16 @@ export function AdminSocialPage() {
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
                 placeholder="5511999998888"
+              />
+            </label>
+
+            <label className="auth-field">
+              <span>GitHub (Git)</span>
+              <input
+                type="text"
+                value={github}
+                onChange={(e) => setGithub(e.target.value)}
+                placeholder="seuusuario ou https://github.com/seuusuario"
               />
             </label>
 

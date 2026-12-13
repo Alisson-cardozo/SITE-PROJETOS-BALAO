@@ -63,7 +63,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'https://alisson-projetos.fun',
+        target: 'http://127.0.0.1:8080',
         changeOrigin: true,
         secure: false,
       },
@@ -77,7 +77,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'https://alisson-projetos.fun',
+        target: 'http://127.0.0.1:8080',
         changeOrigin: true,
         secure: false,
       },

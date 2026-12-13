@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { drawPdfWatermark } from './pdfDrawHelpers';
 
 export interface BiscoitoPdfOptions {
   nome: string;
@@ -10,6 +11,7 @@ export interface BiscoitoPdfOptions {
   areaTotalCm2: number;
   tacoCm?: number;
   bainhaCm?: number;
+  watermarkDataUrl?: string | null;
 }
 
 export function buildBiscoitoPdf(options: BiscoitoPdfOptions): Blob {
@@ -141,6 +143,7 @@ export function buildBiscoitoPdf(options: BiscoitoPdfOptions): Blob {
   doc.setFontSize(9);
   doc.setTextColor(100, 116, 139);
   doc.text('Gerado pelo Sistema Cardozo Plotter - Módulo Biscoito de Golfier em Tacos', pw / 2, ph - 10, { align: 'center' });
+  drawPdfWatermark(doc, options.watermarkDataUrl, pw / 2, ph * 0.56, 75, 0.14);
 
   return doc.output('blob');
 }
@@ -229,6 +232,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
     p1H - 0.6,
     { align: 'center' }
   );
+  drawPdfWatermark(doc, options.watermarkDataUrl, c1x, c1y, Math.min(dExtCm * 0.42, 18), 0.13);
 
   // Página 2: Fundo Inferior 1:1 com Quadriculado X e Y
   const p2W = p1W;
@@ -287,6 +291,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
     p2H - 0.6,
     { align: 'center' }
   );
+  drawPdfWatermark(doc, options.watermarkDataUrl, c2x, c2y, Math.min(dExtCm * 0.42, 18), 0.13);
 
   // Página 3: Faixa Lateral (Parede) 1:1 com Quadriculado X e Y
   const p3W = Math.max(30, pCm + mCm * 2);
@@ -337,6 +342,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
     p3H - 0.6,
     { align: 'center' }
   );
+  drawPdfWatermark(doc, options.watermarkDataUrl, r3x + pCm / 2, r3y + hCm / 2, Math.min(pCm, hCm) * 0.65, 0.13);
 
   return doc.output('blob');
 }

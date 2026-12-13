@@ -4,18 +4,16 @@ import { LoginPage } from './pages/LoginPage';
 import { EmailVerificationGate } from './pages/EmailVerificationGate';
 import { PhoneVerificationGate } from './pages/PhoneVerificationGate';
 import { UserArea } from './pages/UserArea';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AdminAfiliadosPage } from './pages/AdminAfiliadosPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminSocialPage } from './pages/AdminSocialPage';
 import { AdminTabsPage } from './pages/AdminTabsPage';
 import { AdminPlanoPage } from './pages/AdminPlanoPage';
 import { AdminCuponsPage } from './pages/AdminCuponsPage';
-import { AdminSolicitacaoMoldePage } from './pages/AdminSolicitacaoMoldePage';
 import { AdminLojaPage } from './pages/AdminLojaPage';
 import { AdminComunicadosPage } from './pages/AdminComunicadosPage';
 import { AdminNotificacoesPage } from './pages/AdminNotificacoesPage';
-import { AdminWhatsAppPage } from './pages/AdminWhatsAppPage';
-import { AdminWhatsAppChatPage } from './pages/AdminWhatsAppChatPage';
-import { AdminChatbotPage } from './pages/AdminChatbotPage';
 
 export function App() {
   const { user, isLoading } = useAuth();
@@ -49,18 +47,16 @@ export function App() {
       <UserArea
         extraNavGroups={[adminNavItems]}
         extraRoutes={(activeId) => {
+          if (activeId === 'admin-dashboard') return <AdminDashboardPage />;
           if (activeId === 'admin-usuarios') return <AdminUsersPage />;
           if (activeId === 'admin-redes-sociais') return <AdminSocialPage />;
           if (activeId === 'admin-abas') return <AdminTabsPage />;
           if (activeId === 'admin-plano') return <AdminPlanoPage />;
+          if (activeId === 'admin-afiliados') return <AdminAfiliadosPage />;
           if (activeId === 'admin-cupons') return <AdminCuponsPage />;
-          if (activeId === 'admin-solicitacao-molde') return <AdminSolicitacaoMoldePage />;
           if (activeId === 'admin-loja') return <AdminLojaPage />;
           if (activeId === 'admin-notificacoes') return <AdminNotificacoesPage />;
           if (activeId === 'admin-comunicacao') return <AdminComunicadosPage />;
-          if (activeId === 'admin-whatsapp') return <AdminWhatsAppPage />;
-          if (activeId === 'admin-whatsapp-mensagens') return <AdminWhatsAppChatPage />;
-          if (activeId === 'admin-chatbot') return <AdminChatbotPage />;
           return null;
         }}
       />

@@ -1,17 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Loader2, Send, CornerUpLeft } from 'lucide-react';
-import { api, ApiError } from '../lib/api';
-import { buildTaqueadoBlob, buildTaqueadoTiledBlob, type BaseModel } from '../lib/solicitacaoTaqueado';
+import { Bot, Send, CornerUpLeft } from 'lucide-react';
+import { ApiError } from '../lib/api';
+import {
+  deliverSolicitacaoToEmail,
+  downloadSolicitacaoFormat,
+  type BaseModel,
+  type SolicitacaoPrintFormat,
+  type SolicitacaoPrintOptions,
+} from '../lib/solicitacaoTaqueado';
+import { SolicitacaoPrintConfigPanel } from './SolicitacaoPrintConfigPanel';
 import type { SolicitacaoPedido } from '../types';
 
-type TipoTaco = 'unico' | 'progressivo';
-type Etapa = 'tipo' | 'tamanhoUnico' | 'porGomo' | 'subindo' | 'tamanhoParte' | 'proxima' | 'gerando' | 'pronto';
+export type TipoTaco = 'unico' | 'progressivo';
+type Etapa = 'tipo' | 'tamanhoUnico' | 'porGomo' | 'subindo' | 'tamanhoParte' | 'proxima' | 'configImpressao';
 
-interface Parte {
+export interface ChatParteLive {
   tacosPorGomo: number;
   tacosSubindo: number;
   tamanhoTaco?: number;
 }
+
+type Parte = ChatParteLive;
 
 interface Msg {
   from: 'bot' | 'user';
@@ -38,10 +47,18 @@ function alturaAcumulada(partes: Parte[], tipo: TipoTaco, tamanhoUnico: number):
   return Math.round(total * 10) / 10;
 }
 
+export interface LiveTacoPreviewState {
+  tipo: TipoTaco;
+  tamanhoUnico: number;
+  partes: ChatParteLive[];
+  draft: ChatParteLive | null;
+}
+
 interface Props {
   pedido: SolicitacaoPedido;
   storageKey: string;
   onEntregue: (pedido: SolicitacaoPedido) => void;
+  onLivePreviewChange?: (state: LiveTacoPreviewState) => void;
 }
 
 interface Snapshot {
@@ -54,7 +71,7 @@ interface Snapshot {
   parteIdx: number;
 }
 
-export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
+export function TacoChatWizard({ pedido, storageKey, onEntregue, onLivePreviewChange }: Props) {
   const saved = useMemo<(Snapshot & { history?: Snapshot[] }) | null>(() => {
     try {
       const s = localStorage.getItem(storageKey);
@@ -74,7 +91,7 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
       { from: 'bot', text: 'O molde todo usa tacos de tamanho único, ou é progressivo?' },
     ];
   });
-  const [etapa, setEtapa] = useState<Etapa>(saved?.etapa === 'gerando' ? 'proxima' : (saved?.etapa ?? 'tipo'));
+  const [etapa, setEtapa] = useState<Etapa>(saved?.etapa ?? 'tipo');
   const [tipo, setTipo] = useState<TipoTaco>(saved?.tipo ?? 'unico');
   const [tamanhoUnico, setTamanhoUnico] = useState(saved?.tamanhoUnico ?? 0);
   const [partes, setPartes] = useState<Parte[]>(saved?.partes ?? []);
@@ -85,6 +102,10 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const [baseModel, setBaseModel] = useState<BaseModel | null>(null);
+  const [partesProntas, setPartesProntas] = useState<Parte[] | null>(null);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [downloadingFmt, setDownloadingFmt] = useState<SolicitacaoPrintFormat | null>(null);
+  const [printError, setPrintError] = useState<string | null>(null);
 
   // Carrega o modelo base do catálogo (a curva) para gerar o taqueado real.
   useEffect(() => {
@@ -107,6 +128,23 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
       /* ignora */
     }
   }, [msgs, etapa, tipo, tamanhoUnico, partes, cur, parteIdx, history, storageKey]);
+
+  // Emite atualizacao em tempo real para a previa proporcional ao lado do chat
+  useEffect(() => {
+    if (!onLivePreviewChange) return;
+    let draft: ChatParteLive | null = null;
+    const typedNum = Number(inputVal.replace(',', '.'));
+    if (etapa === 'subindo' && cur.tacosPorGomo > 0 && tipo === 'unico' && tamanhoUnico > 0 && Number.isFinite(typedNum) && typedNum > 0) {
+      draft = { tacosPorGomo: cur.tacosPorGomo, tacosSubindo: Math.floor(typedNum), tamanhoTaco: tamanhoUnico };
+    } else if (etapa === 'tamanhoParte' && cur.tacosPorGomo > 0 && cur.tacosSubindo > 0) {
+      draft = {
+        tacosPorGomo: cur.tacosPorGomo,
+        tacosSubindo: cur.tacosSubindo,
+        tamanhoTaco: Number.isFinite(typedNum) && typedNum > 0 ? typedNum : 5,
+      };
+    }
+    onLivePreviewChange({ tipo, tamanhoUnico, partes, draft });
+  }, [onLivePreviewChange, tipo, tamanhoUnico, partes, cur, inputVal, etapa]);
 
   const user = (text: string) => setMsgs((m) => [...m, { from: 'user', text }]);
 
@@ -244,17 +282,17 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
     } else {
       await botType(
         `Pronto! Você completou o molde (${alvo} cm) — ${novas.length} parte(s), somando ${acumulado} cm.\n` +
-        `Toque em "Finalizar e enviar" para receber o molde no seu e-mail. 🎈`
+        `Toque em "Escolher bobina e envio" para definir se vai em Plotter (bobina), A4 ou A3 antes de enviar. 🎈`
       );
       setEtapa('proxima');
     }
   };
 
-  const finalizar = async () => {
+  const abrirConfigImpressao = async () => {
     if (partes.length === 0) return;
     pushHist();
-    user('Finalizar molde');
-    setEtapa('gerando');
+    user('Finalizar medidas e escolher impressão');
+    setPrintError(null);
 
     // Completa o que faltou REPETINDO o padrão da última parte (mesma qtd de
     // tacos por gomo e mesmo tamanho de taco) — em vez de deixar em branco.
@@ -267,72 +305,75 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
       const tacoSize = tipo === 'unico' ? tamanhoUnico : (last.tamanhoTaco ?? 5);
       const fillSubindo = Math.max(1, Math.round(remaining / tacoSize));
       partesFinais = [...partes, { tacosPorGomo: last.tacosPorGomo, tacosSubindo: fillSubindo, tamanhoTaco: tacoSize }];
-      await botType(`Completando os ${remaining} cm que faltavam com o padrão da última parte (${last.tacosPorGomo} por gomo, taco de ${tacoSize} cm). Gerando e enviando...`);
-    } else {
-      await botType('Perfeito! Gerando seu molde e enviando para o seu e-mail...');
+      setMsgs((m) => [
+        ...m,
+        { from: 'bot', text: `Completando os ${remaining} cm que faltavam com o padrão da última parte (${last.tacosPorGomo} por gomo, taco de ${tacoSize} cm).` },
+      ]);
     }
 
-    const config = { tipo, tamanho_unico: tamanhoUnico, partes: partesFinais };
-    try {
-      await api.solicitacaoSalvarTacos(pedido.id, pedido.public_token, config);
-
-      // Carrega o modelo base (curva) se ainda não veio, e gera o taqueado real.
-      let base = baseModel;
-      if (!base && pedido.modelo_key) {
+    if (!baseModel && pedido.modelo_key) {
+      try {
         const data = (await fetch('/data.json').then((r) => r.json())) as Record<string, BaseModel>;
-        base = data[pedido.modelo_key] ?? null;
+        setBaseModel(data[pedido.modelo_key] ?? null);
+      } catch {
+        // segue
       }
-      if (!base) throw new Error('Não foi possível carregar o modelo (curva) para gerar o molde.');
+    }
 
-      const taqueadoParams = {
-        base,
-        alturaCm: pedido.tamanho_cm,
-        gomos: pedido.gomos,
-        bainhaCm: pedido.bainha_cm,
-        nome: pedido.modelo_nome,
-        modelo: pedido.categoria ?? '',
-        partes: partesFinais,
-        tipo,
-        tamanhoUnico,
-      };
-      const blob = buildTaqueadoBlob(taqueadoParams);
-      const blobA4 = buildTaqueadoTiledBlob(taqueadoParams, 'a4');
-      const blobA3 = buildTaqueadoTiledBlob(taqueadoParams, 'a3');
-      const baseSlug = pedido.modelo_nome.replace(/\s+/g, '-').toLowerCase();
-      const filename = `molde-${baseSlug}.pdf`;
-      const filenameA4 = `molde-${baseSlug}-a4.pdf`;
-      const filenameA3 = `molde-${baseSlug}-a3.pdf`;
-      const toDataUrl = (b: Blob) =>
-        new Promise<string>((res, rej) => {
-          const fr = new FileReader();
-          fr.onload = () => res(fr.result as string);
-          fr.onerror = () => rej(new Error('Falha ao ler o PDF.'));
-          fr.readAsDataURL(b);
-        });
-      const [dataUrl, dataUrlA4, dataUrlA3] = await Promise.all([toDataUrl(blob), toDataUrl(blobA4), toDataUrl(blobA3)]);
+    setPartesProntas(partesFinais);
+    setMsgs((m) => [
+      ...m,
+      { from: 'bot', text: 'Agora configure abaixo a largura da bobina ou escolha Folha A4 / A3 para ver o resumo e enviar para o seu e-mail.' },
+    ]);
+    setEtapa('configImpressao');
+  };
 
-      // Resumo das medidas (vai junto no e-mail).
-      const resumoEmail =
-        `Tipo de taco: ${tipo === 'unico' ? `Tamanho único (${tamanhoUnico} cm)` : 'Progressivo'}\n\n` +
-        `Medidas por parte:\n` +
-        partesFinais
-          .map((p, i) => {
-            const t = tipo === 'unico' ? tamanhoUnico : p.tamanhoTaco ?? 0;
-            return `${i + 1}ª parte: ${p.tacosPorGomo} por gomo · ${p.tacosSubindo} subindo · taco ${t} cm (${Math.round(p.tacosSubindo * t * 10) / 10} cm)`;
-          })
-          .join('\n');
+  const resolveTaqueadoParams = async () => {
+    let base = baseModel;
+    if (!base && pedido.modelo_key) {
+      const data = (await fetch('/data.json').then((r) => r.json())) as Record<string, BaseModel>;
+      base = data[pedido.modelo_key] ?? null;
+      setBaseModel(base);
+    }
+    if (!base) throw new Error('Não foi possível carregar o modelo (curva) para gerar o molde.');
+    return {
+      base,
+      modeloKey: pedido.modelo_key ?? undefined,
+      alturaCm: pedido.tamanho_cm,
+      gomos: pedido.gomos,
+      bainhaCm: pedido.bainha_cm,
+      nome: pedido.modelo_nome,
+      modelo: pedido.categoria ?? '',
+      partes: partesProntas ?? partes,
+      tipo,
+      tamanhoUnico,
+    };
+  };
 
-      const r = await api.solicitacaoEntregar(pedido.id, pedido.public_token, dataUrl, filename, resumoEmail, {
-        a4: { base64: dataUrlA4, filename: filenameA4 },
-        a3: { base64: dataUrlA3, filename: filenameA3 },
-      });
-      setEtapa('pronto');
-      setMsgs((m) => [...m, { from: 'bot', text: 'Pronto! Seu molde foi enviado para o seu e-mail. ✅ Confira a caixa de entrada (e o spam).' }]);
-      onEntregue(r.data);
+  const handleEnviarPorEmail = async (opts: Required<SolicitacaoPrintOptions>) => {
+    setSendingEmail(true);
+    setPrintError(null);
+    try {
+      const params = await resolveTaqueadoParams();
+      const updated = await deliverSolicitacaoToEmail(pedido, params, opts);
+      onEntregue(updated);
     } catch (err) {
-      setErro(err instanceof ApiError ? err.message : 'Falha ao gerar o molde.');
-      setMsgs((m) => [...m, { from: 'bot', text: 'Ops, algo deu errado ao gerar. Tente finalizar de novo.' }]);
-      setEtapa('proxima');
+      setPrintError(err instanceof ApiError ? err.message : (err instanceof Error ? err.message : 'Falha ao gerar e enviar o molde.'));
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const handleBaixarFormato = async (format: SolicitacaoPrintFormat, opts: Required<SolicitacaoPrintOptions>) => {
+    setDownloadingFmt(format);
+    setPrintError(null);
+    try {
+      const params = await resolveTaqueadoParams();
+      await downloadSolicitacaoFormat(params, format, opts);
+    } catch (err) {
+      setPrintError(err instanceof Error ? err.message : 'Não foi possível gerar o PDF.');
+    } finally {
+      setDownloadingFmt(null);
     }
   };
 
@@ -342,7 +383,8 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
   const acumuladoAtual = alturaAcumulada(partes, tipo, tamanhoUnico);
 
   return (
-    <div style={{ background: '#0b0f18', border: '1px solid #23304d', borderRadius: '14px', overflow: 'hidden', display: 'flex', flexDirection: 'column', height: '470px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+    <div style={{ background: '#0b0f18', border: '1px solid #23304d', borderRadius: '14px', overflow: 'hidden', display: 'flex', flexDirection: 'column', height: etapa === 'configImpressao' ? '300px' : '520px' }}>
       <div style={{ background: '#111622', borderBottom: '1px solid #1f293d', padding: '10px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <span style={{ color: '#f7fafc', fontWeight: 600, fontSize: '14px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
           <Bot size={18} color="#4299e1" /> Assistente-IA Carla
@@ -365,13 +407,18 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
         )}
       </div>
 
+      {etapa !== 'configImpressao' && (
       <div style={{ borderTop: '1px solid #1f293d', padding: '12px', background: '#111622' }}>
-        {history.length > 0 && !typing && etapa !== 'pronto' && etapa !== 'gerando' && (
+        {history.length > 0 && !typing && (
           <button type="button" onClick={voltar} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'none', border: 'none', color: '#90cdf4', fontSize: '12px', cursor: 'pointer', marginBottom: '8px', padding: 0 }}>
             <CornerUpLeft size={13} /> Voltar uma etapa
           </button>
         )}
-        {erro && <p className="mold-import-error" style={{ margin: '0 0 8px' }}>{erro}</p>}
+        {erro && (
+          <p style={{ margin: '0 0 8px', padding: '8px 10px', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.14)', border: '1px solid rgba(239, 68, 68, 0.45)', color: '#fca5a5', fontSize: '12.5px', lineHeight: 1.4 }}>
+            {erro}
+          </p>
+        )}
 
         {!typing && etapa === 'tipo' && (
           <div style={{ display: 'flex', gap: '8px' }}>
@@ -399,33 +446,42 @@ export function TacoChatWizard({ pedido, storageKey, onEntregue }: Props) {
           </div>
         )}
 
-        {/* Já colocou todas as medidas: finaliza deixando o resto do molde em branco. */}
+        {/* Já colocou todas as medidas: finaliza e abre escolha de bobina/envio. */}
         {!typing && etapa === 'porGomo' && partes.length > 0 && (
           <button
             type="button"
-            onClick={() => void finalizar()}
+            onClick={() => void abrirConfigImpressao()}
             style={{ width: '100%', marginTop: '8px', background: 'transparent', color: '#48bb78', border: '1px solid #2f6f4f', borderRadius: '8px', padding: '10px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
           >
-            ✅ Já coloquei tudo — finalizar (completa o resto igual à última parte)
+            ✅ Já coloquei tudo — escolher bobina / envio
           </button>
         )}
 
         {!typing && etapa === 'proxima' && (
-          <button type="button" onClick={() => void finalizar()} style={{ ...btnPrimary, width: '100%', background: '#48bb78' }}>Finalizar e enviar</button>
-        )}
-
-        {etapa === 'gerando' && (
-          <p style={{ color: '#a0aec0', fontSize: '13px', margin: 0, textAlign: 'center' }}>
-            <Loader2 size={14} className="mold-import-spinner" /> Gerando e enviando...
-          </p>
-        )}
-
-        {etapa === 'pronto' && (
-          <p style={{ color: '#48bb78', fontSize: '14px', fontWeight: 600, margin: 0, textAlign: 'center' }}>
-            ✅ Molde enviado para o e-mail!
-          </p>
+          <button type="button" onClick={() => void abrirConfigImpressao()} style={{ ...btnPrimary, width: '100%', background: '#48bb78' }}>
+            Escolher bobina e envio por e-mail
+          </button>
         )}
       </div>
+      )}
+    </div>
+
+    {etapa === 'configImpressao' && (
+      <SolicitacaoPrintConfigPanel
+        baseModel={baseModel}
+        pedido={pedido}
+        partes={partesProntas ?? partes}
+        tipo={tipo}
+        tamanhoUnico={tamanhoUnico}
+        mode="before_send"
+        sendingEmail={sendingEmail}
+        downloadingFormat={downloadingFmt}
+        error={printError}
+        onBackToChat={voltar}
+        onSendEmail={handleEnviarPorEmail}
+        onDownloadFormat={handleBaixarFormato}
+      />
+    )}
     </div>
   );
 }

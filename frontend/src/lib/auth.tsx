@@ -9,7 +9,7 @@ interface AuthContextValue {
   token: string | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string, acceptedTerms: boolean, referralCode?: string) => Promise<void>;
   logout: () => Promise<void>;
   updateUser: (patch: Partial<User>) => void;
 }
@@ -46,8 +46,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(response.user);
   }, []);
 
-  const register = useCallback(async (name: string, email: string, password: string) => {
-    const response = await api.register({ name, email, password });
+  const register = useCallback(async (name: string, email: string, password: string, acceptedTerms: boolean, referralCode?: string) => {
+    const response = await api.register({
+      name,
+      email,
+      password,
+      accepted_terms: acceptedTerms,
+      referral_code: referralCode?.trim() || undefined,
+    });
     localStorage.setItem(TOKEN_STORAGE_KEY, response.token);
     sessionStorage.setItem('temp_user_pwd', password);
     setToken(response.token);

@@ -64,10 +64,11 @@ final class NotificacaoController
         return Response::json(['data' => ['public_key' => $key]]);
     }
 
-    /** Salva (ou atualiza) a subscription de Web Push do dispositivo do admin. */
+    /** Salva (ou atualiza) a subscription de Web Push (com ou sem usuario logado). */
     public function subscribe(Request $request): Response
     {
-        $userId = (int) $request->attribute('user_id', 0);
+        $rawUserId = (int) $request->attribute('user_id', 0);
+        $userId = $rawUserId > 0 ? $rawUserId : null;
         $endpoint = trim((string) ($request->input('endpoint') ?? ''));
 
         $keys = $request->input('keys');
@@ -78,11 +79,14 @@ final class NotificacaoController
             return Response::json(['error' => 'Dados da inscrição de push incompletos.'], 422);
         }
 
-        // endpoint é UNIQUE: upsert (o mesmo dispositivo re-inscrevendo atualiza as chaves/dono).
+        // endpoint é UNIQUE: upsert (nao apaga user_id existente se inscrever deslogado depois).
         Db::connection()->prepare(
             'INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth)
              VALUES (:user_id, :endpoint, :p256dh, :auth)
-             ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), p256dh = VALUES(p256dh), auth = VALUES(auth)'
+             ON DUPLICATE KEY UPDATE
+               user_id = COALESCE(VALUES(user_id), user_id),
+               p256dh = VALUES(p256dh),
+               auth = VALUES(auth)'
         )->execute([
             'user_id' => $userId,
             'endpoint' => $endpoint,

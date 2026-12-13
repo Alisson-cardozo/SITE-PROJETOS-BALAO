@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use App\Core\Request;
 use App\Core\Response;
+use App\Http\Controllers\Api\AdminDashboardController;
 use App\Http\Controllers\Api\AdminUserController;
+use App\Http\Controllers\Api\AffiliateController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ChatbotController;
 use App\Http\Controllers\Api\WhatsAppAdminController;
@@ -19,6 +21,7 @@ use App\Http\Controllers\Api\Modelo3DController;
 use App\Http\Controllers\Api\MoldImportController;
 use App\Http\Controllers\Api\MoldProjectController;
 use App\Http\Controllers\Api\LanternaProjectController;
+use App\Http\Controllers\Api\LogoCreditController;
 use App\Http\Controllers\Api\RiscadoProjectController;
 use App\Http\Controllers\Api\PagamentoController;
 use App\Http\Controllers\Api\PainelController;
@@ -33,6 +36,7 @@ use App\Http\Controllers\Api\ComunicadoController;
 use App\Http\Controllers\Api\CupomController;
 use App\Http\Controllers\Api\SolicitacaoPublicController;
 use App\Http\Controllers\Api\SolicitacaoAdminController;
+use App\Http\Controllers\Api\ServiceProviderController;
 use App\Http\Controllers\Api\NotificacaoController;
 use App\Http\Controllers\Api\LineArtController;
 use App\Http\Middleware\AbaAccessMiddleware;
@@ -98,6 +102,7 @@ $router->add('POST', '/api/public/solicitacao-molde/{id}/definir-dados', [Solici
 $router->add('POST', '/api/public/solicitacao-molde/{id}/dados', [SolicitacaoPublicController::class, 'atualizarDados']);
 $router->add('POST', '/api/public/solicitacao-molde/{id}/tacos', [SolicitacaoPublicController::class, 'salvarTacos']);
 $router->add('POST', '/api/public/solicitacao-molde/{id}/entregar', [SolicitacaoPublicController::class, 'entregar']);
+$router->add('GET', '/api/public/prestadores', [ServiceProviderController::class, 'publicIndex']);
 // Config do admin da solicitacao de molde.
 $router->add('GET', '/api/admin/solicitacao-molde/config', [SolicitacaoAdminController::class, 'config'], $adminOnly);
 $router->add('PUT', '/api/admin/solicitacao-molde/config', [SolicitacaoAdminController::class, 'updateConfig'], $adminOnly);
@@ -123,6 +128,7 @@ $router->add('POST', '/api/auth/email-verification/send', [EmailVerificationCont
 $router->add('POST', '/api/auth/email-verification/confirm', [EmailVerificationController::class, 'confirm'], $auth);
 
 // Administracao — restrito a usuarios com role 'admin'.
+$router->add('GET', '/api/admin/dashboard', [AdminDashboardController::class, 'index'], $adminOnly);
 $router->add('GET', '/api/admin/users', [AdminUserController::class, 'index'], $adminOnly);
 $router->add('PUT', '/api/admin/users/{id}/status', [AdminUserController::class, 'updateStatus'], $adminOnly);
 $router->add('PUT', '/api/admin/users/{id}/grant-access', [AdminUserController::class, 'grantAccess'], $adminOnly);
@@ -159,6 +165,7 @@ $router->add('DELETE', '/api/admin/blocklist', [AdminUserController::class, 'unb
 // Config global do sistema — redes sociais (rodape) e abas ocultas do menu.
 // Leitura liberada pra qualquer logado (o rodape aparece pra todo mundo);
 // so o admin pode alterar.
+$router->add('GET', '/api/public/social-links', [SystemSettingsController::class, 'publicSocials']);
 $router->add('GET', '/api/system-settings', [SystemSettingsController::class, 'show'], $auth);
 $router->add('PUT', '/api/admin/system-settings', [SystemSettingsController::class, 'update'], $adminOnly);
 
@@ -183,6 +190,7 @@ $router->add('POST', '/api/molds/{moldId}/projects', [MoldProjectController::cla
 $router->add('PUT', '/api/projects/{id}', [MoldProjectController::class, 'update'], $paidPlotterTacos);
 $router->add('DELETE', '/api/projects/{id}', [MoldProjectController::class, 'destroy'], $paidPlotterTacos);
 $router->add('POST', '/api/projects/{id}/send-email', [MoldProjectController::class, 'sendEmail'], $paidPlotterTacos);
+$router->add('POST', '/api/plotter/send-email', [MoldProjectController::class, 'sendPlotterEmail'], $paidMoldes);
 
 // Projetos do Plotter Riscado (Lek + Criar) — listados em Meus Projetos > Moldes Riscados.
 $router->add('GET', '/api/riscado-projects', [RiscadoProjectController::class, 'index'], $paidPlotterRiscado);
@@ -256,6 +264,43 @@ $router->add('POST', '/api/plano/pagamentos', [PagamentoController::class, 'stor
 $router->add('POST', '/api/plano/pagamentos/cartao', [PagamentoController::class, 'storeCartao'], $authVerified);
 $router->add('GET', '/api/plano/pagamentos/{id}', [PagamentoController::class, 'show'], $auth);
 
+// Creditos de logo propria nos moldes (pacotes, saldo, upload da logo e Pix Mercado Pago)
+$router->add('GET', '/api/logo-credits/me', [LogoCreditController::class, 'me'], $auth);
+$router->add('PUT', '/api/logo-credits/logo', [LogoCreditController::class, 'saveLogo'], $auth);
+$router->add('POST', '/api/logo-credits/consume', [LogoCreditController::class, 'consume'], $auth);
+$router->add('POST', '/api/logo-credits/consume-fan-artwork', [LogoCreditController::class, 'consumeFanArtwork'], $auth);
+$router->add('POST', '/api/logo-credits/payments', [LogoCreditController::class, 'createPayment'], $auth);
+$router->add('POST', '/api/logo-credits/payments/cartao', [LogoCreditController::class, 'createCardPayment'], $auth);
+$router->add('GET', '/api/logo-credits/payments/{id}', [LogoCreditController::class, 'showPayment'], $auth);
+
+$router->add('GET', '/api/admin/logo-credit-packages', [LogoCreditController::class, 'adminIndex'], $adminOnly);
+$router->add('POST', '/api/admin/logo-credit-packages', [LogoCreditController::class, 'adminStore'], $adminOnly);
+$router->add('PUT', '/api/admin/logo-credit-packages/{id}', [LogoCreditController::class, 'adminUpdate'], $adminOnly);
+$router->add('DELETE', '/api/admin/logo-credit-packages/{id}', [LogoCreditController::class, 'adminDestroy'], $adminOnly);
+$router->add('POST', '/api/admin/logo-credits/grant', [LogoCreditController::class, 'adminGrant'], $adminOnly);
+
+// Prestadores de servico (aba "Seja um prestador de servico" + taxa mensal + vitrine publica)
+$router->add('GET', '/api/prestador-servico/me', [ServiceProviderController::class, 'me'], $auth);
+$router->add('PUT', '/api/prestador-servico/profile', [ServiceProviderController::class, 'saveProfile'], $auth);
+$router->add('POST', '/api/prestador-servico/payments/pix', [ServiceProviderController::class, 'createPixPayment'], $authVerified);
+$router->add('POST', '/api/prestador-servico/payments/cartao', [ServiceProviderController::class, 'createCardPayment'], $authVerified);
+$router->add('GET', '/api/prestador-servico/payments/{id}', [ServiceProviderController::class, 'showPayment'], $auth);
+$router->add('POST', '/api/prestador-servico/payments/{id}/simular', [ServiceProviderController::class, 'simulatePayment'], $auth);
+
+$router->add('GET', '/api/admin/prestadores', [ServiceProviderController::class, 'adminIndex'], $adminOnly);
+$router->add('PUT', '/api/admin/prestadores/config', [ServiceProviderController::class, 'adminUpdateConfig'], $adminOnly);
+$router->add('PUT', '/api/admin/prestadores/{id}/ativar', [ServiceProviderController::class, 'adminActivate'], $adminOnly);
+
+// Programa de Afiliados (aba "Seja Afiliado", saque Pix e gestao ADM)
+$router->add('GET', '/api/public/afiliados-config', [AffiliateController::class, 'publicConfig']);
+$router->add('GET', '/api/afiliado/me', [AffiliateController::class, 'me'], $auth);
+$router->add('PUT', '/api/afiliado/payout', [AffiliateController::class, 'savePayout'], $auth);
+$router->add('POST', '/api/afiliado/withdraw', [AffiliateController::class, 'requestWithdrawal'], $auth);
+
+$router->add('GET', '/api/admin/afiliados', [AffiliateController::class, 'adminOverview'], $adminOnly);
+$router->add('PUT', '/api/admin/afiliados/config', [AffiliateController::class, 'adminUpdateConfig'], $adminOnly);
+$router->add('PUT', '/api/admin/afiliados/withdrawals/{id}/status', [AffiliateController::class, 'adminUpdateWithdrawalStatus'], $adminOnly);
+
 // Webhook do Mercado Pago — sem middleware de proposito, o MP nunca tem um
 // token nosso. O handler sempre re-consulta a API do MP antes de confiar em
 // qualquer coisa (ver MercadoPagoWebhookController).
@@ -287,6 +332,13 @@ $router->add('GET', '/api/admin/comunicados', [ComunicadoController::class, 'ind
 $router->add('POST', '/api/admin/comunicados', [ComunicadoController::class, 'store'], $adminOnly);
 $router->add('GET', '/api/comunicados/pending', [ComunicadoController::class, 'getPending'], $auth);
 $router->add('POST', '/api/comunicados/{id}/read', [ComunicadoController::class, 'markAsRead'], $auth);
+$router->add('GET', '/api/public/comunicados/latest', [ComunicadoController::class, 'latestPublic']);
+$router->add('GET', '/api/public/comunicados/{id}', [ComunicadoController::class, 'showPublic']);
+
+// Web Push publico (dispositivo com app instalado antes/sem login)
+$router->add('GET', '/api/public/push/vapid-public-key', [NotificacaoController::class, 'vapidPublicKey']);
+$router->add('POST', '/api/public/push/subscribe', [NotificacaoController::class, 'subscribe']);
+$router->add('POST', '/api/public/push/unsubscribe', [NotificacaoController::class, 'unsubscribe']);
 
 // Web Push do USUARIO — deixa qualquer logado ativar notificacoes no seu
 // dispositivo pra receber os comunicados. Reaproveita o NotificacaoController

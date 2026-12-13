@@ -46,3 +46,40 @@ export function drawCaption(doc: jsPDF, pageWidthCm: number, title: string, subt
   doc.setLineWidth(0.01);
   doc.line(contentX, MARGIN_CM + 0.6, contentX + contentW, MARGIN_CM + 0.6);
 }
+
+/** Desenha marca d'agua (logo do sistema ou do cliente) de forma sutil em PDFs
+ * com unidade em centimetros ou milimetros, preservando proporcao da imagem. */
+export function drawPdfWatermark(
+  doc: jsPDF,
+  dataUrl: string | null | undefined,
+  centerX: number,
+  centerY: number,
+  maxBoxSize: number,
+  opacity = 0.14
+): void {
+  if (!dataUrl || !dataUrl.startsWith('data:image/')) return;
+  try {
+    const props = doc.getImageProperties(dataUrl);
+    const iw = Math.max(1, props.width || 1);
+    const ih = Math.max(1, props.height || 1);
+    const scale = Math.min(maxBoxSize / iw, maxBoxSize / ih);
+    const w = iw * scale;
+    const h = ih * scale;
+    doc.saveGraphicsState();
+    const docWithGState = doc as unknown as {
+      GState?: new (opts: { opacity: number }) => unknown;
+      setGState?: (gs: unknown) => void;
+    };
+    const GStateCtor =
+      docWithGState.GState ??
+      (doc as unknown as { constructor?: { GState?: new (opts: { opacity: number }) => unknown } }).constructor?.GState;
+    if (GStateCtor && typeof docWithGState.setGState === 'function') {
+      docWithGState.setGState(new GStateCtor({ opacity }));
+    }
+    const format = dataUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+    doc.addImage(dataUrl, format, centerX - w / 2, centerY - h / 2, w, h);
+    doc.restoreGraphicsState();
+  } catch {
+    // Nunca trava a geracao do PDF se uma logo tiver metadado inesperado
+  }
+}

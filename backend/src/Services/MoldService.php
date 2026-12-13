@@ -8,8 +8,28 @@ use App\Support\Db;
 
 final class MoldService
 {
+    private static bool $schemaChecked = false;
+
+    private function ensureWizardConfigColumn(): void
+    {
+        if (self::$schemaChecked) {
+            return;
+        }
+        self::$schemaChecked = true;
+        try {
+            $pdo = Db::connection();
+            $check = $pdo->query("SHOW COLUMNS FROM molds LIKE 'wizard_config_json'");
+            if ($check !== false && $check->fetch() === false) {
+                $pdo->exec('ALTER TABLE molds ADD COLUMN wizard_config_json LONGTEXT NULL AFTER pontos_json');
+            }
+        } catch (\Throwable) {
+            // Best-effort auto-migration; ignore if already exists or insufficient DDL privilege.
+        }
+    }
+
     public function listAll(): array
     {
+        $this->ensureWizardConfigColumn();
         $sql = <<<'SQL'
             SELECT
               m.*,
@@ -52,17 +72,26 @@ final class MoldService
      */
     public function create(array $data, int $userId): array
     {
+        $this->ensureWizardConfigColumn();
         $alturaTotal = $this->computeAlturaTotal($data['pontos']);
         $pontosJson = json_encode($data['pontos'], JSON_UNESCAPED_UNICODE);
         if ($pontosJson === false) {
             throw new \RuntimeException('Nao foi possivel serializar os pontos do molde.');
         }
 
+        $wizardConfigJson = null;
+        if (isset($data['wizard_config']) && is_array($data['wizard_config'])) {
+            $encoded = json_encode($data['wizard_config'], JSON_UNESCAPED_UNICODE);
+            if ($encoded !== false) {
+                $wizardConfigJson = $encoded;
+            }
+        }
+
         $stmt = Db::connection()->prepare(
             'INSERT INTO molds
-              (nome, modelo, quantidade_gomos, bainha_cm, altura_total_cm, pontos_json, created_by, updated_by)
+              (nome, modelo, quantidade_gomos, bainha_cm, altura_total_cm, pontos_json, wizard_config_json, created_by, updated_by)
              VALUES
-              (:nome, :modelo, :quantidade_gomos, :bainha_cm, :altura_total_cm, :pontos_json, :created_by, :updated_by)'
+              (:nome, :modelo, :quantidade_gomos, :bainha_cm, :altura_total_cm, :pontos_json, :wizard_config_json, :created_by, :updated_by)'
         );
         $stmt->execute([
             'nome' => $data['nome'],
@@ -71,6 +100,7 @@ final class MoldService
             'bainha_cm' => $data['bainha_cm'],
             'altura_total_cm' => $alturaTotal,
             'pontos_json' => $pontosJson,
+            'wizard_config_json' => $wizardConfigJson,
             'created_by' => $userId,
             'updated_by' => $userId,
         ]);
@@ -179,6 +209,14 @@ final class MoldService
     {
         $pontos = $this->decodePontos($row['pontos_json'] ?? '[]');
 
+        $wizardConfig = null;
+        if (!empty($row['wizard_config_json'])) {
+            $decodedCfg = json_decode((string) $row['wizard_config_json'], true);
+            if (is_array($decodedCfg)) {
+                $wizardConfig = $decodedCfg;
+            }
+        }
+
         $data = [
             'id' => (int) $row['id'],
             'nome' => (string) $row['nome'],
@@ -187,6 +225,7 @@ final class MoldService
             'bainha_cm' => (float) $row['bainha_cm'],
             'altura_total_cm' => (float) $row['altura_total_cm'],
             'pontos_count' => count($pontos),
+            'wizard_config' => $wizardConfig,
             'created_by' => [
                 'id' => (int) $row['created_by'],
                 'name' => (string) ($row['created_by_name'] ?? ''),

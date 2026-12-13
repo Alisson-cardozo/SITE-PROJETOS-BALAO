@@ -5,8 +5,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { buildBiscoitoPdf, buildBiscoitoPlotterPdf } from '../lib/biscoitoPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
+import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
+import { useLogoWatermark } from '../hooks/useLogoWatermark';
 
 export function BiscoitoGolfierWorkspace() {
+  const wm = useLogoWatermark('logo_biscoito');
   // Entradas de medidas (em cm)
   const [nome, setNome] = useState('Biscoito de Golfier');
   
@@ -467,7 +470,9 @@ export function BiscoitoGolfierWorkspace() {
   }, [viewMode, diametroBiscoitoEffective, diametroBocaEffective, alturaBiscoitoEffective]);
 
   // Plotar Molde em Tamanho Real 1:1
-  function handlePlotarMolde() {
+  async function handlePlotarMolde() {
+    const allowed = await wm.authorizeLogoPrint();
+    if (!allowed) return;
     const blob = buildBiscoitoPlotterPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,
@@ -477,12 +482,16 @@ export function BiscoitoGolfierWorkspace() {
       larguraBordaCm: larguraBorda,
       areaTotalCm2,
       tacoCm: tacoCmEffective,
+      bainhaCm: bainhaCmEffective,
+      watermarkDataUrl: wm.watermarkDataUrl,
     });
     downloadBlob(blob, `plotter-${slugifyFilename(nome || 'biscoito-golfier')}-escala-1-1.pdf`);
   }
 
   // Exportar PDF do Molde
-  function handleDownloadPdf() {
+  async function handleDownloadPdf() {
+    const allowed = await wm.authorizeLogoPrint();
+    if (!allowed) return;
     const blob = buildBiscoitoPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,
@@ -492,6 +501,8 @@ export function BiscoitoGolfierWorkspace() {
       larguraBordaCm: larguraBorda,
       areaTotalCm2,
       tacoCm: tacoCmEffective,
+      bainhaCm: bainhaCmEffective,
+      watermarkDataUrl: wm.watermarkDataUrl,
     });
     downloadBlob(blob, `${slugifyFilename(nome || 'biscoito-golfier')}.pdf`);
   }
@@ -639,7 +650,7 @@ export function BiscoitoGolfierWorkspace() {
 
           <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
             <span style={{ fontSize: '13px', fontWeight: 600, color: '#94a3b8' }}>Configuração de Plotagem no Taco (Quadriculado)</span>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px', marginTop: '8px' }}>
               <label className="auth-field" style={{ marginTop: 0 }}>
                 <span>Tamanho do Taco (cm)</span>
                 <input
@@ -679,12 +690,13 @@ export function BiscoitoGolfierWorkspace() {
 
 
           <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <button type="button" className="mold-save-button" style={{ background: '#2563eb' }} onClick={handlePlotarMolde}>
+            <PdfWatermarkCard wm={wm} compact />
+            <button type="button" className="mold-save-button" style={{ background: '#2563eb' }} onClick={() => void handlePlotarMolde()}>
               <Printer size={16} />
               Plotar Molde em Tamanho Real (1:1)
             </button>
 
-            <button type="button" className="mold-secondary-button" onClick={handleDownloadPdf}>
+            <button type="button" className="mold-secondary-button" onClick={() => void handleDownloadPdf()}>
               <Download size={16} />
               Baixar PDF com Relatório
             </button>

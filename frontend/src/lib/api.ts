@@ -1,16 +1,28 @@
 import type {
+  AdminAffiliateOverview,
+  AffiliateCommissionType,
+  AffiliateConfig,
+  AffiliateMeData,
   AuthResponse,
   BandeiraPayload,
   BandeiraSummary,
   Comunicado,
+  CreditRuleKey,
+  CreditRules,
   Cupom,
   CupomPayload,
   CupomValidacao,
   SolicitacaoConfigPublic,
   SolicitacaoPedido,
   SolicitacaoChaveConsulta,
+  SolicitacaoPedidoAdminRow,
   AdminSolicitacaoConfig,
+  AdminDashboardData,
   Notificacao,
+  ServiceProviderConfig,
+  ServiceProviderPayment,
+  ServiceProviderProfile,
+  ServiceProviderType,
   ImportedMoldData,
   LanternaProject,
   LanternaProjectPayload,
@@ -96,7 +108,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 }
 
 export const api = {
-  register: (payload: { name: string; email: string; password: string }) =>
+  register: (payload: { name: string; email: string; password: string; accepted_terms: boolean; referral_code?: string }) =>
     request<AuthResponse>('/auth/register', { method: 'POST', body: payload }),
   login: (payload: { email: string; password: string }) =>
     request<AuthResponse>('/auth/login', { method: 'POST', body: payload }),
@@ -127,6 +139,74 @@ export const api = {
     request<{ verified: boolean; user: User }>('/auth/email-verification/confirm', {
       method: 'POST',
       body: { code },
+      token,
+    }),
+  adminDashboard: (token: string) =>
+    request<{ data: AdminDashboardData }>('/admin/dashboard', { token }),
+  publicProviders: (servico?: ServiceProviderType | '') =>
+    request<{ data: ServiceProviderProfile[] }>(
+      `/public/prestadores${servico ? `?servico=${encodeURIComponent(servico)}` : ''}`
+    ),
+  providerMe: (token: string) =>
+    request<{
+      data: {
+        profile: ServiceProviderProfile | null;
+        payments: ServiceProviderPayment[];
+        config: ServiceProviderConfig;
+        public_providers: ServiceProviderProfile[];
+      };
+    }>('/prestador-servico/me', { token }),
+  providerSaveProfile: (
+    payload: {
+      nome: string;
+      email: string;
+      whatsapp: string;
+      cidade_uf?: string;
+      descricao?: string;
+      valor_base: number;
+      servicos: ServiceProviderType[];
+    },
+    token: string
+  ) => request<{ data: ServiceProviderProfile }>('/prestador-servico/profile', { method: 'PUT', body: payload, token }),
+  providerCreatePix: (token: string) =>
+    request<{ data: ServiceProviderPayment }>('/prestador-servico/payments/pix', { method: 'POST', token }),
+  providerCreateCard: (
+    payload: {
+      token: string;
+      payment_method_id: string;
+      installments: number;
+      issuer_id: number | null;
+      device_id: string | null;
+      identification: { type: string; number: string } | null;
+    },
+    token: string
+  ) =>
+    request<{ data: ServiceProviderPayment; profile: ServiceProviderProfile | null }>(
+      '/prestador-servico/payments/cartao',
+      { method: 'POST', body: payload, token }
+    ),
+  providerCheckPayment: (id: number, token: string) =>
+    request<{ data: ServiceProviderPayment; profile: ServiceProviderProfile | null }>(
+      `/prestador-servico/payments/${id}`,
+      { token }
+    ),
+  providerSimulatePayment: (id: number, token: string) =>
+    request<{ data: ServiceProviderPayment; profile: ServiceProviderProfile | null }>(
+      `/prestador-servico/payments/${id}/simular`,
+      { method: 'POST', token }
+    ),
+  adminProvidersList: (token: string) =>
+    request<{ data: ServiceProviderProfile[]; config: ServiceProviderConfig }>('/admin/prestadores', { token }),
+  adminProvidersUpdateConfig: (valorMensal: number, token: string) =>
+    request<{ data: ServiceProviderConfig }>('/admin/prestadores/config', {
+      method: 'PUT',
+      body: { valor_mensal: valorMensal },
+      token,
+    }),
+  adminProvidersActivate: (id: number, payload: { days?: number; status?: string }, token: string) =>
+    request<{ data: ServiceProviderProfile }>(`/admin/prestadores/${id}/ativar`, {
+      method: 'PUT',
+      body: payload,
       token,
     }),
   adminListUsers: (token: string) =>
@@ -201,12 +281,23 @@ export const api = {
     request<{ ok: boolean }>('/auth/heartbeat', { method: 'POST', token }),
   adminRevokeSession: (id: number, token: string) =>
     request<{ ok: boolean }>(`/admin/users/${id}/revoke-session`, { method: 'POST', token }),
+  getPublicSocialLinks: () =>
+    request<{
+      data: {
+        telegram: string | null;
+        instagram: string | null;
+        whatsapp: string | null;
+        github: string | null;
+        youtube: string | null;
+      };
+    }>('/public/social-links'),
   getSystemSettings: (token: string) => request<{ data: SystemSettings }>('/system-settings', { token }),
   adminUpdateSystemSettings: (
     payload: Partial<{
       telegram: string;
       instagram: string;
       whatsapp: string;
+      github: string;
       youtube: string;
       phone_validation_required: boolean;
       hidden_nav_items: string[];
@@ -218,6 +309,7 @@ export const api = {
       no_plan_msg_text: string;
       no_plan_msg_delay_min: number;
       no_plan_msg_repeat_min: number;
+      credit_rules: Partial<CreditRules>;
     }>,
     token: string
   ) => request<{ data: SystemSettings }>('/admin/system-settings', { method: 'PUT', body: payload, token }),
@@ -408,7 +500,11 @@ export const api = {
   adminListComunicados: (token: string) =>
     request<{ data: Comunicado[] }>('/admin/comunicados', { token }),
   adminCreateComunicado: (payload: { titulo: string; conteudo: string; send_email_to: 'all' | 'selected'; emails?: string[] }, token: string) =>
-    request<{ data: Comunicado; email_stats: { sent: number; failed: number } }>('/admin/comunicados', {
+    request<{
+      data: Comunicado;
+      email_stats: { sent: number; failed: number };
+      push_stats?: { sent: number; failed: number; total: number };
+    }>('/admin/comunicados', {
       method: 'POST',
       body: payload,
       token,
@@ -417,6 +513,10 @@ export const api = {
     request<{ data: Comunicado | null }>('/comunicados/pending', { token }),
   markComunicadoAsRead: (id: number, token: string) =>
     request<{ ok: boolean }>(`/comunicados/${id}/read`, { method: 'POST', token }),
+  getPublicLatestComunicado: () =>
+    request<{ data: Comunicado | null }>('/public/comunicados/latest'),
+  getPublicComunicadoById: (id: number) =>
+    request<{ data: Comunicado | null }>(`/public/comunicados/${id}`),
 
   // Notificações do admin (histórico de vendas) + Web Push
   adminListNotificacoes: (token: string) =>
@@ -488,9 +588,17 @@ export const api = {
     request<{ ok: boolean; chave: string | null }>('/admin/solicitacao-molde/enviar-chave', { method: 'POST', body: payload, token }),
   adminSolicitacaoConsultarChave: (chave: string, token: string) =>
     request<{ data: SolicitacaoChaveConsulta }>('/admin/solicitacao-molde/consultar-chave', { method: 'POST', body: { chave }, token }),
+  adminSolicitacaoListPedidos: (token: string) =>
+    request<{ data: SolicitacaoPedidoAdminRow[] }>('/admin/solicitacao-molde/pedidos', { token }),
   solicitacaoDefinirDados: (id: number, token: string, dados: { modelo_key: string; categoria: string; modelo_nome: string; tamanho_cm: number; gomos: number; bainha_cm: number }) =>
     request<{ data: SolicitacaoPedido }>(`/public/solicitacao-molde/${id}/definir-dados`, { method: 'POST', body: { token, ...dados } }),
-  // Push do USUARIO (qualquer logado) — pra receber os comunicados no navegador/app.
+  // Push do USUARIO (logado ou dispositivo com app instalado sem login)
+  getPublicVapidPublicKey: () =>
+    request<{ data: { public_key: string } }>('/public/push/vapid-public-key'),
+  subscribePublicPush: (payload: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    request<{ ok: boolean }>('/public/push/subscribe', { method: 'POST', body: payload }),
+  unsubscribePublicPush: (endpoint: string) =>
+    request<{ ok: boolean }>('/public/push/unsubscribe', { method: 'POST', body: { endpoint } }),
   getVapidPublicKey: (token: string) =>
     request<{ data: { public_key: string } }>('/push/vapid-public-key', { token }),
   subscribePush: (
@@ -499,6 +607,163 @@ export const api = {
   ) => request<{ ok: boolean }>('/push/subscribe', { method: 'POST', body: payload, token }),
   unsubscribePush: (endpoint: string, token: string) =>
     request<{ ok: boolean }>('/push/unsubscribe', { method: 'POST', body: { endpoint }, token }),
+
+  // Creditos de logo propria nos moldes e imagem nos gomos
+  getLogoCreditsMe: (token: string) =>
+    request<{
+      data: {
+        credits: number;
+        fan_artwork_free_remaining: number;
+        custom_logo_data: string | null;
+        packages: Array<{ id: number; nome: string; creditos: number; valor: number; ativo: boolean }>;
+      };
+    }>('/logo-credits/me', { token }),
+  saveUserCustomLogo: (customLogoData: string | null, token: string) =>
+    request<{
+      data: {
+        credits: number;
+        fan_artwork_free_remaining: number;
+        custom_logo_data: string | null;
+        packages: Array<{ id: number; nome: string; creditos: number; valor: number; ativo: boolean }>;
+      };
+    }>('/logo-credits/logo', { method: 'PUT', body: { custom_logo_data: customLogoData }, token }),
+  consumeLogoCredit: (token: string, feature?: CreditRuleKey) =>
+    request<{ data: { credits: number; admin_free: boolean; feature_free?: boolean } }>('/logo-credits/consume', {
+      method: 'POST',
+      body: feature ? { feature } : undefined,
+      token,
+    }),
+  consumeFanArtworkCredit: (token: string) =>
+    request<{
+      data: {
+        credits: number;
+        fan_artwork_free_remaining: number;
+        used_free: boolean;
+        admin_free: boolean;
+      };
+    }>('/logo-credits/consume-fan-artwork', {
+      method: 'POST',
+      token,
+    }),
+  createLogoCreditPayment: (
+    selection: number | { package_id?: number; custom_credits?: number },
+    token: string
+  ) =>
+    request<{
+      data: {
+        id: number;
+        package_id: number;
+        creditos: number;
+        valor: number;
+        metodo: string;
+        status: string;
+        qr_code: string | null;
+        qr_code_base64: string | null;
+        user_credits: number;
+      };
+    }>('/logo-credits/payments', {
+      method: 'POST',
+      body: typeof selection === 'number' ? { package_id: selection } : selection,
+      token,
+    }),
+  createLogoCreditCardPayment: (
+    payload: {
+      package_id?: number;
+      custom_credits?: number;
+      token: string;
+      payment_method_id: string;
+      installments: number;
+      issuer_id: number | null;
+      device_id: string | null;
+      identification: { type: string; number: string };
+    },
+    token: string
+  ) =>
+    request<{
+      data: {
+        id: number;
+        package_id: number;
+        creditos: number;
+        valor: number;
+        metodo: string;
+        status: string;
+        qr_code: string | null;
+        qr_code_base64: string | null;
+        user_credits: number;
+      };
+    }>('/logo-credits/payments/cartao', { method: 'POST', body: payload, token }),
+  getLogoCreditPayment: (paymentId: number, token: string) =>
+    request<{
+      data: {
+        id: number;
+        package_id: number;
+        creditos: number;
+        valor: number;
+        metodo: string;
+        status: string;
+        qr_code: string | null;
+        qr_code_base64: string | null;
+        user_credits: number;
+      };
+    }>(`/logo-credits/payments/${paymentId}`, { token }),
+
+  // Admin: pacotes de creditos de logo propria
+  adminListLogoCreditPackages: (token: string) =>
+    request<{
+      data: Array<{ id: number; nome: string; creditos: number; valor: number; ativo: boolean }>;
+    }>('/admin/logo-credit-packages', { token }),
+  adminCreateLogoCreditPackage: (
+    payload: { nome: string; creditos: number; valor: number; ativo?: boolean },
+    token: string
+  ) =>
+    request<{
+      data: { id: number; nome: string; creditos: number; valor: number; ativo: boolean };
+    }>('/admin/logo-credit-packages', { method: 'POST', body: payload, token }),
+  adminUpdateLogoCreditPackage: (
+    id: number,
+    payload: { nome: string; creditos: number; valor: number; ativo: boolean },
+    token: string
+  ) =>
+    request<{
+      data: { id: number; nome: string; creditos: number; valor: number; ativo: boolean };
+    }>(`/admin/logo-credit-packages/${id}`, { method: 'PUT', body: payload, token }),
+  adminDeleteLogoCreditPackage: (id: number, token: string) =>
+    request<{ deleted: boolean }>(`/admin/logo-credit-packages/${id}`, { method: 'DELETE', token }),
+  adminGrantLogoCredits: (userId: number, delta: number, token: string) =>
+    request<{ data: { user_id: number; credits: number } }>('/admin/logo-credits/grant', {
+      method: 'POST',
+      body: { user_id: userId, delta },
+      token,
+    }),
+
+  // Programa de Afiliados
+  publicAffiliateConfig: () =>
+    request<{ data: AffiliateConfig }>('/public/afiliados-config'),
+  affiliateMe: (token: string) =>
+    request<{ data: AffiliateMeData }>('/afiliado/me', { token }),
+  affiliateSavePayout: (
+    payload: {
+      pix_type: string;
+      pix_key: string;
+      holder_name: string;
+      holder_document?: string;
+      whatsapp?: string;
+    },
+    token: string
+  ) => request<{ data: AffiliateMeData }>('/afiliado/payout', { method: 'PUT', body: payload, token }),
+  affiliateRequestWithdrawal: (token: string) =>
+    request<{ data: AffiliateMeData }>('/afiliado/withdraw', { method: 'POST', token }),
+  adminAffiliateOverview: (token: string) =>
+    request<{ data: AdminAffiliateOverview }>('/admin/afiliados', { token }),
+  adminAffiliateUpdateConfig: (
+    payload: { commission_type: AffiliateCommissionType; commission_value: number; min_withdrawal: number },
+    token: string
+  ) => request<{ data: AffiliateConfig }>('/admin/afiliados/config', { method: 'PUT', body: payload, token }),
+  adminAffiliateUpdateWithdrawalStatus: (
+    id: number,
+    payload: { status: 'paid' | 'rejected'; admin_note?: string; receipt_data?: string | null },
+    token: string
+  ) => request<{ ok: boolean }>(`/admin/afiliados/withdrawals/${id}/status`, { method: 'PUT', body: payload, token }),
 };
 
 /** Criacao de rifa manda texto + as 3 fotos juntos (multipart) — primeiro form
@@ -643,6 +908,29 @@ export async function sendPainelEmail(formData: FormData, token: string): Promis
   if (!response.ok) {
     const payload = (data ?? {}) as { error?: string };
     throw new ApiError(payload.error ?? 'Nao foi possivel enviar o email.', response.status);
+  }
+
+  return data as { ok: boolean };
+}
+
+/** Envia o PDF 1:1 gerado no editor de gomo por e-mail (para grafica ou cliente). */
+export async function sendPlotterEmail(formData: FormData, token: string): Promise<{ ok: boolean }> {
+  const response = await fetch(`${API_BASE}/plotter/send-email`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: formData,
+  });
+
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const payload = (data ?? {}) as { error?: string };
+    throw new ApiError(payload.error ?? 'Nao foi possivel enviar o e-mail.', response.status);
   }
 
   return data as { ok: boolean };

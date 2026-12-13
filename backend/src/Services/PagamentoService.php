@@ -215,9 +215,28 @@ final class PagamentoService
                     }
                 }
 
-                $plano = $this->planos->findRawById((int) $row['plano_id']);
+                $plano = $row['plano_id'] !== null
+                    ? $this->planos->findRawById((int) $row['plano_id'])
+                    : null;
                 if ($plano !== null) {
                     $this->users->grantAccess((int) $row['user_id'], (int) $plano['dias_acesso'], (int) $plano['id']);
+
+                    // Comissao NAO RECORRENTE de afiliado (somente 1a ativacao de plano do indicado)
+                    try {
+                        (new AffiliateService())->recordPlanActivationCommission(
+                            (int) $row['user_id'],
+                            [
+                                'id' => (int) $plano['id'],
+                                'nome' => (string) $plano['nome'],
+                                'valor' => (float) $row['valor'],
+                                'dias_acesso' => (int) $plano['dias_acesso'],
+                            ],
+                            (float) $row['valor'],
+                            (int) $row['id']
+                        );
+                    } catch (Throwable $e) {
+                        // nunca bloqueia liberacao de acesso
+                    }
 
                     // rowCount()>0 garante que esse caminho roda UMA vez por
                     // pagamento (Pix, cartao ou webhook) -- notifica o admin da
@@ -252,7 +271,7 @@ final class PagamentoService
     {
         return [
             'id' => (int) $row['id'],
-            'plano_id' => (int) $row['plano_id'],
+            'plano_id' => $row['plano_id'] !== null ? (int) $row['plano_id'] : null,
             'valor' => (float) $row['valor'],
             'status' => (string) $row['status'],
             'metodo' => (string) ($row['metodo'] ?? 'pix'),

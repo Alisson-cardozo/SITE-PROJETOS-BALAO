@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Loader2, Trash2, AlertTriangle } from 'lucide-react';
+import { Loader2, Trash2, AlertTriangle, CalendarCheck, Clock } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { hasPaidAccess, isExpired } from '../lib/access';
 import { PushActivationCard } from '../components/PushActivationCard';
 
 /** Zona de perigo: o proprio usuario exclui a conta (pede a senha atual). */
@@ -285,112 +286,9 @@ function ChangeEmailPanel() {
   );
 }
 
-/** Validação de telefone por código no WhatsApp (2 passos, igual o e-mail). */
-function PhoneValidationPanel() {
-  const { user, token, updateUser } = useAuth();
-  const verified = !!user?.phone_verified;
-  const [step, setStep] = useState<'pedir' | 'confirmar'>('pedir');
-  const [phone, setPhone] = useState(user?.phone ?? '');
-  const [code, setCode] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const handleEnviar = async () => {
-    if (!token) return;
-    setFieldErrors({});
-    setFormError(null);
-    const digits = phone.replace(/\D/g, '');
-    if (digits.length < 10) { setFieldErrors({ phone: 'Informe o número com DDD (ex: 21 99999-9999).' }); return; }
-    setSaving(true);
-    try {
-      await api.sendPhoneCode(digits, token);
-      setStep('confirmar');
-    } catch (err) {
-      if (err instanceof ApiError) { if (err.errors) setFieldErrors(err.errors); setFormError(err.message); }
-      else setFormError('Não foi possível enviar o código.');
-    } finally { setSaving(false); }
-  };
-
-  const handleConfirmar = async () => {
-    if (!token) return;
-    setFieldErrors({});
-    setFormError(null);
-    if (!/^\d{6}$/.test(code.trim())) { setFieldErrors({ code: 'Digite o código de 6 dígitos.' }); return; }
-    setSaving(true);
-    try {
-      const r = await api.confirmPhoneCode(code.trim(), token);
-      updateUser({ phone: r.user.phone, phone_verified: r.user.phone_verified });
-      setCode('');
-      setStep('pedir');
-    } catch (err) {
-      if (err instanceof ApiError) { if (err.errors) setFieldErrors(err.errors); setFormError(err.message); }
-      else setFormError('Não foi possível confirmar o código.');
-    } finally { setSaving(false); }
-  };
-
-  return (
-    <div
-      className="bandeira-create-panel"
-      style={verified ? undefined : { border: '1px solid rgba(37,211,102,0.45)', background: 'rgba(37,211,102,0.05)', boxShadow: '0 0 22px rgba(37,211,102,0.12)' }}
-    >
-      <h4 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>📱 Validar telefone (WhatsApp)</h4>
-      {verified ? (
-        <p className="mold-form-success" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          ✅ Telefone validado: <strong>{user?.phone}</strong>
-        </p>
-      ) : step === 'pedir' ? (
-        <>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', background: 'rgba(37,211,102,0.1)', border: '1px solid rgba(37,211,102,0.3)', borderRadius: '10px', padding: '12px 14px', marginBottom: '14px' }}>
-            <span style={{ fontSize: '20px', flexShrink: 0 }}>🔒</span>
-            <span style={{ color: '#cbd5e0', fontSize: '13.5px', lineHeight: 1.5 }}>
-              <strong>Pela segurança de todos os usuários</strong>, estamos confirmando o número de telefone —
-              para a <strong>sua segurança</strong> e para manter a <strong>qualidade do sistema</strong>. É rápido:
-              você recebe um código no WhatsApp e confirma abaixo.
-            </span>
-          </div>
-          <label className="auth-field">
-            <span>Seu número (com DDD)</span>
-            <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="21 99999-9999" />
-            {fieldErrors.phone && <small className="auth-error">{fieldErrors.phone}</small>}
-          </label>
-          {formError ? <p className="mold-import-error">{formError}</p> : null}
-          <button type="button" className="mold-save-button" onClick={() => void handleEnviar()} disabled={saving}>
-            {saving ? <Loader2 size={16} className="mold-import-spinner" /> : null}
-            Enviar código no WhatsApp
-          </button>
-        </>
-      ) : (
-        <>
-          <p className="bandeira-size-hint">Código enviado no WhatsApp de <strong>{phone}</strong>. Digite-o abaixo.</p>
-          <label className="auth-field">
-            <span>Código de confirmação</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={6}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-              placeholder="000000"
-              style={{ letterSpacing: '6px', textAlign: 'center', fontSize: '18px', fontWeight: 700 }}
-            />
-            {fieldErrors.code && <small className="auth-error">{fieldErrors.code}</small>}
-          </label>
-          {formError ? <p className="mold-import-error">{formError}</p> : null}
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button type="button" className="mold-save-button" onClick={() => void handleConfirmar()} disabled={saving}>
-              {saving ? <Loader2 size={16} className="mold-import-spinner" /> : null}
-              Confirmar telefone
-            </button>
-            <button type="button" onClick={() => { setStep('pedir'); setCode(''); setFormError(null); setFieldErrors({}); }} disabled={saving} style={{ background: '#2d3748', color: '#cbd5e0', border: '1px solid #4a5568', borderRadius: '8px', padding: '10px 16px', fontSize: '14px', cursor: 'pointer' }}>
-              Voltar
-            </button>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
+/**
+ * Configuracoes da conta do usuario (troca de e-mail, notificacoes, senha e exclusao).
+ */
 
 export function UserSettingsPage() {
   const { user, token } = useAuth();
@@ -456,14 +354,110 @@ export function UserSettingsPage() {
           </p>
         </div>
 
-        {/* Validação de telefone em destaque (logo no topo) */}
-        <div style={{ marginTop: '16px' }}>
-          <PhoneValidationPanel />
-        </div>
+        {user && user.role !== 'admin' && (() => {
+          const startedRaw = user.access_started_at ?? user.data_pagamento ?? null;
+          const expiresRaw = user.access_expires_at ?? null;
+          const fmtDt = (iso: string | null | undefined) => {
+            if (!iso) return '—';
+            const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T'));
+            if (Number.isNaN(d.getTime())) return iso;
+            return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+          };
+          const expTime = expiresRaw ? new Date(expiresRaw.includes('T') ? expiresRaw : expiresRaw.replace(' ', 'T')).getTime() : 0;
+          const startTime = startedRaw ? new Date(startedRaw.includes('T') ? startedRaw : startedRaw.replace(' ', 'T')).getTime() : 0;
+          const diffMs = expTime - Date.now();
+          const active = hasPaidAccess(user);
+          const expired = isExpired(user);
+
+          let restanteText = 'Sem assinatura ativa';
+          if (active && expTime > 0) {
+            const dias = Math.floor(diffMs / 86400000);
+            const horas = Math.floor((diffMs % 86400000) / 3600000);
+            if (dias >= 1) {
+              restanteText = `Falta${dias === 1 ? '' : 'm'} ${dias} ${dias === 1 ? 'dia' : 'dias'}${horas > 0 ? ` e ${horas}h` : ''}`;
+            } else {
+              restanteText = `Expira em ${Math.max(1, horas)} hora(s)`;
+            }
+          } else if (expired) {
+            restanteText = 'Assinatura expirada';
+          }
+
+          let progressPct = 0;
+          if (active && expTime > startTime && startTime > 0) {
+            const totalSpan = expTime - startTime;
+            progressPct = Math.max(0, Math.min(100, Math.round((diffMs / totalSpan) * 100)));
+          }
+
+          return (
+            <div
+              className="bandeira-create-panel"
+              style={{
+                border: active ? '1px solid rgba(52, 211, 153, 0.38)' : '1px solid rgba(251, 191, 36, 0.4)',
+                background: active ? 'rgba(16, 185, 129, 0.06)' : 'rgba(245, 158, 11, 0.06)',
+                marginTop: '14px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <h4 style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                  <CalendarCheck size={18} color={active ? '#34d399' : '#fbbf24'} /> Minha Assinatura
+                </h4>
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    background: active ? 'rgba(16, 185, 129, 0.16)' : 'rgba(245, 158, 11, 0.16)',
+                    color: active ? '#6ee7b7' : '#fde68a',
+                    border: `1px solid ${active ? 'rgba(52, 211, 153, 0.4)' : 'rgba(251, 191, 36, 0.4)'}`,
+                  }}
+                >
+                  {active ? 'Plano Ativo' : expired ? 'Expirado' : 'Aguardando Pagamento'}
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
+                  gap: '10px',
+                  marginTop: '12px',
+                }}
+              >
+                <div>
+                  <span style={{ fontSize: '11.5px', color: '#94a3b8', display: 'block' }}>Plano</span>
+                  <strong style={{ color: '#f8fafc' }}>{user.plano_nome ?? 'Nenhum plano ativo'}</strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: '11.5px', color: '#94a3b8', display: 'block' }}>Assinou em</span>
+                  <strong style={{ color: '#f8fafc' }}>{fmtDt(startedRaw)}</strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: '11.5px', color: '#94a3b8', display: 'block' }}>Válido até</span>
+                  <strong style={{ color: '#f8fafc' }}>{fmtDt(expiresRaw)}</strong>
+                </div>
+                <div>
+                  <span style={{ fontSize: '11.5px', color: '#94a3b8', display: 'block' }}>Tempo restante</span>
+                  <strong style={{ color: active ? '#34d399' : '#fbbf24', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <Clock size={14} /> {restanteText}
+                  </strong>
+                </div>
+              </div>
+
+              {active && expTime > startTime && startTime > 0 && (
+                <div style={{ marginTop: '10px' }}>
+                  <div style={{ height: '6px', borderRadius: '999px', background: '#1e293b', overflow: 'hidden' }}>
+                    <div style={{ width: `${progressPct}%`, height: '100%', background: 'linear-gradient(90deg, #10b981, #38bdf8)' }} />
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Notificacoes do sistema (push) — pra receber os comunicados/novidades. */}
         <div style={{ margin: '16px 0' }}>
-          <PushActivationCard variant="inline" />
+          <PushActivationCard variant="inline" showAppInstall />
         </div>
 
         <ChangeEmailPanel />

@@ -9,9 +9,11 @@ import {
   Download,
   Droplet,
   FileImage,
+  FolderOpen,
   Grid3x3,
   Hand,
   Loader2,
+  Mail,
   Maximize2,
   Pencil,
   Save,
@@ -33,16 +35,20 @@ import {
   lanternaGridSizeExceedsLimit,
   MAX_LANTERNA_CELLS,
   MAX_LANTERNA_SIDE,
+  readLanternaNativePixelGrid,
   readLanternaPixelGridFromFile,
 } from '../lib/lanternaGrid';
+import { LanternagemProjectGallery } from './LanternagemProjectGallery';
 import { renderFileToImageFile } from '../lib/pdfToImage';
 import { hexToRgb } from '../lib/colorMath';
 import { buildLanternaPdf } from '../lib/lanternaPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, sendPlotterEmail } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import type { LanternaProjectState } from '../types';
+import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
+import { useLogoWatermark } from '../hooks/useLogoWatermark';
+import type { LanternaProject, LanternaProjectState } from '../types';
 
 const CELL_BASE_PX_DEFAULT = 14;
 const MAX_CANVAS_DIMENSION_PX = 14000;
@@ -101,6 +107,7 @@ interface LanternagemBojoWorkspaceProps {
 
 export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWorkspaceProps) {
   const { token, user } = useAuth();
+  const wm = useLogoWatermark('logo_lanternagem');
   
   // Estado para armazenar e carregar o rascunho temporario da lanternagem
   const draftData = (() => {
@@ -118,6 +125,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
   const [gomos, setGomos] = useState(() => draftData?.gomos ?? 32);
   const [lanternasPorGomo, setLanternasPorGomo] = useState(() => draftData?.lanternasPorGomo ?? 2);
   const [lanternasSubindo, setLanternasSubindo] = useState(() => draftData?.lanternasSubindo ?? 16);
+  const [distanciaVerticalCm, setDistanciaVerticalCm] = useState<number>(() => draftData?.distanciaVerticalCm ?? 30);
 
   const [gridWidth, setGridWidth] = useState(() => draftData?.gridWidth ?? 0);
   const [gridHeight, setGridHeight] = useState(() => draftData?.gridHeight ?? 0);
@@ -165,6 +173,13 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
 
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [mailTo, setMailTo] = useState('');
+  const [mailRecipientName, setMailRecipientName] = useState('');
+  const [mailMessage, setMailMessage] = useState('');
+  const [sendingMail, setSendingMail] = useState(false);
+  const [mailError, setMailError] = useState<string | null>(null);
+  const [mailSuccess, setMailSuccess] = useState<string | null>(null);
 
   const [nome, setNome] = useState(() => draftData?.nome ?? '');
 
@@ -187,6 +202,8 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
 
   const [importingImage, setImportingImage] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'editor' | 'projects'>('editor');
+  const [galleryRefreshKey, setGalleryRefreshKey] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -241,6 +258,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
         gomos,
         lanternasPorGomo,
         lanternasSubindo,
+        distanciaVerticalCm,
         gridWidth,
         gridHeight,
         colors,
@@ -262,7 +280,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
       window.localStorage.setItem(draftKey, JSON.stringify(draft));
     } catch {}
   }, [
-    colors, gridWidth, gridHeight, gomos, lanternasPorGomo, lanternasSubindo,
+    colors, gridWidth, gridHeight, gomos, lanternasPorGomo, lanternasSubindo, distanciaVerticalCm,
     gridGomos, gridLanternasPorGomo, gridLanternasSubindo, bolinha, showFineGrid,
     fineGridColor, showGomoLines, gomoLineColor, showDivisaoLines, divisaoCount,
     divisaoLineColor, showNumbers, nome, loading, loadingProject, draftKey, currentProjectId
@@ -417,6 +435,9 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
         setGridGomos(state.gridGomos);
         setGridLanternasPorGomo(state.gridLanternasPorGomo);
         setGridLanternasSubindo(state.gridLanternasSubindo);
+        if (state.distanciaVerticalCm != null && state.distanciaVerticalCm > 0) {
+          setDistanciaVerticalCm(state.distanciaVerticalCm);
+        }
         if (state.bolinha != null) setBolinha(state.bolinha);
         if (state.showFineGrid != null) setShowFineGrid(state.showFineGrid);
         if (state.fineGridColor) setFineGridColor(state.fineGridColor);
@@ -465,6 +486,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
       gridGomos,
       gridLanternasPorGomo,
       gridLanternasSubindo,
+      distanciaVerticalCm: Math.max(1, Number(distanciaVerticalCm) || 30),
       bolinha,
       showFineGrid,
       fineGridColor,
@@ -488,7 +510,8 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
         : await api.createLanternaProject(payload, token);
       setCurrentProjectId(res.data.id);
       setNome(res.data.nome);
-      setSaveMsg(`Projeto "${res.data.nome}" salvo em Meus Projetos -> Lanternagem de Bojo.`);
+      setGalleryRefreshKey((k) => k + 1);
+      setSaveMsg(`Projeto "${res.data.nome}" salvo em Projetos Salvos.`);
       
       // Limpa rascunho local ao salvar com sucesso
       if (draftKey) {
@@ -1034,15 +1057,21 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
       showDivisaoLines,
       divisaoInterval,
       divisaoLineColor,
+      watermarkDataUrl: wm.watermarkDataUrl,
     });
   }
 
-  function handleDownloadPdf() {
+  async function handleDownloadPdf() {
     if (!colors || gridWidth === 0 || gridHeight === 0 || downloadingPdf) {
       return;
     }
     setDownloadingPdf(true);
     setPdfError(null);
+    const allowed = await wm.authorizeLogoPrint();
+    if (!allowed) {
+      setDownloadingPdf(false);
+      return;
+    }
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
@@ -1060,6 +1089,52 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
     if (!canvas || !colors) return;
     const filename = `${slugifyFilename(nome || 'lanternagem-bojo')}.png`;
     downloadCanvasAsPng(canvas, filename);
+  }
+
+  function openWorkspaceEmailModal() {
+    setMailError(null);
+    setMailSuccess(null);
+    setMailMessage(
+      `Olá! Segue em anexo o projeto de Lanternagem de Bojo em PDF.\n• Projeto: ${nome || 'Lanternagem de Bojo'}\n• Gomos: ${gridGomos} | ${gridLanternasPorGomo} lanternas/gomo | ${gridLanternasSubindo} subindo\nEnviado por: ${user?.name || 'Alisson Projetos'}`
+    );
+    setEmailModalOpen(true);
+  }
+
+  async function handleSendWorkspaceEmail() {
+    if (!token || sendingMail) return;
+    const targetEmail = mailTo.trim();
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setMailError('Informe um endereço de e-mail válido.');
+      return;
+    }
+    setSendingMail(true);
+    setMailError(null);
+    setMailSuccess(null);
+    try {
+      const allowed = await wm.authorizeLogoPrint();
+      if (!allowed) {
+        setSendingMail(false);
+        return;
+      }
+      const blob = buildCurrentPdfBlob();
+      const filename = `${slugifyFilename(nome || 'lanternagem-bojo')}.pdf`;
+      const formData = new FormData();
+      formData.append('recipient_email', targetEmail);
+      formData.append('recipient_name', mailRecipientName.trim());
+      formData.append('project_name', nome || 'Lanternagem de Bojo');
+      formData.append('roll_width_cm', String(gridWidth));
+      formData.append('total_length_cm', String(gridHeight));
+      formData.append('gomos', String(gridGomos));
+      formData.append('message', mailMessage.trim());
+      formData.append('pdf', blob, filename);
+
+      await sendPlotterEmail(formData, token);
+      setMailSuccess(`E-mail enviado com sucesso para ${targetEmail} com o PDF em anexo!`);
+    } catch (err) {
+      setMailError(err instanceof ApiError ? err.message : 'Não foi possível enviar o e-mail.');
+    } finally {
+      setSendingMail(false);
+    }
   }
 
   /** Converte um arquivo enviado (PNG/JPG ou PDF) direto na grade, no lugar de
@@ -1098,6 +1173,123 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
     }
   }
 
+  function handleOpenSavedProject(project: LanternaProject) {
+    const state = project.state;
+    setCurrentProjectId(project.id);
+    setNome(project.nome);
+    setGomos(project.gomos);
+    setLanternasPorGomo(project.lanternas_por_gomo);
+    setLanternasSubindo(project.lanternas_subindo);
+    setGridWidth(state.gridWidth);
+    setGridHeight(state.gridHeight);
+    setColors(state.colors);
+    setGridGomos(state.gridGomos);
+    setGridLanternasPorGomo(state.gridLanternasPorGomo);
+    setGridLanternasSubindo(state.gridLanternasSubindo);
+    if (state.distanciaVerticalCm != null && state.distanciaVerticalCm > 0) {
+      setDistanciaVerticalCm(state.distanciaVerticalCm);
+    }
+    if (state.bolinha != null) setBolinha(state.bolinha);
+    if (state.showFineGrid != null) setShowFineGrid(state.showFineGrid);
+    if (state.fineGridColor) setFineGridColor(state.fineGridColor);
+    if (state.showGomoLines != null) setShowGomoLines(state.showGomoLines);
+    if (state.gomoLineColor) setGomoLineColor(state.gomoLineColor);
+    if (state.showDivisaoLines != null) setShowDivisaoLines(state.showDivisaoLines);
+    if (state.divisaoCount != null) setDivisaoCount(state.divisaoCount);
+    if (state.divisaoLineColor) setDivisaoLineColor(state.divisaoLineColor);
+    if (state.showNumbers != null) setShowNumbers(state.showNumbers);
+    setSelectedColor(null);
+    setSelection(null);
+    setClipboard(null);
+    setPendingPaste(null);
+    setSaveMsg(null);
+    setSaveError(null);
+    historyRef.current = [];
+    setUndoCount(0);
+    setViewMode('editor');
+    requestAnimationFrame(() => fitZoomToStage(state.gridWidth, state.gridHeight));
+  }
+
+  /** Importa um projeto pronto (PNG/JPG em resolucao nativa 1px = 1 lanterna, ou JSON)
+   * sem redimensionar nem borrar as cores — igual ao "Importe seu projeto pronto" da Bandeira. */
+  async function handleImportReadyProject(file: File) {
+    if (importingImage) return;
+    setImportingImage(true);
+    setImportError(null);
+    setError(null);
+    try {
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const text = await file.text();
+        const project = JSON.parse(text);
+        if (project.gridWidth && project.gridHeight && Array.isArray(project.colors)) {
+          const w = Number(project.gridWidth);
+          const h = Number(project.gridHeight);
+          const g = Number(project.gridGomos || project.gomos) || Math.max(1, Math.round(w / Math.max(1, lanternasPorGomo)));
+          const lpg = Number(project.gridLanternasPorGomo || project.lanternasPorGomo) || Math.max(1, Math.round(w / g));
+          setGomos(g);
+          setLanternasPorGomo(lpg);
+          setLanternasSubindo(h);
+          setGridWidth(w);
+          setGridHeight(h);
+          setColors(project.colors);
+          setGridGomos(g);
+          setGridLanternasPorGomo(lpg);
+          setGridLanternasSubindo(h);
+          if (project.nome) setNome(String(project.nome));
+          setSelectedColor(null);
+          setCurrentProjectId(null);
+          setSaveMsg(null);
+          setSaveError(null);
+          historyRef.current = [];
+          setUndoCount(0);
+          requestAnimationFrame(() => fitZoomToStage(w, h));
+          return;
+        }
+      }
+
+      const imageFile = await renderFileToImageFile(file);
+      const nativeGrid = await readLanternaNativePixelGrid(imageFile);
+      const snapped = snapNearBlackToBlack(nativeGrid.colors);
+      const w = nativeGrid.widthPx;
+      const h = nativeGrid.heightPx;
+      const safeLpg = Math.max(1, lanternasPorGomo || 1);
+      const inferredGomos = w % safeLpg === 0 ? w / safeLpg : w;
+      const inferredLpg = w % safeLpg === 0 ? safeLpg : 1;
+
+      setGomos(inferredGomos);
+      setLanternasPorGomo(inferredLpg);
+      setLanternasSubindo(h);
+      setGridWidth(w);
+      setGridHeight(h);
+      setColors(snapped);
+      setGridGomos(inferredGomos);
+      setGridLanternasPorGomo(inferredLpg);
+      setGridLanternasSubindo(h);
+      if (!nome.trim()) {
+        setNome(file.name.replace(/\.[^.]+$/, ''));
+      }
+      setSelectedColor(null);
+      setCurrentProjectId(null);
+      setSaveMsg(null);
+      setSaveError(null);
+      historyRef.current = [];
+      setUndoCount(0);
+      requestAnimationFrame(() => fitZoomToStage(w, h));
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : 'Nao foi possivel importar o projeto pronto.');
+    } finally {
+      setImportingImage(false);
+    }
+  }
+
+  function handleReadyProjectInputChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) {
+      void handleImportReadyProject(file);
+    }
+  }
+
   function handleImageInputChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -1109,13 +1301,43 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
   return (
     <div className="bandeira-workspace">
       <div className="bandeira-main-panel">
-        <div className="bandeira-panel-header">
-          <h2>Lanternagem de Bojo</h2>
-          <p>Escolha quantos gomos o balao tem, quantas lanternas por gomo e quantas lanternas subindo — depois
-            desenhe o padrao direto na grade, igual um Paint.</p>
+        <div
+          className="bandeira-panel-header"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}
+        >
+          <div>
+            <h2>Lanternagem de Bojo</h2>
+            <p>
+              Escolha quantos gomos o balao tem, quantas lanternas por gomo e quantas lanternas subindo — ou importe
+              um projeto pronto.
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={viewMode === 'editor' ? 'mold-save-button' : 'mold-import-button'}
+              onClick={() => setViewMode('editor')}
+            >
+              <Grid3x3 size={15} />
+              Editor
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'projects' ? 'mold-save-button' : 'mold-import-button'}
+              onClick={() => {
+                setGalleryRefreshKey((k) => k + 1);
+                setViewMode('projects');
+              }}
+            >
+              <FolderOpen size={15} />
+              Projetos Salvos
+            </button>
+          </div>
         </div>
 
-        {loadingProject ? (
+        {viewMode === 'projects' ? (
+          <LanternagemProjectGallery onOpen={handleOpenSavedProject} refreshKey={galleryRefreshKey} />
+        ) : loadingProject ? (
           <div className="bandeira-upload-card">
             <p className="bandeira-size-hint">
               <Loader2 size={14} className="mold-import-spinner" /> Carregando projeto...
@@ -1137,13 +1359,128 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
                   <span>Lanternas subindo (altura)</span>
                   <input type="number" min={1} {...numericFieldProps(lanternasSubindo, setLanternasSubindo, 1)} placeholder="Ex: 16" />
                 </label>
+                <label className="auth-field">
+                  <span>Distância entre lanternas (cm)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    {...numericFieldProps(distanciaVerticalCm, setDistanciaVerticalCm, 1)}
+                    placeholder="Ex: 30"
+                  />
+                </label>
               </div>
-              <p className="bandeira-size-hint">
-                A grade fica com <strong>{gridSize.widthPx} colunas</strong> ({gomos} gomos x {lanternasPorGomo}{' '}
-                lanternas cada) e <strong>{gridSize.heightPx} linhas</strong> — total de{' '}
-                <strong>{(gridSize.widthPx * gridSize.heightPx).toLocaleString('pt-BR')} lanternas</strong>. Uma
-                linha grossa separa cada gomo, pra ficar claro o padrao que se repete ao redor do balao.
-              </p>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gap: 14,
+                  alignItems: 'center',
+                  padding: '12px 14px',
+                  borderRadius: 10,
+                  background: 'rgba(15, 23, 42, 0.7)',
+                  border: '1px solid #263449',
+                  marginTop: 6,
+                }}
+              >
+                <svg
+                  viewBox="0 0 240 195"
+                  width="100%"
+                  style={{ display: 'block', maxWidth: 240, height: 'auto' }}
+                  aria-label="Diagrama ilustrativo da lanternagem de bojo em escala real"
+                >
+                  {/* Fundo sutil */}
+                  <rect x="0" y="0" width="240" height="195" rx="8" fill="#0b1220" stroke="#1e293b" />
+
+                  {/* Silhueta estilizada do balão (esquerda) */}
+                  <path
+                    d="M 78 14 C 108 32, 128 60, 128 84 C 128 106, 108 148, 92 178 L 64 178 C 48 148, 28 106, 28 84 C 28 60, 48 32, 78 14 Z"
+                    fill="#131e33"
+                    stroke="#475569"
+                    strokeWidth="1.4"
+                  />
+                  {/* Linhas de gomos no balão */}
+                  <path d="M 78 14 L 78 178" stroke="#334155" strokeWidth="0.9" strokeDasharray="3 2" />
+                  <path d="M 78 14 C 94 42, 104 66, 104 84 C 104 106, 94 146, 85 178" fill="none" stroke="#334155" strokeWidth="0.8" />
+                  <path d="M 78 14 C 62 42, 52 66, 52 84 C 52 106, 62 146, 71 178" fill="none" stroke="#334155" strokeWidth="0.8" />
+
+                  {/* Linha da reta do bojo (meio do balão) */}
+                  <line x1="16" y1="84" x2="144" y2="84" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="4 3" />
+                  <text x="148" y="81" fill="#fbbf24" fontSize="8.5" fontWeight="700">
+                    Reta do bojo
+                  </text>
+                  <text x="148" y="91" fill="#94a3b8" fontSize="7.5">
+                    (1ª fileira aqui)
+                  </text>
+
+                  {/* Fileiras de lanternas descendo a partir do bojo */}
+                  {[0, 1, 2, 3, 4].map((rowIdx) => {
+                    const cy = 88 + rowIdx * 14;
+                    const colorsRow = ['#ef4444', '#facc15', '#22c55e', '#38bdf8', '#f97316'];
+                    return (
+                      <g key={rowIdx}>
+                        {[42, 56, 70, 84, 98, 112].map((cx, colIdx) => (
+                          <circle
+                            key={colIdx}
+                            cx={cx}
+                            cy={cy}
+                            r="3.2"
+                            fill={colorsRow[(rowIdx + colIdx) % colorsRow.length]}
+                            stroke="#0b1220"
+                            strokeWidth="0.7"
+                          />
+                        ))}
+                      </g>
+                    );
+                  })}
+
+                  {/* Cota de distância entre uma lanterna e outra */}
+                  <line x1="138" y1="88" x2="138" y2="102" stroke="#38bdf8" strokeWidth="1.4" />
+                  <line x1="134" y1="88" x2="142" y2="88" stroke="#38bdf8" strokeWidth="1.2" />
+                  <line x1="134" y1="102" x2="142" y2="102" stroke="#38bdf8" strokeWidth="1.2" />
+                  <text x="148" y="106" fill="#38bdf8" fontSize="8.5" fontWeight="700">
+                    {distanciaVerticalCm || 30} cm
+                  </text>
+                  <text x="148" y="116" fill="#94a3b8" fontSize="7.2">
+                    entre cada fileira
+                  </text>
+
+                  {/* Cota da altura total da lanternagem */}
+                  <line x1="138" y1="118" x2="138" y2="146" stroke="#34d399" strokeWidth="1.4" />
+                  <line x1="134" y1="146" x2="142" y2="146" stroke="#34d399" strokeWidth="1.2" />
+                  <text x="148" y="135" fill="#34d399" fontSize="8.5" fontWeight="700">
+                    {(((gridSize.heightPx || 1) * (distanciaVerticalCm || 30)) / 100).toLocaleString('pt-BR', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}{' '}
+                    m total
+                  </text>
+                  <text x="148" y="145" fill="#94a3b8" fontSize="7.2">
+                    ({gridSize.heightPx} fileiras descendo)
+                  </text>
+
+                  {/* Legenda gomos na parte inferior */}
+                  <text x="120" y="189" textAnchor="middle" fill="#cbd5e1" fontSize="7.8">
+                    {gomos} gomos × {lanternasPorGomo} lanternas/gomo = {gridSize.widthPx} colunas na volta toda
+                  </text>
+                </svg>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.78rem', color: '#cbd5e1', lineHeight: 1.45 }}>
+                  <strong style={{ color: '#f8fafc', fontSize: '0.84rem' }}>Como funciona cada medida:</strong>
+                  <div>
+                    <span style={{ color: '#fbbf24', fontWeight: 700 }}>• Quantidade de gomos:</span> total de gomos do seu balão (cada gomo fica separado por uma linha grossa azul na grade).
+                  </div>
+                  <div>
+                    <span style={{ color: '#38bdf8', fontWeight: 700 }}>• Lanternas por gomo:</span> quantas lanternas ficam lado a lado em cada gomo (<strong>{gridSize.widthPx} colunas</strong> na volta inteira).
+                  </div>
+                  <div>
+                    <span style={{ color: '#34d399', fontWeight: 700 }}>• Lanternas subindo (altura):</span> total de fileiras verticais (<strong>{gridSize.heightPx} linhas</strong> · <strong>{(gridSize.widthPx * gridSize.heightPx).toLocaleString('pt-BR')} lanternas</strong>).
+                  </div>
+                  <div>
+                    <span style={{ color: '#f472b6', fontWeight: 700 }}>• Distância entre lanternas (cm):</span> espaço real de uma lanterna para a próxima na vertical (ex.: <strong>{distanciaVerticalCm || 30} em {distanciaVerticalCm || 30} cm</strong>). A 1ª fileira começa na <strong>reta do bojo (meio do balão) para baixo</strong> e vai em <strong>escala real para o 3D</strong>.
+                  </div>
+                </div>
+              </div>
               {exceedsLimit ? (
                 <p className="mold-import-error">
                   Grade grande demais (maximo {MAX_LANTERNA_SIDE}px de lado ou {MAX_LANTERNA_CELLS} lanternas no
@@ -1163,25 +1500,49 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
 
               <div className="bandeira-upload-divider">ou</div>
 
-              <label className="auth-field">
-                <span>
-                  <FileImage size={14} /> Subir imagem ou PDF pra converter na grade
-                </span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf,.pdf"
-                  onChange={handleImageInputChange}
-                  disabled={!gomos || !lanternasPorGomo || !lanternasSubindo || exceedsLimit || importingImage}
-                />
-              </label>
+              <div className="bandeira-upload-options">
+                <label className="bandeira-upload-option">
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf,.pdf,.json"
+                    onChange={handleReadyProjectInputChange}
+                    disabled={importingImage}
+                    className="bandeira-file-input-hidden"
+                  />
+                  <span className="bandeira-upload-option-icon">
+                    <FolderOpen size={20} />
+                  </span>
+                  <span className="bandeira-upload-option-text">
+                    <strong>Importar projeto pronto</strong>
+                    <small>Abre PNG, JPG, PDF ou JSON na resolucao nativa 1:1 com cores nitidas</small>
+                  </span>
+                </label>
+
+                <label className="bandeira-upload-option">
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf,.pdf"
+                    onChange={handleImageInputChange}
+                    disabled={!gomos || !lanternasPorGomo || !lanternasSubindo || exceedsLimit || importingImage}
+                    className="bandeira-file-input-hidden"
+                  />
+                  <span className="bandeira-upload-option-icon">
+                    <FileImage size={20} />
+                  </span>
+                  <span className="bandeira-upload-option-text">
+                    <strong>Converter imagem ou PDF para esta grade</strong>
+                    <small>Ajusta para {gridSize.widthPx} x {gridSize.heightPx} lanternas com amostragem nitida</small>
+                  </span>
+                </label>
+              </div>
+
               <p className="bandeira-hint">
-                Aceita PNG, JPG ou PDF. Fundo preto ou transparente do arquivo vira automaticamente "sem lanterna" —
-                so a arte aparece na grade, do mesmo jeito que desenhando a mao. Da pra editar/pintar por cima
-                depois de importar.
+                Fundo preto ou transparente vira automaticamente "sem lanterna". Depois de importar voce pode editar,
+                numerar, contar cores e salvar em <strong>Projetos Salvos</strong>.
               </p>
               {importingImage ? (
                 <p className="bandeira-size-hint">
-                  <Loader2 size={14} className="mold-import-spinner" /> Convertendo arquivo pra grade...
+                  <Loader2 size={14} className="mold-import-spinner" /> Importando arquivo...
                 </p>
               ) : null}
               {importError ? <p className="mold-import-error">{importError}</p> : null}
@@ -1290,7 +1651,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
         )}
       </div>
 
-      {colors ? (
+      {viewMode === 'editor' && colors ? (
         <div className="bandeira-side-panel">
           <h3>Informacoes</h3>
           <div className="bandeira-info-grid">
@@ -1563,8 +1924,9 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
                 Gera um PDF de referencia pra contar/montar — capa com a contagem de cores numerada, e o desenho da
                 lanternagem com a linha de gomo e o numero de cada cor em cima.
               </p>
+              <PdfWatermarkCard wm={wm} compact />
               {pdfError ? <p className="mold-import-error">{pdfError}</p> : null}
-              <button type="button" className="mold-save-button" onClick={handleDownloadPdf} disabled={downloadingPdf}>
+              <button type="button" className="mold-save-button" onClick={() => void handleDownloadPdf()} disabled={downloadingPdf}>
                 {downloadingPdf ? <Loader2 size={16} className="mold-import-spinner" /> : <Download size={16} />}
                 {downloadingPdf ? 'Gerando PDF...' : 'Baixar PDF'}
               </button>
@@ -1572,8 +1934,133 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
                 <FileImage size={16} />
                 Baixar Imagem (PNG)
               </button>
+              <button type="button" className="mold-secondary-button" onClick={openWorkspaceEmailModal}>
+                <Mail size={16} />
+                Enviar via e-mail
+              </button>
             </>
           ) : null}
+        </div>
+      ) : null}
+
+      {emailModalOpen ? (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 95,
+            background: 'rgba(2, 6, 23, 0.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => !sendingMail && setEmailModalOpen(false)}
+        >
+          <div
+            style={{
+              width: 'min(480px, 100%)',
+              background: '#0f172a',
+              border: '1px solid #1e293b',
+              borderRadius: 12,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <h3 style={{ margin: 0, color: '#f8fafc', fontSize: '1.02rem' }}>
+                Enviar projeto por e-mail
+              </h3>
+              <button
+                type="button"
+                className="mold-import-button"
+                disabled={sendingMail}
+                onClick={() => setEmailModalOpen(false)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.82rem' }}>
+              O PDF do projeto <strong>{nome || 'Lanternagem de Bojo'}</strong> será gerado e enviado em anexo.
+            </p>
+            <label className="auth-field" style={{ margin: 0 }}>
+              <span>E-mail do destinatário (cliente ou gráfica)</span>
+              <input
+                type="email"
+                placeholder="exemplo@email.com"
+                value={mailTo}
+                onChange={(e) => setMailTo(e.target.value)}
+                disabled={sendingMail}
+              />
+            </label>
+            <label className="auth-field" style={{ margin: 0 }}>
+              <span>Nome do destinatário (opcional)</span>
+              <input
+                type="text"
+                placeholder="Ex: Gráfica Central ou João"
+                value={mailRecipientName}
+                onChange={(e) => setMailRecipientName(e.target.value)}
+                disabled={sendingMail}
+              />
+            </label>
+            <label className="auth-field" style={{ margin: 0 }}>
+              <span>Mensagem</span>
+              <textarea
+                rows={4}
+                value={mailMessage}
+                onChange={(e) => setMailMessage(e.target.value)}
+                disabled={sendingMail}
+                style={{
+                  width: '100%',
+                  background: '#0b1220',
+                  border: '1px solid #334155',
+                  borderRadius: 8,
+                  color: '#e2e8f0',
+                  padding: '8px 10px',
+                  fontSize: '0.84rem',
+                  resize: 'vertical',
+                }}
+              />
+            </label>
+            {mailError ? <p className="mold-import-error" style={{ margin: 0 }}>{mailError}</p> : null}
+            {mailSuccess ? (
+              <p
+                style={{
+                  margin: 0,
+                  color: '#86efac',
+                  background: 'rgba(22, 163, 74, 0.14)',
+                  border: '1px solid rgba(34, 197, 94, 0.35)',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                  fontSize: '0.82rem',
+                }}
+              >
+                {mailSuccess}
+              </p>
+            ) : null}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                className="mold-import-button"
+                disabled={sendingMail}
+                onClick={() => setEmailModalOpen(false)}
+              >
+                Fechar
+              </button>
+              <button
+                type="button"
+                className="mold-save-button"
+                disabled={sendingMail}
+                onClick={() => void handleSendWorkspaceEmail()}
+              >
+                {sendingMail ? <Loader2 size={15} className="mold-import-spinner" /> : <Mail size={15} />}
+                {sendingMail ? 'Enviando...' : 'Enviar PDF por e-mail'}
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

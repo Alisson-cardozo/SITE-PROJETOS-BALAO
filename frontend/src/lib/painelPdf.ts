@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { BandeiraColorSummaryEntry } from './bandeiraImage';
-import { BG_LIGHT, BORDER_LIGHT, drawCaption, formatCm, hexToRgb, MARGIN_CM, ptToCm, TEXT_BODY, TEXT_DARK, TEXT_MUTED } from './pdfDrawHelpers';
+import { BG_LIGHT, BORDER_LIGHT, drawCaption, drawPdfWatermark, formatCm, hexToRgb, MARGIN_CM, ptToCm, TEXT_BODY, TEXT_DARK, TEXT_MUTED } from './pdfDrawHelpers';
 
 export type PainelDivisionMode = 'inteira' | '2' | '4';
 export type PainelDisplayMode = 'quadrado' | 'bolinha';
@@ -33,6 +33,12 @@ export interface PainelPdfOptions {
   /** Desenha o numero de cada cor em cima das celulas (aba Numerar). Quando
    * false, o desenho sai limpo, sem numeros. */
   showNumbers: boolean;
+  /** Data URL da logo (sistema ou cliente) para carimbar marca d'agua no PDF. */
+  watermarkDataUrl?: string | null;
+  /** Coordenada X (em modulos) do corte vertical no modo '4'. */
+  splitX?: number | null;
+  /** Coordenada Y (em modulos) do corte horizontal nos modos '2' e '4'. */
+  splitY?: number | null;
 }
 
 const INFO_WIDTH_CM = 19;
@@ -49,7 +55,7 @@ const MIN_CELL_CM_FOR_NUMBER = 0.32;
 const BOLINHA_BG_RGB: [number, number, number] = [8, 16, 11];
 const BOLINHA_RADIUS_RATIO = 0.32;
 
-interface PixelRegion {
+export interface PixelRegion {
   x0: number;
   y0: number;
   x1: number;
@@ -57,21 +63,50 @@ interface PixelRegion {
   label: string;
 }
 
+export function getPainelSplitStep(total: number, divisionStep: number, showDivision: boolean): number {
+  if (showDivision && divisionStep >= 2 && divisionStep < total) {
+    return divisionStep;
+  }
+  return 1;
+}
+
+export function snapPainelSplitCoord(target: number, total: number, step: number): number {
+  if (total <= 1) return total;
+  const safeStep = Math.max(1, step);
+  const minVal = safeStep < total ? safeStep : 1;
+  const maxVal = Math.floor((total - 1) / safeStep) * safeStep;
+  if (maxVal < minVal) {
+    return Math.max(1, Math.min(total - 1, Math.round(total / 2)));
+  }
+  const snapped = Math.round(target / safeStep) * safeStep;
+  return Math.max(minVal, Math.min(maxVal, snapped));
+}
+
 /** Divide o painel nas partes pedidas (inteira / 2 = metade horizontal,
- * empilhadas / 4 = grade 2x2) — cada parte vira exatamente 1 pagina. */
-function buildRegions(gridWidth: number, gridHeight: number, mode: PainelDivisionMode): PixelRegion[] {
+ * empilhadas / 4 = grade 2x2), alinhando na grade de divisoes quando ativa. */
+export function computePainelRegions(
+  gridWidth: number,
+  gridHeight: number,
+  mode: PainelDivisionMode,
+  divisionCols = 0,
+  divisionRows = 0,
+  showDivisionGrid = false,
+  splitX?: number | null,
+  splitY?: number | null
+): PixelRegion[] {
   if (mode === 'inteira') {
     return [{ x0: 0, y0: 0, x1: gridWidth, y1: gridHeight, label: 'Painel inteiro' }];
   }
+  const stepY = getPainelSplitStep(gridHeight, divisionRows, showDivisionGrid);
+  const midY = snapPainelSplitCoord(splitY ?? gridHeight / 2, gridHeight, stepY);
   if (mode === '2') {
-    const midY = Math.round(gridHeight / 2);
     return [
       { x0: 0, y0: 0, x1: gridWidth, y1: midY, label: 'Parte 1 de 2 (topo)' },
       { x0: 0, y0: midY, x1: gridWidth, y1: gridHeight, label: 'Parte 2 de 2 (base)' },
     ];
   }
-  const midX = Math.round(gridWidth / 2);
-  const midY = Math.round(gridHeight / 2);
+  const stepX = getPainelSplitStep(gridWidth, divisionCols, showDivisionGrid);
+  const midX = snapPainelSplitCoord(splitX ?? gridWidth / 2, gridWidth, stepX);
   return [
     { x0: 0, y0: 0, x1: midX, y1: midY, label: 'Parte 1 de 4 (topo-esquerda)' },
     { x0: midX, y0: 0, x1: gridWidth, y1: midY, label: 'Parte 2 de 4 (topo-direita)' },
@@ -217,6 +252,7 @@ function addPainelPage(doc: jsPDF, options: PainelPdfOptions, region: PixelRegio
   if (options.showNumbers) {
     drawCellNumbers(doc, options.colors, options.gridWidth, region, colorNumberMap, cellCm, originX, originY);
   }
+  drawPdfWatermark(doc, options.watermarkDataUrl, pageWidthCm / 2, MARGIN_CM + CAPTION_H_CM + height / 2, Math.min(width, height) * 0.35, 0.15);
 }
 
 /** Desenha o cabecalho + stats + tabela de cores (numerada, sem preto) na
@@ -328,7 +364,16 @@ export function buildPainelPdf(rawOptions: PainelPdfOptions): Blob {
     ...rawOptions,
     colorSummary: rawOptions.colorSummary.filter((entry) => entry.hex.toLowerCase() !== PAINEL_BLACK_HEX),
   };
-  const regions = buildRegions(options.gridWidth, options.gridHeight, options.divisionMode);
+  const regions = computePainelRegions(
+    options.gridWidth,
+    options.gridHeight,
+    options.divisionMode,
+    options.divisionCols,
+    options.divisionRows,
+    options.showDivisionGrid,
+    options.splitX,
+    options.splitY
+  );
   const colorNumberMap = new Map<string, number>();
   options.colorSummary.forEach((entry, index) => colorNumberMap.set(entry.hex, index + 1));
 
@@ -343,6 +388,7 @@ export function buildPainelPdf(rawOptions: PainelPdfOptions): Blob {
   });
   doc.setProperties({ title: `${options.nome} - Alisson Projetos` });
   renderInfoPage(doc, options, infoWidthCm);
+  drawPdfWatermark(doc, options.watermarkDataUrl, infoWidthCm / 2, infoHeightCm / 2, Math.min(infoWidthCm, infoHeightCm) * 0.42, 0.11);
 
   for (const region of regions) {
     addPainelPage(doc, options, region, colorNumberMap);

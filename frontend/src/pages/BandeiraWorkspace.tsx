@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Download, Droplet, FileImage, FolderOpen, Grid3x3, Hand, Hash, ImagePlus, Layers, Loader2, Maximize2, Palette, Pencil, Send, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { CheckCircle2, Download, Droplet, FileImage, FolderOpen, Grid3x3, Hand, Hash, ImagePlus, Layers, Loader2, Maximize2, Palette, Pencil, Scissors, Send, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import {
   buildColorSummary,
@@ -15,18 +15,30 @@ import {
   gridSizeExceedsLimit,
   readBandeiraNativePixelGrid,
   readBandeiraPixelGrid,
+  readImageNaturalSize,
   reduceBandeiraPalette,
   renderGridToAnnotatedCanvas,
   renderGridToCleanCanvas,
   replaceColorInGrid,
   snapNearBlackToBlack,
+  suggestGridFromImage,
   type BandeiraColorSummaryEntry,
 } from '../lib/bandeiraImage';
 import { hexToRgb } from '../lib/colorMath';
-import { buildBandeiraPdf, type BandeiraDivisionMode } from '../lib/bandeiraPdf';
+import {
+  buildBandeiraPdf,
+  computeBandeiraRegions,
+  getBandeiraSplitStep,
+  snapSplitCoord,
+  type BandeiraDivisionMode,
+} from '../lib/bandeiraPdf';
 import { SendBandeiraEmailModal } from '../components/SendBandeiraEmailModal';
+import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
+import { PdfSplitPreview } from '../components/PdfSplitPreview';
+import { useLogoWatermark } from '../hooks/useLogoWatermark';
 import { ImageCropModal } from '../components/ImageCropModal';
 import { numericFieldProps } from '../lib/numericInput';
+import './EditorStudioPolish.css';
 
 /** Tamanho base (px de tela, antes do zoom) de cada celula. Grades muito
  * grandes (depois de expandir pro tamanho real) usam um valor menor, senao o
@@ -75,6 +87,7 @@ interface BandeiraWorkspaceProps {
 }
 
 export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: BandeiraWorkspaceProps = {}) {
+  const wm = useLogoWatermark('logo_bandeiras');
   const draftData = (() => {
     try {
       const saved = window.localStorage.getItem('sistema-novo:draft:bandeira');
@@ -86,6 +99,14 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
   const [larguraCm, setLarguraCm] = useState(() => draftData?.larguraCm ?? '');
   const [alturaCm, setAlturaCm] = useState(() => draftData?.alturaCm ?? '');
+  const [larguraPxText, setLarguraPxText] = useState(() =>
+    draftData?.larguraCm ? String(Math.round(Number(draftData.larguraCm) / CM_POR_PIXEL)) : ''
+  );
+  const [alturaPxText, setAlturaPxText] = useState(() =>
+    draftData?.alturaCm ? String(Math.round(Number(draftData.alturaCm) / CM_POR_PIXEL)) : ''
+  );
+  const [imageAspect, setImageAspect] = useState<number | null>(null);
+  const [lockAspect, setLockAspect] = useState(true);
   const [file, setFile] = useState<File | null>(null);
   /** Arquivo recem-escolhido, aguardando o recorte (ver ImageCropModal) antes
    * de virar `file` de verdade e liberar o painel "Criar projeto". */
@@ -139,6 +160,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
    * do usuario ja ter ativado a preview em outra aba. */
   const [pdfShowFineGrid, setPdfShowFineGrid] = useState(true);
   const [pdfShowGrid, setPdfShowGrid] = useState(true);
+  const [splitXReal, setSplitXReal] = useState<number | null>(null);
+  const [splitYReal, setSplitYReal] = useState<number | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [showEmailModal, setShowEmailModal] = useState(false);
@@ -700,6 +723,52 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
         }
       }
     }
+
+    // Linhas de corte de divisao do PDF na aba "5. Dividir / Baixar PDF"
+    if (sidebarTab === 'dividir' && divisionMode !== 'inteira') {
+      const scaleToReal = isRealScale ? 1 : CM_POR_PIXEL;
+      const realW = gridWidth * scaleToReal;
+      const realH = gridHeight * scaleToReal;
+      const realCC = coarseCols * scaleToReal;
+      const realCR = coarseRows * scaleToReal;
+      const regs = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid, splitXReal, splitYReal);
+      const cutYReal = divisionMode === '2' ? regs[0]?.y1 : regs[0]?.y1;
+      const cutXReal = divisionMode === '4' ? regs[0]?.x1 : null;
+      ctx.save();
+      if (cutYReal != null && cutYReal > 0 && cutYReal < realH) {
+        const py = Math.round((cutYReal / scaleToReal) * cellPx) + 0.5;
+        ctx.setLineDash([8, 5]);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+        ctx.beginPath();
+        ctx.moveTo(0, py);
+        ctx.lineTo(width, py);
+        ctx.stroke();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(0, py);
+        ctx.lineTo(width, py);
+        ctx.stroke();
+      }
+      if (cutXReal != null && cutXReal > 0 && cutXReal < realW) {
+        const px = Math.round((cutXReal / scaleToReal) * cellPx) + 0.5;
+        ctx.setLineDash([8, 5]);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, height);
+        ctx.stroke();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, height);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }, [
     colors,
     gridWidth,
@@ -714,6 +783,12 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     coarseGridColor,
     showNumbers,
     colorNumberMap,
+    sidebarTab,
+    divisionMode,
+    isRealScale,
+    pdfShowGrid,
+    splitXReal,
+    splitYReal,
   ]);
 
   /** Desenha a regua de cima (colunas) e da lateral (linhas) — numera as
@@ -830,14 +905,34 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     setPendingCropFile(next);
   }, []);
 
-  function handleCropConfirm(croppedFile: File) {
-    setFile(croppedFile);
+  const applyChosenFile = useCallback((chosen: File | null) => {
+    setFile(chosen);
     setPendingCropFile(null);
+    if (!chosen) return;
+    setShowCreatePanel(true);
+    void readImageNaturalSize(chosen)
+      .then((nat) => {
+        const ratio = nat.widthPx / Math.max(1, nat.heightPx);
+        setImageAspect(ratio);
+        const suggested = suggestGridFromImage(nat.widthPx, nat.heightPx);
+        const wPx = Math.max(10, Math.min(160, suggested.widthPx));
+        const hPx = Math.max(10, Math.round(wPx / Math.max(0.05, ratio)));
+        setLarguraPxText(String(wPx));
+        setAlturaPxText(String(hPx));
+        setLarguraCm(String(wPx * CM_POR_PIXEL));
+        setAlturaCm(String(hPx * CM_POR_PIXEL));
+      })
+      .catch(() => {
+        setImageAspect(null);
+      });
+  }, []);
+
+  function handleCropConfirm(croppedFile: File) {
+    applyChosenFile(croppedFile);
   }
 
   function handleCropUseWhole() {
-    setFile(pendingCropFile);
-    setPendingCropFile(null);
+    applyChosenFile(pendingCropFile);
   }
 
   function handleCropCancel() {
@@ -873,17 +968,25 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       coarseRows: realCoarseRows,
       tacoSizeCm,
       showNumbers,
+      watermarkDataUrl: wm.watermarkDataUrl,
+      splitX: splitXReal,
+      splitY: splitYReal,
     });
   }
 
   /** Roda num setTimeout pra dar tempo do spinner aparecer antes de travar a
    * thread com a expansao/desenho. */
-  function handleDownloadPdf() {
+  async function handleDownloadPdf() {
     if (!colors || gridWidth === 0 || gridHeight === 0 || downloadingPdf) {
       return;
     }
     setDownloadingPdf(true);
     setPdfError(null);
+    const allowed = await wm.authorizeLogoPrint();
+    if (!allowed) {
+      setDownloadingPdf(false);
+      return;
+    }
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
@@ -916,15 +1019,51 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
   }
 
   return (
-    <div className="bandeira-workspace">
+    <div className="bandeira-workspace studio-editor-wrap is-bandeira">
       <div className="bandeira-main-panel">
-        <div className="bandeira-panel-header">
-          <h2>Bandeiras — Taqueamento de Imagem</h2>
-          <p>Carregue uma imagem, escolha o tamanho e a quantidade de cores, e crie o projeto pixelado.</p>
+        <div className="bandeira-panel-header studio-header-bar">
+          <div>
+            <h2>Bandeiras — Taqueamento de Imagem</h2>
+            <p>Transforme qualquer foto ou desenho em bandeira pixelada pronta para cortar em tacos de papel de seda.</p>
+          </div>
+          {colors ? (
+            <div className="studio-identity-badges">
+              <span className="studio-pill bandeira">
+                Bandeira · {gridWidth}×{gridHeight} tacos
+              </span>
+              <span className="studio-pill amber">
+                {((gridWidth * CM_POR_PIXEL) / 100).toFixed(1).replace('.', ',')} m ×{' '}
+                {((gridHeight * CM_POR_PIXEL) / 100).toFixed(1).replace('.', ',')} m
+              </span>
+              <span className="studio-pill">{colorSummary.length} cores</span>
+            </div>
+          ) : null}
         </div>
 
         {!colors ? (
           <div className="bandeira-upload-card">
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                gap: 8,
+                marginBottom: 14,
+              }}
+            >
+              <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(15, 23, 42, 0.72)', border: '1px solid #243247' }}>
+                <strong style={{ display: 'block', fontSize: '0.79rem', color: '#38bdf8', marginBottom: 3 }}>1. Suba a imagem</strong>
+                <span style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: 1.35 }}>Envie uma arte nova para taquear ou importe um projeto já pronto.</span>
+              </div>
+              <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(15, 23, 42, 0.72)', border: '1px solid #243247' }}>
+                <strong style={{ display: 'block', fontSize: '0.79rem', color: '#fbbf24', marginBottom: 3 }}>2. Tamanho e cores</strong>
+                <span style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: 1.35 }}>Escolha a largura/altura em tacos (cada taco = 10 cm) e a paleta de cores.</span>
+              </div>
+              <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(15, 23, 42, 0.72)', border: '1px solid #243247' }}>
+                <strong style={{ display: 'block', fontSize: '0.79rem', color: '#34d399', marginBottom: 3 }}>3. Numere e baixe</strong>
+                <span style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: 1.35 }}>Retoque com o Lápis, veja a contagem de folhas (70×50 cm) e baixe o PDF.</span>
+              </div>
+            </div>
+
             <div className="bandeira-upload-options">
               <label className={`bandeira-upload-option bandeira-upload-option-primary${file ? ' has-file' : ''}`}>
                 <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileChange} className="bandeira-file-input-hidden" />
@@ -970,32 +1109,64 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
               <div className="bandeira-create-panel">
                 <div className="bandeira-size-fields">
                   <label className="auth-field">
-                    <span>Largura (pixel)</span>
+                    <span>Largura (pixels / tacos)</span>
                     <input
-                      type="number"
-                      min={1}
-                      placeholder="Obrigatorio"
-                      value={larguraCm === '' ? '' : Math.round(Number(larguraCm) / CM_POR_PIXEL)}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Ex: 100"
+                      value={larguraPxText}
                       onChange={(e) => {
-                        const raw = e.target.value;
-                        setLarguraCm(raw === '' ? '' : String(Math.max(1, Number(raw) || 1) * CM_POR_PIXEL));
+                        const raw = e.target.value.replace(/[^0-9]/g, '');
+                        setLarguraPxText(raw);
+                        if (raw === '') {
+                          setLarguraCm('');
+                          return;
+                        }
+                        const n = Math.max(1, parseInt(raw, 10) || 1);
+                        setLarguraCm(String(n * CM_POR_PIXEL));
+                        if (lockAspect && imageAspect) {
+                          const nextH = Math.max(1, Math.round(n / imageAspect));
+                          setAlturaPxText(String(nextH));
+                          setAlturaCm(String(nextH * CM_POR_PIXEL));
+                        }
                       }}
                     />
                   </label>
                   <label className="auth-field">
-                    <span>Altura (pixel)</span>
+                    <span>Altura (pixels / tacos)</span>
                     <input
-                      type="number"
-                      min={1}
-                      placeholder="Obrigatorio"
-                      value={alturaCm === '' ? '' : Math.round(Number(alturaCm) / CM_POR_PIXEL)}
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Ex: 150"
+                      value={alturaPxText}
                       onChange={(e) => {
-                        const raw = e.target.value;
-                        setAlturaCm(raw === '' ? '' : String(Math.max(1, Number(raw) || 1) * CM_POR_PIXEL));
+                        const raw = e.target.value.replace(/[^0-9]/g, '');
+                        setAlturaPxText(raw);
+                        if (raw === '') {
+                          setAlturaCm('');
+                          return;
+                        }
+                        const n = Math.max(1, parseInt(raw, 10) || 1);
+                        setAlturaCm(String(n * CM_POR_PIXEL));
+                        if (lockAspect && imageAspect) {
+                          const nextW = Math.max(1, Math.round(n * imageAspect));
+                          setLarguraPxText(String(nextW));
+                          setLarguraCm(String(nextW * CM_POR_PIXEL));
+                        }
                       }}
                     />
                   </label>
                 </div>
+                {imageAspect && (
+                  <label className="bandeira-ratio-toggle">
+                    <input
+                      type="checkbox"
+                      checked={lockAspect}
+                      onChange={(e) => setLockAspect(e.target.checked)}
+                    />
+                    Manter proporção original da imagem
+                  </label>
+                )}
                 {larguraCm === '' || alturaCm === '' ? (
                   <p className="bandeira-size-hint">
                     Cada pixel da grade equivale a <strong>{CM_POR_PIXEL}cm</strong> reais (1 metro = 10 pixels).
@@ -1102,11 +1273,45 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
               </div>
             </div>
 
+            <div className="studio-tool-tip">
+              {tool === 'mover' ? (
+                <>
+                  <strong>Modo Mover:</strong> arraste a imagem para navegar pela grade ou use o scroll do mouse para dar zoom.
+                </>
+              ) : tool === 'lapis' ? (
+                <>
+                  <strong>Modo Lápis:</strong> clique ou arraste nos blocos para pintar com{' '}
+                  <span
+                    className="studio-tool-swatch"
+                    style={{ background: selectedColor || customColor }}
+                  />{' '}
+                  (botão direito copia a cor de qualquer bloco).
+                </>
+              ) : (
+                <>
+                  <strong>Modo Conta-gotas:</strong> clique em qualquer cor do desenho para selecioná-la e trocar ou pintar com ela.
+                </>
+              )}
+            </div>
+
             <div className="bandeira-canvas-area">
               <div className="bandeira-ruler-corner" />
               <canvas ref={rulerTopRef} className="bandeira-ruler bandeira-ruler-top" />
               <canvas ref={rulerLeftRef} className="bandeira-ruler bandeira-ruler-left" />
-              <div className="bandeira-canvas-stage" ref={stageRef}>
+              <div
+                className="bandeira-canvas-stage"
+                ref={stageRef}
+                onWheel={(e) => {
+                  if (e.ctrlKey || tool === 'mover') {
+                    e.preventDefault();
+                    setZoom((z) =>
+                      e.deltaY < 0
+                        ? Math.min(ZOOM_MAX, z + ZOOM_STEP)
+                        : Math.max(ZOOM_MIN, z - ZOOM_STEP)
+                    );
+                  }
+                }}
+              >
                 <canvas
                   ref={canvasRef}
                   className={`bandeira-canvas tool-${tool}`}
@@ -1155,26 +1360,56 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
             </div>
           </div>
 
-          <div className="auth-tabs bandeira-sidebar-tabs" role="tablist">
-            <button type="button" className={sidebarTab === 'cores' ? 'active' : ''} onClick={() => setSidebarTab('cores')}>
-              Cores
+          <div className="studio-step-tabs" role="tablist" aria-label="Etapas da Bandeira">
+            <button
+              type="button"
+              className={`studio-step-tab bandeira ${sidebarTab === 'cores' ? 'active' : ''}`}
+              onClick={() => setSidebarTab('cores')}
+            >
+              <Palette size={15} />
+              <span>1. Cores</span>
             </button>
-            <button type="button" className={sidebarTab === 'numerar' ? 'active' : ''} onClick={() => setSidebarTab('numerar')}>
-              Numerar
+            <button
+              type="button"
+              className={`studio-step-tab bandeira ${sidebarTab === 'numerar' ? 'active' : ''}`}
+              onClick={() => setSidebarTab('numerar')}
+            >
+              <Hash size={15} />
+              <span>2. Numerar</span>
             </button>
-            <button type="button" className={sidebarTab === 'grades' ? 'active' : ''} onClick={() => setSidebarTab('grades')}>
-              Grades
+            <button
+              type="button"
+              className={`studio-step-tab bandeira ${sidebarTab === 'grades' ? 'active' : ''}`}
+              onClick={() => setSidebarTab('grades')}
+            >
+              <Grid3x3 size={15} />
+              <span>3. Grades</span>
             </button>
-            <button type="button" className={sidebarTab === 'contagem' ? 'active' : ''} onClick={() => setSidebarTab('contagem')}>
-              Contagem de folha
+            <button
+              type="button"
+              className={`studio-step-tab bandeira ${sidebarTab === 'contagem' ? 'active' : ''}`}
+              onClick={() => setSidebarTab('contagem')}
+            >
+              <Layers size={15} />
+              <span>4. Folhas</span>
             </button>
-            <button type="button" className={sidebarTab === 'dividir' ? 'active' : ''} onClick={() => setSidebarTab('dividir')}>
-              Dividir folha
+            <button
+              type="button"
+              className={`studio-step-tab bandeira ${sidebarTab === 'dividir' ? 'active' : ''}`}
+              onClick={() => setSidebarTab('dividir')}
+              style={{ gridColumn: 'span 2' }}
+            >
+              <Scissors size={15} />
+              <span>5. Dividir / Baixar PDF</span>
             </button>
           </div>
 
           {sidebarTab === 'cores' ? (
             <>
+              <div className="bandeira-guide-box">
+                <strong>Como usar Cores:</strong> reduza a paleta para facilitar a compra dos papéis, ou clique em
+                qualquer cor da tabela abaixo para trocá-la ou pintar com o <strong>Lápis</strong>.
+              </div>
               <h3>Reduzir cores</h3>
               <div className="bandeira-reduce-row">
                 <input
@@ -1274,11 +1509,25 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
           {sidebarTab === 'numerar' ? (
             <>
+              <div className="bandeira-guide-box">
+                <strong>Pintura numerada:</strong> ative abaixo para exibir o número de cada cor sobre os blocos. Se o
+                desenho estiver distante, clique em <strong>Aproximar</strong> para ler os números com clareza.
+              </div>
               <h3>Numerar cores</h3>
               <label className="bandeira-toolbar-check">
                 <input type="checkbox" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} />
-                Mostrar numero de cada cor na grade
+                Mostrar número de cada cor na grade
               </label>
+              {showNumbers && zoom < 160 && (
+                <button
+                  type="button"
+                  className="mold-import-button"
+                  onClick={() => setZoom(200)}
+                >
+                  <ZoomIn size={14} />
+                  Aproximar para ver números (200%)
+                </button>
+              )}
               <p className="bandeira-hint">
                 Cada cor da tabela recebe um numero — aparece escrito em cima dos pixels dela na grade (so em zoom
                 alto o bastante pra ficar legivel), estilo pintura numerada. Use como legenda pra separar/contar os
@@ -1303,6 +1552,10 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
           {sidebarTab === 'grades' ? (
             <>
+              <div className="bandeira-guide-box">
+                <strong>Grades de referência:</strong> a <em>Grade fina</em> marca cada taco individual; a{' '}
+                <em>Grade de folhas</em> marca os blocos de papel (padrão 7×5 = 70×50 cm) para facilitar a montagem.
+              </div>
               <h3>Grade fina</h3>
               <label className="bandeira-toolbar-check">
                 <input type="checkbox" checked={showFineGrid} onChange={(e) => setShowFineGrid(e.target.checked)} />
@@ -1357,6 +1610,10 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
           {sidebarTab === 'contagem' ? (
             <>
+              <div className="bandeira-guide-box">
+                <strong>Lista de compras:</strong> informe o tamanho do taco que vai cortar (ex: 10 cm) para saber
+                exatamente quantas folhas de papel comprar de cada cor.
+              </div>
               <h3>Contagem de folha</h3>
               <p className="bandeira-hint">
                 A quantidade de tacos de cada cor e sempre no taco padrao ({CM_POR_PIXEL}cm, o mesmo da grade de
@@ -1392,6 +1649,10 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
           {sidebarTab === 'dividir' ? (
             <>
+              <div className="bandeira-guide-box">
+                <strong>Exportar guia de montagem:</strong> escolha se deseja o PDF em folha inteira ou dividido em
+                partes numeradas, e baixe ou envie direto por e-mail.
+              </div>
               <h3>Dividir folha</h3>
               <p className="bandeira-hint">
                 Gera um PDF de referencia pra contar/montar (estilo pintura numerada) — capa com a tabela de cores
@@ -1426,6 +1687,59 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 Mostrar grade de folhas/tacos no PDF ({coarseCols}x{coarseRows} tacos por folha)
               </label>
 
+              {colors && gridWidth > 0 && gridHeight > 0 && (() => {
+                const scaleToReal = isRealScale ? 1 : CM_POR_PIXEL;
+                const realW = gridWidth * scaleToReal;
+                const realH = gridHeight * scaleToReal;
+                const realCC = coarseCols * scaleToReal;
+                const realCR = coarseRows * scaleToReal;
+                const stepXReal = getBandeiraSplitStep(realW, realCC, pdfShowGrid);
+                const stepYReal = getBandeiraSplitStep(realH, realCR, pdfShowGrid);
+                const regsReal = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid, splitXReal, splitYReal);
+                const workRegs = regsReal.map((r) => ({
+                  ...r,
+                  x0: Math.round(r.x0 / scaleToReal),
+                  y0: Math.round(r.y0 / scaleToReal),
+                  x1: Math.round(r.x1 / scaleToReal),
+                  y1: Math.round(r.y1 / scaleToReal),
+                }));
+                const activeSplitXReal = divisionMode === '4' ? regsReal[0]?.x1 ?? null : null;
+                const activeSplitYReal = divisionMode !== 'inteira' ? regsReal[0]?.y1 ?? null : null;
+                return (
+                  <PdfSplitPreview
+                    title={nome.trim() || 'Bandeira'}
+                    colors={colors}
+                    gridWidth={gridWidth}
+                    gridHeight={gridHeight}
+                    regions={workRegs}
+                    tacoCells={isRealScale ? CM_POR_PIXEL : 1}
+                    coarseCols={coarseCols}
+                    coarseRows={coarseRows}
+                    showFineGrid={pdfShowFineGrid}
+                    showCoarseGrid={pdfShowGrid}
+                    coarseGridColor={coarseGridColor}
+                    showNumbers={showNumbers}
+                    colorNumberMap={colorNumberMap}
+                    cmPerCell={scaleToReal}
+                    divisionMode={divisionMode}
+                    splitX={activeSplitXReal}
+                    splitY={activeSplitYReal}
+                    stepX={stepXReal}
+                    stepY={stepYReal}
+                    onShiftSplitX={(delta) =>
+                      setSplitXReal(snapSplitCoord((activeSplitXReal ?? realW / 2) + delta, realW, stepXReal))
+                    }
+                    onShiftSplitY={(delta) =>
+                      setSplitYReal(snapSplitCoord((activeSplitYReal ?? realH / 2) + delta, realH, stepYReal))
+                    }
+                    onResetSplit={() => {
+                      setSplitXReal(null);
+                      setSplitYReal(null);
+                    }}
+                  />
+                );
+              })()}
+
               <h3>
                 Tabela de cores <span className="bandeira-count-badge">{colorSummary.length}</span>
               </h3>
@@ -1440,8 +1754,9 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 ))}
               </div>
 
+              <PdfWatermarkCard wm={wm} compact />
               {pdfError ? <p className="mold-import-error">{pdfError}</p> : null}
-              <button type="button" className="mold-save-button" onClick={handleDownloadPdf} disabled={downloadingPdf}>
+              <button type="button" className="mold-save-button" onClick={() => void handleDownloadPdf()} disabled={downloadingPdf}>
                 {downloadingPdf ? <Loader2 size={16} className="mold-import-spinner" /> : <Download size={16} />}
                 {downloadingPdf ? 'Gerando PDF...' : 'Baixar PDF'}
               </button>
@@ -1464,6 +1779,7 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
           larguraCm={Number(larguraCm) || gridWidth}
           alturaCm={Number(alturaCm) || gridHeight}
           coresDistintas={colorSummary.length}
+          beforeBuild={wm.authorizeLogoPrint}
           buildPdfBlob={buildCurrentPdfBlob}
           onClose={() => setShowEmailModal(false)}
         />

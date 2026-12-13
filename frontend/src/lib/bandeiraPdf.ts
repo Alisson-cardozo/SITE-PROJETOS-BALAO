@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { CM_POR_PIXEL, computeTacosPerFolha, type BandeiraColorSummaryEntry } from './bandeiraImage';
-import { BG_LIGHT, BORDER_LIGHT, drawCaption, formatCm, hexToRgb, MARGIN_CM, ptToCm, TEXT_BODY, TEXT_DARK, TEXT_MUTED } from './pdfDrawHelpers';
+import { BG_LIGHT, BORDER_LIGHT, drawCaption, drawPdfWatermark, formatCm, hexToRgb, MARGIN_CM, ptToCm, TEXT_BODY, TEXT_DARK, TEXT_MUTED } from './pdfDrawHelpers';
 
 export type BandeiraDivisionMode = 'inteira' | '2' | '4';
 
@@ -32,6 +32,12 @@ export interface BandeiraPdfOptions {
   /** Desenha o numero de cada cor em cima dos tacos (aba Numerar). Quando
    * false, o desenho sai limpo, sem numeros na grade. */
   showNumbers: boolean;
+  /** Data URL da logo (sistema ou cliente) para carimbar marca d'agua no PDF. */
+  watermarkDataUrl?: string | null;
+  /** Coordenada X (em celulas reais) do corte vertical no modo '4'. */
+  splitX?: number | null;
+  /** Coordenada Y (em celulas reais) do corte horizontal nos modos '2' e '4'. */
+  splitY?: number | null;
 }
 
 const INFO_WIDTH_CM = 19;
@@ -48,7 +54,7 @@ const MAX_PAGE_DIM_CM = 220;
 /** Abaixo disso o numero fica ilegivel — pula a numeracao nesse caso. */
 const MIN_TACO_CM_FOR_NUMBER = 0.32;
 
-interface PixelRegion {
+export interface PixelRegion {
   x0: number;
   y0: number;
   x1: number;
@@ -56,22 +62,57 @@ interface PixelRegion {
   label: string;
 }
 
+/** Retorna o passo de grade (em celulas reais de 1cm) onde o corte deve travar:
+ * prioriza a linha da folha/taco (ex: 50 ou 70cm) se houver pelo menos 1 linha
+ * interna valida; senao trava na borda de 1 taco (10cm). */
+export function getBandeiraSplitStep(total: number, coarseStep: number, showCoarse: boolean): number {
+  if (showCoarse && coarseStep >= CM_POR_PIXEL && coarseStep < total) {
+    return coarseStep;
+  }
+  if (CM_POR_PIXEL < total) {
+    return CM_POR_PIXEL;
+  }
+  return 1;
+}
+
+export function snapSplitCoord(target: number, total: number, step: number): number {
+  if (total <= 1) return total;
+  const safeStep = Math.max(1, step);
+  const minVal = safeStep < total ? safeStep : 1;
+  const maxVal = Math.floor((total - 1) / safeStep) * safeStep;
+  if (maxVal < minVal) {
+    return Math.max(1, Math.min(total - 1, Math.round(total / 2)));
+  }
+  const snapped = Math.round(target / safeStep) * safeStep;
+  return Math.max(minVal, Math.min(maxVal, snapped));
+}
+
 /** Divide a bandeira nas partes pedidas pelo usuario (inteira / 2 = metade
- * horizontal, empilhadas / 4 = grade 2x2) — cada parte vira exatamente 1
- * pagina de desenho. */
-function buildRegions(gridWidth: number, gridHeight: number, mode: BandeiraDivisionMode): PixelRegion[] {
+ * horizontal, empilhadas / 4 = grade 2x2), sempre alinhando o corte na linha
+ * exata da folha/taco para nunca cortar nenhum taco ao meio. */
+export function computeBandeiraRegions(
+  gridWidth: number,
+  gridHeight: number,
+  mode: BandeiraDivisionMode,
+  coarseCols = 0,
+  coarseRows = 0,
+  showCoarseGrid = false,
+  splitX?: number | null,
+  splitY?: number | null
+): PixelRegion[] {
   if (mode === 'inteira') {
     return [{ x0: 0, y0: 0, x1: gridWidth, y1: gridHeight, label: 'Bandeira inteira' }];
   }
+  const stepY = getBandeiraSplitStep(gridHeight, coarseRows, showCoarseGrid);
+  const midY = snapSplitCoord(splitY ?? gridHeight / 2, gridHeight, stepY);
   if (mode === '2') {
-    const midY = Math.round(gridHeight / 2);
     return [
       { x0: 0, y0: 0, x1: gridWidth, y1: midY, label: 'Parte 1 de 2 (topo)' },
       { x0: 0, y0: midY, x1: gridWidth, y1: gridHeight, label: 'Parte 2 de 2 (base)' },
     ];
   }
-  const midX = Math.round(gridWidth / 2);
-  const midY = Math.round(gridHeight / 2);
+  const stepX = getBandeiraSplitStep(gridWidth, coarseCols, showCoarseGrid);
+  const midX = snapSplitCoord(splitX ?? gridWidth / 2, gridWidth, stepX);
   return [
     { x0: 0, y0: 0, x1: midX, y1: midY, label: 'Parte 1 de 4 (topo-esquerda)' },
     { x0: midX, y0: 0, x1: gridWidth, y1: midY, label: 'Parte 2 de 4 (topo-direita)' },
@@ -111,9 +152,8 @@ function drawRegionPixels(doc: jsPDF, colors: string[], gridWidth: number, regio
   }
 }
 
-/** 1 numero por TACO (bloco de 10x10cm reais) — e a unidade fisica que o
- * time monta/conta, numerar por cm real ficaria ilegivel e nao bate com o
- * jeito que a bandeira e montada de verdade. */
+/** 1 numero por TACO (bloco de 10x10cm reais), alinhado com a grade GLOBAL
+ * e recortado com seguranca nas bordas da regiao para nunca sair pela margem. */
 function drawTacoNumbers(
   doc: jsPDF,
   colors: string[],
@@ -129,11 +169,22 @@ function drawTacoNumbers(
     return;
   }
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(Math.max(5, Math.min(24, tacoCm * 28.35 * 0.42)));
   doc.setLineWidth(0.001);
-  for (let y = region.y0; y < region.y1; y += CM_POR_PIXEL) {
-    for (let x = region.x0; x < region.x1; x += CM_POR_PIXEL) {
-      const hex = colors[y * gridWidth + x];
+  const startY = Math.floor(region.y0 / CM_POR_PIXEL) * CM_POR_PIXEL;
+  const startX = Math.floor(region.x0 / CM_POR_PIXEL) * CM_POR_PIXEL;
+  for (let y = startY; y < region.y1; y += CM_POR_PIXEL) {
+    const by0 = Math.max(region.y0, y);
+    const by1 = Math.min(region.y1, y + CM_POR_PIXEL);
+    const effH = (by1 - by0) * cellCm;
+    if (effH < MIN_TACO_CM_FOR_NUMBER * 0.45) continue;
+    for (let x = startX; x < region.x1; x += CM_POR_PIXEL) {
+      const bx0 = Math.max(region.x0, x);
+      const bx1 = Math.min(region.x1, x + CM_POR_PIXEL);
+      const effW = (bx1 - bx0) * cellCm;
+      if (effW < MIN_TACO_CM_FOR_NUMBER * 0.45) continue;
+      const sampleX = Math.min(region.x1 - 1, bx0);
+      const sampleY = Math.min(region.y1 - 1, by0);
+      const hex = colors[sampleY * gridWidth + sampleX];
       const number = colorNumberMap.get(hex);
       if (number == null) {
         continue;
@@ -141,29 +192,33 @@ function drawTacoNumbers(
       const [r, g, b] = hexToRgb(hex);
       const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
       doc.setTextColor(luminance > 140 ? 30 : 245, luminance > 140 ? 30 : 245, luminance > 140 ? 30 : 245);
-      const cx = originXcm + (x - region.x0) * cellCm + tacoCm / 2;
-      const cy = originYcm + (y - region.y0) * cellCm + tacoCm / 2;
+      const minSide = Math.min(effW, effH);
+      doc.setFontSize(Math.max(4.2, Math.min(24, minSide * 28.35 * 0.42)));
+      const cx = originXcm + ((bx0 + bx1) / 2 - region.x0) * cellCm;
+      const cy = originYcm + ((by0 + by1) / 2 - region.y0) * cellCm;
       doc.text(String(number), cx, cy, { align: 'center', baseline: 'middle' });
     }
   }
 }
 
-/** Linha fina em volta de CADA taco (bloco de 10x10cm reais) — mesma
- * granularidade da numeracao, senao 2 blocos vizinhos da mesma cor ficam
- * grudados sem separacao visivel. */
+/** Linha fina em volta de CADA taco (bloco de 10x10cm reais), alinhada com a
+ * grade GLOBAL para bater exatamente com a grade azul e o corte entre paginas. */
 function drawFineGridOverlay(doc: jsPDF, region: PixelRegion, colorHex: string, cellCm: number, originXcm: number, originYcm: number): void {
   const width = (region.x1 - region.x0) * cellCm;
   const height = (region.y1 - region.y0) * cellCm;
   doc.setDrawColor(...hexToRgb(colorHex));
   doc.setLineWidth(0.008);
-  for (let x = region.x0; x <= region.x1; x += CM_POR_PIXEL) {
+  const firstX = Math.ceil(region.x0 / CM_POR_PIXEL) * CM_POR_PIXEL;
+  for (let x = firstX; x <= region.x1; x += CM_POR_PIXEL) {
     const rel = (x - region.x0) * cellCm;
     doc.line(originXcm + rel, originYcm, originXcm + rel, originYcm + height);
   }
-  for (let y = region.y0; y <= region.y1; y += CM_POR_PIXEL) {
+  const firstY = Math.ceil(region.y0 / CM_POR_PIXEL) * CM_POR_PIXEL;
+  for (let y = firstY; y <= region.y1; y += CM_POR_PIXEL) {
     const rel = (y - region.y0) * cellCm;
     doc.line(originXcm, originYcm + rel, originXcm + width, originYcm + rel);
   }
+  doc.rect(originXcm, originYcm, width, height, 'S');
 }
 
 /** Linhas da grade de folhas/tacos, alinhadas com a grade GLOBAL (nao
@@ -205,6 +260,7 @@ function addBandeiraPage(doc: jsPDF, options: BandeiraPdfOptions, region: PixelR
   if (options.showNumbers) {
     drawTacoNumbers(doc, options.colors, options.gridWidth, region, colorNumberMap, cellCm, originX, originY);
   }
+  drawPdfWatermark(doc, options.watermarkDataUrl, pageWidthCm / 2, MARGIN_CM + CAPTION_H_CM + height / 2, Math.min(width, height) * 0.35, 0.14);
 }
 
 /** Desenha o cabecalho + stats + tabela de cores (com o numero de cada cor,
@@ -324,7 +380,16 @@ function renderInfoPage(doc: jsPDF, options: BandeiraPdfOptions, pageWidthCm: nu
  * cor desenhados em cima dos blocos.
  */
 export function buildBandeiraPdf(options: BandeiraPdfOptions): Blob {
-  const regions = buildRegions(options.gridWidth, options.gridHeight, options.divisionMode);
+  const regions = computeBandeiraRegions(
+    options.gridWidth,
+    options.gridHeight,
+    options.divisionMode,
+    options.coarseCols,
+    options.coarseRows,
+    options.showCoarseGrid,
+    options.splitX,
+    options.splitY
+  );
   const colorNumberMap = new Map<string, number>();
   options.colorSummary.forEach((entry, index) => colorNumberMap.set(entry.hex, index + 1));
 
@@ -339,6 +404,7 @@ export function buildBandeiraPdf(options: BandeiraPdfOptions): Blob {
   });
   doc.setProperties({ title: `${options.nome} - Alisson Projetos` });
   renderInfoPage(doc, options, infoWidthCm);
+  drawPdfWatermark(doc, options.watermarkDataUrl, infoWidthCm / 2, infoHeightCm / 2, Math.min(infoWidthCm, infoHeightCm) * 0.42, 0.11);
 
   for (const region of regions) {
     addBandeiraPage(doc, options, region, colorNumberMap);

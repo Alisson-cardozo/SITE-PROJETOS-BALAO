@@ -12,8 +12,7 @@ self.addEventListener('activate', (event) => {
 // pra rede.
 self.addEventListener('fetch', () => {});
 
-// Web Push: mostra a notificacao mesmo com o app fechado (a cada venda o
-// backend envia titulo/body/data). Ver WebPushService/NotificacaoService.
+// Web Push: mostra a notificacao mesmo com o app fechado ou deslogado.
 self.addEventListener('push', (event) => {
   let payload = {};
   try {
@@ -21,27 +20,48 @@ self.addEventListener('push', (event) => {
   } catch (_e) {
     payload = { title: 'Alisson Projetos', body: event.data ? event.data.text() : '' };
   }
+  const data = payload.data || {};
+  const isComunicado = data.tipo === 'comunicado' || Boolean(data.comunicado_id);
   const title = payload.title || 'Alisson Projetos';
+  const tag = isComunicado && data.comunicado_id
+    ? 'comunicado-' + data.comunicado_id
+    : 'venda-' + (data.pagamento_id ? data.pagamento_id : Date.now());
+
   const options = {
     body: payload.body || '',
-    icon: '/pwa-192-v3.png',
-    badge: '/pwa-192-v3.png',
-    data: payload.data || {},
-    vibrate: [120, 60, 120],
-    tag: 'venda-' + (payload.data && payload.data.pagamento_id ? payload.data.pagamento_id : Date.now()),
+    icon: '/pwa-192-v4.png',
+    badge: '/pwa-192-v4.png',
+    data,
+    vibrate: [150, 70, 150],
+    tag,
     renotify: true,
+    requireInteraction: isComunicado,
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          client.postMessage({ type: 'PUSH_RECEIVED', payload });
+        }
+      }),
+    ])
+  );
 });
 
-// Ao tocar na notificacao: foca uma aba aberta do app ou abre uma nova.
+// Ao tocar na notificacao: foca uma aba aberta (e avisa para abrir o pop-up) ou abre nova janela.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/';
+  const data = (event.notification && event.notification.data) || {};
+  const target = data.url || (data.comunicado_id ? '/?comunicado=' + data.comunicado_id : '/');
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          client.postMessage({ type: 'OPEN_COMUNICADO', data });
+          return client.focus();
+        }
       }
       if (self.clients.openWindow) return self.clients.openWindow(target);
       return undefined;

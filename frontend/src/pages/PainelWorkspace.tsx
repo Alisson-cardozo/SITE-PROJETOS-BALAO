@@ -14,11 +14,22 @@ import {
   type MalhaSize,
   type VetorizacaoIntensidade,
 } from '../lib/painelImage';
-import { buildPainelPdf, type PainelDisplayMode, type PainelDivisionMode } from '../lib/painelPdf';
+import {
+  buildPainelPdf,
+  computePainelRegions,
+  getPainelSplitStep,
+  snapPainelSplitCoord,
+  type PainelDisplayMode,
+  type PainelDivisionMode,
+} from '../lib/painelPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { SendPainelEmailModal } from '../components/SendPainelEmailModal';
+import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
+import { PdfSplitPreview } from '../components/PdfSplitPreview';
+import { useLogoWatermark } from '../hooks/useLogoWatermark';
 import { ImageCropModal } from '../components/ImageCropModal';
 import { numericFieldProps } from '../lib/numericInput';
+import './EditorStudioPolish.css';
 
 /** Preto e tratado como "modulo apagado/fundo" — nunca entra na numeracao ou
  * na contagem de modulos (nao se compra modulo preto). */
@@ -67,6 +78,7 @@ interface PainelWorkspaceProps {
 }
 
 export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWorkspaceProps = {}) {
+  const wm = useLogoWatermark('logo_painel');
   const draftData = (() => {
     try {
       const saved = window.localStorage.getItem('sistema-novo:draft:painel');
@@ -130,6 +142,8 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
    * do usuario ja ter ativado a preview em outra aba. */
   const [pdfShowFineGrid, setPdfShowFineGrid] = useState(true);
   const [pdfShowDivisionGrid, setPdfShowDivisionGrid] = useState(true);
+  const [splitX, setSplitX] = useState<number | null>(null);
+  const [splitY, setSplitY] = useState<number | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [showEmailModal, setShowEmailModal] = useState(false);
@@ -357,11 +371,15 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
   function handleCropConfirm(croppedFile: File) {
     setFile(croppedFile);
     setPendingCropFile(null);
+    setShowCreatePanel(true);
   }
 
   function handleCropUseWhole() {
     setFile(pendingCropFile);
     setPendingCropFile(null);
+    if (pendingCropFile) {
+      setShowCreatePanel(true);
+    }
   }
 
   function handleCropCancel() {
@@ -739,6 +757,47 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
         }
       }
     }
+
+    // Linhas de corte de divisao do PDF na aba "5. Exportar PDF / PNG"
+    if (sidebarTab === 'exportar' && divisionMode !== 'inteira') {
+      const regs = computePainelRegions(gridWidth, gridHeight, divisionMode, divisionCols, divisionRows, pdfShowDivisionGrid, splitX, splitY);
+      const cutY = regs[0]?.y1;
+      const cutX = divisionMode === '4' ? regs[0]?.x1 : null;
+      ctx.save();
+      if (cutY != null && cutY > 0 && cutY < gridHeight) {
+        const py = Math.round(cutY * cellPx) + 0.5;
+        ctx.setLineDash([8, 5]);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+        ctx.beginPath();
+        ctx.moveTo(0, py);
+        ctx.lineTo(width, py);
+        ctx.stroke();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(0, py);
+        ctx.lineTo(width, py);
+        ctx.stroke();
+      }
+      if (cutX != null && cutX > 0 && cutX < gridWidth) {
+        const px = Math.round(cutX * cellPx) + 0.5;
+        ctx.setLineDash([8, 5]);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, height);
+        ctx.stroke();
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, height);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }, [
     colors,
     gridWidth,
@@ -755,6 +814,11 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
     displayMode,
     showNumbers,
     colorNumberMap,
+    sidebarTab,
+    divisionMode,
+    pdfShowDivisionGrid,
+    splitX,
+    splitY,
   ]);
 
   /** Desenha a regua de cima (colunas) e da lateral (linhas) — numera os
@@ -877,15 +941,23 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
       divisionCols,
       divisionRows,
       showNumbers,
+      watermarkDataUrl: wm.watermarkDataUrl,
+      splitX,
+      splitY,
     });
   }
 
-  function handleDownloadPdf() {
+  async function handleDownloadPdf() {
     if (!colors || gridWidth === 0 || gridHeight === 0 || downloadingPdf) {
       return;
     }
     setDownloadingPdf(true);
     setPdfError(null);
+    const allowed = await wm.authorizeLogoPrint();
+    if (!allowed) {
+      setDownloadingPdf(false);
+      return;
+    }
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
@@ -922,15 +994,53 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
   }
 
   return (
-    <div className="bandeira-workspace">
+    <div className="bandeira-workspace studio-editor-wrap is-painel">
       <div className="bandeira-main-panel">
-        <div className="bandeira-panel-header">
-          <h2>Painel — Vetorizacao e Taqueamento</h2>
-          <p>Carregue uma imagem, ajuste as cores em alta resolucao, escolha a malha e taqueie o projeto.</p>
+        <div className="bandeira-panel-header studio-header-bar">
+          <div>
+            <h2>Painel e Letreiros — Vetorização e Malha</h2>
+            <p>Carregue uma arte ou letreiro, escolha a malha (10 a 50 cm), visualize em Quadrado ou Bolinha LED e exporte pronto para montagem.</p>
+          </div>
+          {colors ? (
+            <div className="studio-identity-badges">
+              <span className="studio-pill painel">
+                Painel · Malha {malhaCm} cm
+              </span>
+              <span className="studio-pill amber">
+                {gridWidth}×{gridHeight} módulos ({((gridWidth * malhaCm) / 100).toFixed(1).replace('.', ',')}×
+                {((gridHeight * malhaCm) / 100).toFixed(1).replace('.', ',')} m)
+              </span>
+              <span className="studio-pill">
+                {displayMode === 'bolinha' ? 'Modo Bolinha (LED)' : 'Modo Quadrado'}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {!colors ? (
           <div className="bandeira-upload-card">
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                gap: 8,
+                marginBottom: 14,
+              }}
+            >
+              <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(15, 23, 42, 0.72)', border: '1px solid #243247' }}>
+                <strong style={{ display: 'block', fontSize: '0.79rem', color: '#38bdf8', marginBottom: 3 }}>1. Envie a arte</strong>
+                <span style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: 1.35 }}>Escolha uma imagem/letreiro novo ou importe um projeto já salvo.</span>
+              </div>
+              <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(15, 23, 42, 0.72)', border: '1px solid #243247' }}>
+                <strong style={{ display: 'block', fontSize: '0.79rem', color: '#fbbf24', marginBottom: 3 }}>2. Malha e medidas</strong>
+                <span style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: 1.35 }}>Selecione o espaçamento da malha (cm) e o tamanho real do painel.</span>
+              </div>
+              <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(15, 23, 42, 0.72)', border: '1px solid #243247' }}>
+                <strong style={{ display: 'block', fontSize: '0.79rem', color: '#34d399', marginBottom: 3 }}>3. Edite e exporte</strong>
+                <span style={{ fontSize: '0.74rem', color: '#94a3b8', lineHeight: 1.35 }}>Visualize em Quadrado ou Bolinha LED, confira a contagem e baixe o PDF/PNG.</span>
+              </div>
+            </div>
+
             <div className="bandeira-upload-options">
               <label className={`bandeira-upload-option bandeira-upload-option-primary${file ? ' has-file' : ''}`}>
                 <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileChange} className="bandeira-file-input-hidden" />
@@ -985,11 +1095,11 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
 
                 <div className="bandeira-size-fields">
                   <label className="auth-field">
-                    <span>Largura</span>
+                    <span>Largura (10 = 1 metro)</span>
                     <input
                       type="number"
                       min={1}
-                      placeholder="Obrigatorio"
+                      placeholder="Ex: 50 (= 5 m)"
                       value={larguraCm === '' ? '' : Number(larguraCm) / CM_POR_PIXEL}
                       onChange={(e) => {
                         const raw = e.target.value;
@@ -998,11 +1108,11 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                     />
                   </label>
                   <label className="auth-field">
-                    <span>Altura</span>
+                    <span>Altura (10 = 1 metro)</span>
                     <input
                       type="number"
                       min={1}
-                      placeholder="Obrigatorio"
+                      placeholder="Ex: 30 (= 3 m)"
                       value={alturaCm === '' ? '' : Number(alturaCm) / CM_POR_PIXEL}
                       onChange={(e) => {
                         const raw = e.target.value;
@@ -1135,11 +1245,46 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
               </div>
             </div>
 
+            <div className="studio-tool-tip">
+              {tool === 'mover' ? (
+                <>
+                  <strong>Modo Mover:</strong> arraste para navegar pelo painel ou use o scroll para zoom. Alterne entre{' '}
+                  <strong>Quadrado</strong> e <strong>Bolinha (LED)</strong> na barra acima.
+                </>
+              ) : tool === 'lapis' ? (
+                <>
+                  <strong>Modo Lápis:</strong> clique ou arraste nos módulos da malha ({malhaCm} cm) para pintar com{' '}
+                  <span
+                    className="studio-tool-swatch"
+                    style={{ background: selectedColor || customColor }}
+                  />{' '}
+                  (botão direito copia a cor).
+                </>
+              ) : (
+                <>
+                  <strong>Modo Conta-gotas:</strong> clique em qualquer módulo do painel para selecionar ou substituir aquela cor.
+                </>
+              )}
+            </div>
+
             <div className="bandeira-canvas-area">
               <div className="bandeira-ruler-corner" />
               <canvas ref={rulerTopRef} className="bandeira-ruler bandeira-ruler-top" />
               <canvas ref={rulerLeftRef} className="bandeira-ruler bandeira-ruler-left" />
-              <div className="bandeira-canvas-stage" ref={stageRef}>
+              <div
+                className="bandeira-canvas-stage"
+                ref={stageRef}
+                onWheel={(e) => {
+                  if (e.ctrlKey || tool === 'mover') {
+                    e.preventDefault();
+                    setZoom((z) =>
+                      e.deltaY < 0
+                        ? Math.min(ZOOM_MAX, z + ZOOM_STEP)
+                        : Math.max(ZOOM_MIN, z - ZOOM_STEP)
+                    );
+                  }
+                }}
+              >
                 <canvas
                   ref={canvasRef}
                   className={`bandeira-canvas tool-${tool}`}
@@ -1298,26 +1443,57 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
           ) : (
             <>
 
-              <div className="auth-tabs bandeira-sidebar-tabs" role="tablist">
-                <button type="button" className={sidebarTab === 'cores' ? 'active' : ''} onClick={() => setSidebarTab('cores')}>
-                  Cores
+              <div className="studio-step-tabs" role="tablist" aria-label="Etapas do Painel">
+                <button
+                  type="button"
+                  className={`studio-step-tab painel ${sidebarTab === 'cores' ? 'active' : ''}`}
+                  onClick={() => setSidebarTab('cores')}
+                >
+                  <Palette size={15} />
+                  <span>1. Cores</span>
                 </button>
-                <button type="button" className={sidebarTab === 'numerar' ? 'active' : ''} onClick={() => setSidebarTab('numerar')}>
-                  Numerar
+                <button
+                  type="button"
+                  className={`studio-step-tab painel ${sidebarTab === 'numerar' ? 'active' : ''}`}
+                  onClick={() => setSidebarTab('numerar')}
+                >
+                  <Hash size={15} />
+                  <span>2. Numerar</span>
                 </button>
-                <button type="button" className={sidebarTab === 'grades' ? 'active' : ''} onClick={() => setSidebarTab('grades')}>
-                  Grades
+                <button
+                  type="button"
+                  className={`studio-step-tab painel ${sidebarTab === 'grades' ? 'active' : ''}`}
+                  onClick={() => setSidebarTab('grades')}
+                >
+                  <Grid3x3 size={15} />
+                  <span>3. Grades</span>
                 </button>
-                <button type="button" className={sidebarTab === 'contagem' ? 'active' : ''} onClick={() => setSidebarTab('contagem')}>
-                  Contagem
+                <button
+                  type="button"
+                  className={`studio-step-tab painel ${sidebarTab === 'contagem' ? 'active' : ''}`}
+                  onClick={() => setSidebarTab('contagem')}
+                >
+                  <Layers size={15} />
+                  <span>4. Contagem</span>
                 </button>
-                <button type="button" className={sidebarTab === 'exportar' ? 'active' : ''} onClick={() => setSidebarTab('exportar')}>
-                  Exportar
+                <button
+                  type="button"
+                  className={`studio-step-tab painel ${sidebarTab === 'exportar' ? 'active' : ''}`}
+                  onClick={() => setSidebarTab('exportar')}
+                  style={{ gridColumn: 'span 2' }}
+                >
+                  <Download size={15} />
+                  <span>5. Exportar PDF / PNG</span>
                 </button>
               </div>
 
               {sidebarTab === 'cores' ? (
                 <>
+                  <div className="bandeira-guide-box">
+                    <strong>1. Cores do painel:</strong> reduza a quantidade de cores para facilitar a compra dos
+                    módulos de malha ({malhaCm} cm) ou clique em qualquer cor abaixo para trocar/pintar com o{' '}
+                    <strong>Lápis</strong>.
+                  </div>
                   <h3>Reduzir cores</h3>
                   <div className="bandeira-reduce-row">
                     <input
@@ -1412,11 +1588,25 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
 
               {sidebarTab === 'numerar' ? (
                 <>
+                  <div className="bandeira-guide-box">
+                    <strong>Pintura numerada (LED/Painel):</strong> ative para exibir o número de cada cor sobre os
+                    módulos (o preto é fundo apagado e não entra na contagem).
+                  </div>
                   <h3>Numerar cores</h3>
                   <label className="bandeira-toolbar-check">
                     <input type="checkbox" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} />
-                    Mostrar numero de cada cor na grade
+                    Mostrar número de cada cor na grade
                   </label>
+                  {showNumbers && zoom < 160 && (
+                    <button
+                      type="button"
+                      className="mold-import-button"
+                      onClick={() => setZoom(200)}
+                    >
+                      <ZoomIn size={14} />
+                      Aproximar para ver números (200%)
+                    </button>
+                  )}
                   <p className="bandeira-hint">
                     Cada cor recebe um numero (preto fica de fora, e o modulo apagado/fundo) — aparece em cima dos
                     modulos na grade, estilo pintura numerada.
@@ -1440,6 +1630,10 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
 
               {sidebarTab === 'grades' ? (
                 <>
+                  <div className="bandeira-guide-box">
+                    <strong>Grades do painel:</strong> a <em>Grade fina</em> marca cada módulo individual; a{' '}
+                    <em>Grade de divisões</em> separa em blocos (ex: 5×5) para facilitar a montagem.
+                  </div>
                   <h3>Grade fina</h3>
                   <label className="bandeira-toolbar-check">
                     <input type="checkbox" checked={showFineGrid} onChange={(e) => setShowFineGrid(e.target.checked)} />
@@ -1486,6 +1680,10 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
 
               {sidebarTab === 'contagem' ? (
                 <>
+                  <div className="bandeira-guide-box">
+                    <strong>Contagem de módulos:</strong> confira quantos módulos de malha ({malhaCm} cm) você precisa
+                    separar de cada cor. O fundo preto não entra na conta.
+                  </div>
                   <h3>Contagem de modulos</h3>
                   <p className="bandeira-hint">
                     Quantidade de modulos de malha ({malhaCm}cm) de cada cor. O preto (modulo apagado/fundo) nao
@@ -1506,6 +1704,10 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
 
               {sidebarTab === 'exportar' ? (
                 <>
+                  <div className="bandeira-guide-box">
+                    <strong>Exportar painel:</strong> escolha o visual (Quadrado ou Bolinha LED), divida em folhas se
+                    desejar e baixe o PDF/PNG ou envie direto por e-mail.
+                  </div>
                   <h3>Exportar</h3>
                   <label className="auth-field">
                     <span>Nome do painel</span>
@@ -1549,6 +1751,48 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                     Mostrar grade de divisoes no PDF ({divisionCols}x{divisionRows} modulos por bloco)
                   </label>
 
+                  {colors && gridWidth > 0 && gridHeight > 0 && (() => {
+                    const stepXVal = getPainelSplitStep(gridWidth, divisionCols, pdfShowDivisionGrid);
+                    const stepYVal = getPainelSplitStep(gridHeight, divisionRows, pdfShowDivisionGrid);
+                    const regs = computePainelRegions(gridWidth, gridHeight, divisionMode, divisionCols, divisionRows, pdfShowDivisionGrid, splitX, splitY);
+                    const activeSplitX = divisionMode === '4' ? regs[0]?.x1 ?? null : null;
+                    const activeSplitY = divisionMode !== 'inteira' ? regs[0]?.y1 ?? null : null;
+                    return (
+                      <PdfSplitPreview
+                        title={nome.trim() || 'Painel'}
+                        colors={colors}
+                        gridWidth={gridWidth}
+                        gridHeight={gridHeight}
+                        regions={regs}
+                        tacoCells={1}
+                        coarseCols={divisionCols}
+                        coarseRows={divisionRows}
+                        showFineGrid={pdfShowFineGrid}
+                        showCoarseGrid={pdfShowDivisionGrid}
+                        coarseGridColor={divisionGridColor}
+                        showNumbers={showNumbers}
+                        colorNumberMap={colorNumberMap}
+                        cmPerCell={malhaCm}
+                        dotsMode={taqueado && displayMode === 'bolinha'}
+                        divisionMode={divisionMode}
+                        splitX={activeSplitX}
+                        splitY={activeSplitY}
+                        stepX={stepXVal}
+                        stepY={stepYVal}
+                        onShiftSplitX={(delta) =>
+                          setSplitX(snapPainelSplitCoord((activeSplitX ?? gridWidth / 2) + delta, gridWidth, stepXVal))
+                        }
+                        onShiftSplitY={(delta) =>
+                          setSplitY(snapPainelSplitCoord((activeSplitY ?? gridHeight / 2) + delta, gridHeight, stepYVal))
+                        }
+                        onResetSplit={() => {
+                          setSplitX(null);
+                          setSplitY(null);
+                        }}
+                      />
+                    );
+                  })()}
+
                   <h3>
                     Tabela de cores <span className="bandeira-count-badge">{countableColorSummary.length}</span>
                   </h3>
@@ -1563,8 +1807,9 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                     ))}
                   </div>
 
+                  <PdfWatermarkCard wm={wm} compact />
                   {pdfError ? <p className="mold-import-error">{pdfError}</p> : null}
-                  <button type="button" className="mold-save-button" onClick={handleDownloadPdf} disabled={downloadingPdf}>
+                  <button type="button" className="mold-save-button" onClick={() => void handleDownloadPdf()} disabled={downloadingPdf}>
                     {downloadingPdf ? <Loader2 size={16} className="mold-import-spinner" /> : <Download size={16} />}
                     {downloadingPdf ? 'Gerando PDF...' : 'Baixar PDF'}
                   </button>
@@ -1688,6 +1933,7 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
           larguraCm={Number(larguraCm) || gridWidth * malhaCm}
           alturaCm={Number(alturaCm) || gridHeight * malhaCm}
           coresDistintas={countableColorSummary.length}
+          beforeBuild={wm.authorizeLogoPrint}
           buildPdfBlob={buildCurrentPdfBlob}
           onClose={() => setShowEmailModal(false)}
         />

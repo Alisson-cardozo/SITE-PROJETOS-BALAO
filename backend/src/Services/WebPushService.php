@@ -79,8 +79,8 @@ final class WebPushService
         } else {
             $subs = Db::connection()->query(
                 "SELECT ps.* FROM push_subscriptions ps
-                 JOIN users u ON u.id = ps.user_id
-                 WHERE u.role = 'user'"
+                 LEFT JOIN users u ON u.id = ps.user_id
+                 WHERE ps.user_id IS NULL OR u.role = 'user'"
             )->fetchAll();
         }
 
@@ -293,14 +293,34 @@ final class WebPushService
     /** @return array{pem:string, public_raw:string} par EC P-256 (public_raw = 0x04||X||Y, 65 bytes) */
     private static function genEcKeyPair(): array
     {
-        $res = openssl_pkey_new([
+        $opts = [
             'curve_name' => 'prime256v1',
             'private_key_type' => OPENSSL_KEYTYPE_EC,
-        ]);
+        ];
+        $res = @openssl_pkey_new($opts);
+        if ($res === false) {
+            $candidates = array_filter([
+                getenv('OPENSSL_CONF') ?: null,
+                dirname(PHP_BINARY) . DIRECTORY_SEPARATOR . 'extras' . DIRECTORY_SEPARATOR . 'ssl' . DIRECTORY_SEPARATOR . 'openssl.cnf',
+                'C:\\php\\extras\\ssl\\openssl.cnf',
+            ]);
+            foreach ($candidates as $cnf) {
+                if (is_file($cnf)) {
+                    $opts['config'] = $cnf;
+                    $res = @openssl_pkey_new($opts);
+                    if ($res !== false) {
+                        break;
+                    }
+                }
+            }
+        }
         if ($res === false) {
             throw new RuntimeException('Falha ao gerar par de chaves EC (openssl).');
         }
-        openssl_pkey_export($res, $pem);
+        $pem = '';
+        if (!@openssl_pkey_export($res, $pem, null, $opts)) {
+            throw new RuntimeException('Falha ao exportar chave privada EC (openssl).');
+        }
         $details = openssl_pkey_get_details($res);
         $x = str_pad($details['ec']['x'], 32, "\x00", STR_PAD_LEFT);
         $y = str_pad($details['ec']['y'], 32, "\x00", STR_PAD_LEFT);

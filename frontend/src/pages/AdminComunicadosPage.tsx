@@ -23,7 +23,11 @@ export function AdminComunicadosPage() {
   const [titulo, setTitulo] = useState('');
   const [conteudo, setConteudo] = useState('');
   const [sending, setSending] = useState(false);
-  const [sendResult, setSendResult] = useState<{ sent: number; failed: number } | null>(null);
+  const [sendResult, setSendResult] = useState<{
+    sent: number;
+    failed: number;
+    push?: { sent: number; failed: number; total: number };
+  } | null>(null);
 
   // E-mail filters states
   const [sendEmailTo, setSendEmailTo] = useState<'all' | 'selected'>('all');
@@ -87,7 +91,11 @@ export function AdminComunicadosPage() {
         },
         token
       );
-      setSendResult(response.email_stats);
+      setSendResult({
+        sent: response.email_stats.sent,
+        failed: response.email_stats.failed,
+        push: response.push_stats,
+      });
       setTitulo('');
       setConteudo('');
       // Limpa selecao
@@ -408,13 +416,18 @@ export function AdminComunicadosPage() {
                   <Mail size={16} color="#3182ce" />
                   Status do envio de e-mails:
                 </div>
-                <div style={{ display: 'flex', gap: '16px', fontSize: '13px' }}>
+                <div style={{ display: 'flex', gap: '16px', fontSize: '13px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#48bb78' }}>
-                    <CheckCircle2 size={14} /> {sendResult.sent} enviados
+                    <CheckCircle2 size={14} /> {sendResult.sent} e-mails enviados
                   </div>
                   {sendResult.failed > 0 && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#e53e3e' }}>
                       <AlertTriangle size={14} /> {sendResult.failed} falharam
+                    </div>
+                  )}
+                  {sendResult.push && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#38bdf8' }}>
+                      <CheckCircle2 size={14} /> {sendResult.push.sent}/{sendResult.push.total} notificações push (app/pop-up)
                     </div>
                   )}
                 </div>

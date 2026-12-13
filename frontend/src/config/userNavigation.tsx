@@ -1,13 +1,14 @@
 import {
-  Antenna,
+  BarChart3,
   Bell,
   Box,
+  Briefcase,
   Cookie,
-  Drum,
+  CreditCard,
   EyeOff,
   FilePlus2,
   Flag,
-  FolderKanban,
+  Gift,
   Hammer,
   ImageDown,
   KeyRound,
@@ -18,15 +19,11 @@ import {
   Settings,
   Shapes,
   Share2,
-  ShoppingBasket,
   Ticket,
   Users,
   Wallet,
   Wrench,
   Mail,
-  MessageCircle,
-  MessagesSquare,
-  Bot,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -67,9 +64,9 @@ export const mainNavItems: NavItem[] = [
   },
   {
     id: 'plotter-riscado',
-    label: 'Plotar (Molde Riscado)',
+    label: 'Plotar Leque (Riscado ou Taqueado)',
     icon: PenTool,
-    description: 'Lek no modo riscado.',
+    description: 'Geracao de leque real e leque reto (taqueado ou liso).',
   },
   {
     id: 'bandeiras',
@@ -96,72 +93,44 @@ export const mainNavItems: NavItem[] = [
     description: 'Diminua o tamanho do arquivo de uma foto em alta resolução, ajustando largura e qualidade.',
   },
   {
-    id: 'profissionais',
-    label: 'Rifas',
-    icon: Ticket,
-    description: 'Crie rifas com link publico pros seus clientes comprarem numeros.',
+    id: 'acabamento-lanternagem-bojo',
+    label: 'Lanternagem de Bojo',
+    icon: Hammer,
+    description: 'Acabamento de lanternagem do bojo do balao.',
   },
   {
-    id: 'acabamentos',
-    label: 'Acabamentos',
-    icon: Wrench,
-    description: 'Ferramentas de acabamento: lanternagem, biscoito, cesto, pandeiro e antena.',
-    children: [
-      {
-        id: 'acabamento-lanternagem-bojo',
-        label: 'Lanternagem de Bojo',
-        icon: Hammer,
-        description: 'Acabamento de lanternagem do bojo do balao.',
-      },
-      {
-        id: 'acabamento-biscoito-golfier',
-        label: 'Biscoito de Golfier',
-        icon: Cookie,
-        description: 'Molde do biscoito de Golfier.',
-      },
-      {
-        id: 'acabamento-cesto',
-        label: 'Cesto',
-        icon: ShoppingBasket,
-        description: 'Molde e acabamento do cesto.',
-      },
-      {
-        id: 'acabamento-pandeiro',
-        label: 'Pandeiro',
-        icon: Drum,
-        description: 'Molde e acabamento do pandeiro.',
-      },
-      {
-        id: 'acabamento-desenho-antena',
-        label: 'Desenho de Antena',
-        icon: Antenna,
-        description: 'Desenho e medidas da antena.',
-      },
-    ],
+    id: 'acabamento-biscoito-golfier',
+    label: 'Biscoito de Golfier',
+    icon: Cookie,
+    description: 'Molde do biscoito de Golfier.',
   },
   {
-    id: 'meus-projetos',
-    label: 'Meus Projetos',
-    icon: FolderKanban,
-    description: 'Projetos salvos e historico de trabalhos.',
-    children: [
-      {
-        id: 'projetos-moldes-taqueados',
-        label: 'Moldes Taqueados',
-        icon: Printer,
-        description: 'Moldes ja plotados no modo tacos.',
-      },
-      {
-        id: 'projetos-lanternagem-bojo',
-        label: 'Lanternagem de Bojo',
-        icon: Hammer,
-        description: 'Projetos de lanternagem salvos como arquivo editavel (nao imagem).',
-      },
-    ],
+    id: 'creditos-logo',
+    label: 'Créditos',
+    icon: CreditCard,
+    description: 'Compre créditos e gerencie seu saldo para usar nos recursos do sistema.',
+  },
+  {
+    id: 'prestador-servico',
+    label: 'Seja um prestador de serviço',
+    icon: Briefcase,
+    description: 'Cadastre seus serviços de projeto ou impressão (mensal) e contrate profissionais.',
+  },
+  {
+    id: 'seja-afiliado',
+    label: 'Seja Afiliado',
+    icon: Gift,
+    description: 'Indique clientes com seu link e ganhe comissão na ativação de planos.',
   },
 ];
 
 export const accountNavItems: NavItem[] = [
+  {
+    id: 'baixar-app',
+    label: 'Baixar App e Avisos',
+    icon: MonitorSmartphone,
+    description: 'Instale o aplicativo no celular e ative as notificações.',
+  },
   {
     id: 'configuracoes',
     label: 'Configuracoes do Usuario',
@@ -171,6 +140,12 @@ export const accountNavItems: NavItem[] = [
 ];
 
 export const adminNavItems: NavItem[] = [
+  {
+    id: 'admin-dashboard',
+    label: 'Dashboard',
+    icon: BarChart3,
+    description: 'Faturamento de planos, créditos, moldes avulsos e clientes comprando ou não.',
+  },
   {
     id: 'admin-usuarios',
     label: 'Usuarios',
@@ -193,19 +168,19 @@ export const adminNavItems: NavItem[] = [
     id: 'admin-plano',
     label: 'Plano',
     icon: Wallet,
-    description: 'Credenciais do Mercado Pago e os planos pagos (valor e dias de acesso).',
+    description: 'Plano único, créditos e cobranças, pacotes, moldes sob encomenda e Mercado Pago.',
+  },
+  {
+    id: 'admin-afiliados',
+    label: 'Afiliados',
+    icon: Gift,
+    description: 'Configurar comissão (% ou fixo), saque mínimo, novos afiliados e pagamentos Pix.',
   },
   {
     id: 'admin-cupons',
     label: 'Cupons',
     icon: Ticket,
     description: 'Códigos de desconto e o cupom da campanha diária de reengajamento.',
-  },
-  {
-    id: 'admin-solicitacao-molde',
-    label: 'Molde sob Encomenda',
-    icon: Hammer,
-    description: 'Valor do metro, vídeo tutorial e moldes disponíveis para solicitação pública.',
   },
   {
     id: 'admin-notificacoes',
@@ -218,24 +193,6 @@ export const adminNavItems: NavItem[] = [
     label: 'Comunicação',
     icon: Mail,
     description: 'Envie avisos aos clientes por e-mail e pop-up na tela.',
-  },
-  {
-    id: 'admin-whatsapp',
-    label: 'WhatsApp',
-    icon: MessageCircle,
-    description: 'Conecte seu número pelo QR Code para enviar mensagens aos clientes.',
-  },
-  {
-    id: 'admin-whatsapp-mensagens',
-    label: 'Mensagens',
-    icon: MessagesSquare,
-    description: 'Converse com os clientes pelo WhatsApp em tempo real.',
-  },
-  {
-    id: 'admin-chatbot',
-    label: 'Chatbot',
-    icon: Bot,
-    description: 'Monte fluxos de atendimento automático pelo WhatsApp.',
   },
 ];
 
@@ -284,13 +241,13 @@ export const PLANO_ABA_GROUPS: PlanoAbaGroup[] = [
     id: 'plotter-tacos',
     label: 'Plotar (Moldes Tacos)',
     icon: Printer,
-    description: 'Plotar de tacos + Meus Projetos > Moldes Taqueados.',
+    description: 'Geração de gomos taqueados, cones, conferência 3D e PDF 1:1 para plotter.',
   },
   {
     id: 'plotter-riscado',
-    label: 'Plotar (Molde Riscado)',
+    label: 'Plotar Leque (Riscado ou Taqueado)',
     icon: PenTool,
-    description: 'Lek no modo riscado.',
+    description: 'Geração de leque real, leque reto (taqueado ou liso) e gomos separados 1:1.',
   },
   {
     id: 'bandeiras',
@@ -317,16 +274,10 @@ export const PLANO_ABA_GROUPS: PlanoAbaGroup[] = [
     description: 'Diminuir o tamanho do arquivo de fotos em alta resolucao.',
   },
   {
-    id: 'profissionais',
-    label: 'Rifas',
-    icon: Ticket,
-    description: 'Criacao de rifas com link publico.',
-  },
-  {
     id: 'acabamentos',
     label: 'Acabamentos',
     icon: Wrench,
-    description: 'Lanternagem de Bojo, Biscoito de Golfier, Cesto, Pandeiro e Desenho de Antena.',
+    description: 'Lanternagem de Bojo e Biscoito de Golfier.',
   },
 ];
 
@@ -338,19 +289,13 @@ export const PLANO_ABA_GROUP_BY_NAV_ID: Record<string, string> = {
   'moldes-galeria': 'moldes',
   'moldes-tabela': 'moldes',
   'plotter-tacos': 'plotter-tacos',
-  'projetos-moldes-taqueados': 'plotter-tacos',
   'plotter-riscado': 'plotter-riscado',
   bandeiras: 'bandeiras',
   'painel-letreiros': 'painel-letreiros',
   '3d-fotos': '3d-fotos',
   'reduzir-imagem': 'reduzir-imagem',
-  profissionais: 'profissionais',
   'acabamento-lanternagem-bojo': 'acabamentos',
   'acabamento-biscoito-golfier': 'acabamentos',
-  'acabamento-cesto': 'acabamentos',
-  'acabamento-pandeiro': 'acabamentos',
-  'acabamento-desenho-antena': 'acabamentos',
-  'projetos-lanternagem-bojo': 'acabamentos',
 };
 
 export function flattenNavItems(items: NavItem[]): NavItem[] {

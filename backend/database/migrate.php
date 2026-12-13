@@ -435,4 +435,249 @@ try {
     // Tabela users pode nao existir ainda
 }
 
+// Configuracao de taqueamento/plotter salva junto ao molde (Galeria de Moldes)
+try {
+    $stmt = $pdo->query("SHOW COLUMNS FROM molds LIKE 'wizard_config_json'");
+    if ($stmt->fetch() === false) {
+        $pdo->exec("ALTER TABLE molds ADD COLUMN wizard_config_json LONGTEXT NULL AFTER pontos_json");
+        echo "Coluna wizard_config_json adicionada na tabela molds.\n";
+    }
+} catch (Throwable $e) {
+    // Tabela molds pode nao existir ainda
+}
+
+// Creditos de logo propria nos moldes (marca d'agua personalizada por molde impresso)
+try {
+    $stmt = $pdo->query("SHOW COLUMNS FROM users LIKE 'logo_credits'");
+    if ($stmt->fetch() === false) {
+        $pdo->exec("ALTER TABLE users
+            ADD COLUMN logo_credits INT UNSIGNED NOT NULL DEFAULT 0,
+            ADD COLUMN custom_logo_data LONGTEXT NULL");
+        echo "Colunas logo_credits e custom_logo_data adicionadas na tabela users.\n";
+    }
+    $stmtFree = $pdo->query("SHOW COLUMNS FROM users LIKE 'fan_artwork_free_used'");
+    if ($stmtFree && $stmtFree->fetch() === false) {
+        $pdo->exec("ALTER TABLE users ADD COLUMN fan_artwork_free_used TINYINT(1) NOT NULL DEFAULT 0");
+        echo "Coluna fan_artwork_free_used adicionada na tabela users.\n";
+    }
+} catch (Throwable $e) {
+    // Tabela users pode nao existir ainda
+}
+
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS logo_credit_packages (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        nome VARCHAR(120) NOT NULL,
+        creditos INT UNSIGNED NOT NULL,
+        valor DECIMAL(10,2) NOT NULL,
+        ativo TINYINT(1) NOT NULL DEFAULT 1,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $countPkg = (int) $pdo->query("SELECT COUNT(*) FROM logo_credit_packages")->fetchColumn();
+    if ($countPkg === 0) {
+        $pdo->exec("INSERT INTO logo_credit_packages (nome, creditos, valor, ativo) VALUES
+            ('1 Crédito Avulso', 1, 9.90, 1),
+            ('Pacote 5 Créditos', 5, 39.90, 1),
+            ('Pacote 10 Créditos', 10, 69.90, 1)");
+        echo "Pacotes iniciais de creditos de logo propria criados.\n";
+    }
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS logo_credit_payments (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id BIGINT UNSIGNED NOT NULL,
+        package_id BIGINT UNSIGNED NOT NULL,
+        creditos INT UNSIGNED NOT NULL,
+        valor DECIMAL(10,2) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'pending',
+        mp_payment_id VARCHAR(80) NULL,
+        qr_code TEXT NULL,
+        qr_code_base64 LONGTEXT NULL,
+        credited_at DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_logo_credit_payments_user (user_id),
+        KEY idx_logo_credit_payments_mp (mp_payment_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+} catch (Throwable $e) {
+    // ignora
+}
+
+// Regras configuraveis de cobranca de creditos (logo propria por modulo / arte no leque)
+try {
+    $stmt = $pdo->query("SHOW COLUMNS FROM system_settings LIKE 'credit_rules_json'");
+    if ($stmt && $stmt->fetch() === false) {
+        $pdo->exec("ALTER TABLE system_settings ADD COLUMN credit_rules_json TEXT NULL");
+        echo "Coluna credit_rules_json adicionada em system_settings.\n";
+    }
+} catch (Throwable $e) {
+    // Tabela system_settings pode nao existir ainda
+}
+
+// Permite excluir planos sem quebrar historico em pagamentos (plano_id -> NULL, ON DELETE SET NULL)
+try {
+    $fkRow = $pdo->query(
+        "SELECT DELETE_RULE FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS
+         WHERE CONSTRAINT_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'pagamentos'
+           AND CONSTRAINT_NAME = 'fk_pagamentos_plano'
+         LIMIT 1"
+    )->fetch();
+    if ($fkRow && strtoupper((string) ($fkRow['DELETE_RULE'] ?? '')) !== 'SET NULL') {
+        $pdo->exec('ALTER TABLE pagamentos DROP FOREIGN KEY fk_pagamentos_plano');
+        $pdo->exec('ALTER TABLE pagamentos MODIFY COLUMN plano_id BIGINT UNSIGNED NULL');
+        $pdo->exec('ALTER TABLE pagamentos ADD CONSTRAINT fk_pagamentos_plano FOREIGN KEY (plano_id) REFERENCES planos(id) ON DELETE SET NULL ON UPDATE CASCADE');
+        echo "FK fk_pagamentos_plano atualizada para ON DELETE SET NULL.\n";
+    }
+} catch (Throwable $e) {
+    // Ignora se tabela/constraint nao existir
+}
+
+// Permite inscricoes de Web Push anonimas (dispositivo com app instalado sem estar logado)
+try {
+    $col = $pdo->query(
+        "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'push_subscriptions'
+           AND COLUMN_NAME = 'user_id'
+         LIMIT 1"
+    )->fetch();
+    if ($col && strtoupper((string) ($col['IS_NULLABLE'] ?? '')) === 'NO') {
+        $pdo->exec('ALTER TABLE push_subscriptions MODIFY COLUMN user_id BIGINT UNSIGNED NULL');
+        echo "Coluna user_id em push_subscriptions alterada para aceitar NULL.\n";
+    }
+} catch (Throwable $e) {
+    // Tabela push_subscriptions pode nao existir ainda
+}
+
+// Coluna github em system_settings (link no rodape e painel admin)
+try {
+    $stmt = $pdo->query("SHOW COLUMNS FROM system_settings LIKE 'github'");
+    if ($stmt && $stmt->fetch() === false) {
+        $pdo->exec('ALTER TABLE system_settings ADD COLUMN github VARCHAR(255) NULL AFTER whatsapp');
+        echo "Coluna github adicionada em system_settings.\n";
+    }
+} catch (Throwable $e) {
+    // Ignora se system_settings nao existir
+}
+
+// Prestadores de servico + taxa mensal
+try {
+    $stmt = $pdo->query("SHOW COLUMNS FROM system_settings LIKE 'prestador_mensal_valor'");
+    if ($stmt && $stmt->fetch() === false) {
+        $pdo->exec('ALTER TABLE system_settings ADD COLUMN prestador_mensal_valor DECIMAL(10,2) NOT NULL DEFAULT 29.90');
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS service_providers (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        user_id BIGINT UNSIGNED NOT NULL,
+        nome VARCHAR(140) NOT NULL,
+        email VARCHAR(180) NOT NULL,
+        whatsapp VARCHAR(40) NOT NULL,
+        cidade_uf VARCHAR(120) NULL,
+        descricao VARCHAR(500) NULL,
+        valor_base DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        servicos_json TEXT NOT NULL,
+        status ENUM('pending_payment','active','expired','inactive') NOT NULL DEFAULT 'pending_payment',
+        monthly_expires_at DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_service_providers_user (user_id),
+        INDEX idx_service_providers_status_exp (status, monthly_expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS service_provider_payments (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        provider_id BIGINT UNSIGNED NOT NULL,
+        user_id BIGINT UNSIGNED NOT NULL,
+        valor DECIMAL(10,2) NOT NULL,
+        dias_acesso INT UNSIGNED NOT NULL DEFAULT 30,
+        metodo VARCHAR(20) NOT NULL DEFAULT 'pix',
+        status VARCHAR(30) NOT NULL DEFAULT 'pending',
+        mp_payment_id VARCHAR(80) NULL,
+        qr_code TEXT NULL,
+        qr_code_base64 LONGTEXT NULL,
+        paid_at DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_sp_pay_provider (provider_id),
+        INDEX idx_sp_pay_user (user_id),
+        INDEX idx_sp_pay_mp (mp_payment_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+} catch (Throwable $e) {
+}
+
+// Programa de Afiliados + configuracoes de comissao e saque minimo
+try {
+    $colRef = $pdo->query("SHOW COLUMNS FROM users LIKE 'affiliate_code'");
+    if ($colRef && $colRef->fetch() === false) {
+        $pdo->exec("ALTER TABLE users
+            ADD COLUMN affiliate_code VARCHAR(24) NULL AFTER phone_verified_at,
+            ADD COLUMN referred_by_user_id BIGINT UNSIGNED NULL AFTER affiliate_code,
+            ADD COLUMN affiliate_registered_at DATETIME NULL AFTER referred_by_user_id,
+            ADD COLUMN affiliate_pix_type VARCHAR(30) NULL AFTER affiliate_registered_at,
+            ADD COLUMN affiliate_pix_key VARCHAR(180) NULL AFTER affiliate_pix_type,
+            ADD COLUMN affiliate_holder_name VARCHAR(140) NULL AFTER affiliate_pix_key,
+            ADD COLUMN affiliate_holder_document VARCHAR(40) NULL AFTER affiliate_holder_name,
+            ADD COLUMN affiliate_whatsapp VARCHAR(40) NULL AFTER affiliate_holder_document,
+            ADD UNIQUE KEY uq_users_affiliate_code (affiliate_code),
+            ADD KEY idx_users_referred_by (referred_by_user_id)");
+        echo "Colunas de afiliado adicionadas em users.\n";
+    }
+
+    $colSysAff = $pdo->query("SHOW COLUMNS FROM system_settings LIKE 'affiliate_commission_type'");
+    if ($colSysAff && $colSysAff->fetch() === false) {
+        $pdo->exec("ALTER TABLE system_settings
+            ADD COLUMN affiliate_commission_type ENUM('percent','fixed') NOT NULL DEFAULT 'percent',
+            ADD COLUMN affiliate_commission_value DECIMAL(10,2) NOT NULL DEFAULT 10.00,
+            ADD COLUMN affiliate_min_withdrawal DECIMAL(10,2) NOT NULL DEFAULT 20.00");
+        echo "Colunas de afiliado adicionadas em system_settings.\n";
+    }
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS affiliate_commissions (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        affiliate_user_id BIGINT UNSIGNED NOT NULL,
+        referred_user_id BIGINT UNSIGNED NOT NULL,
+        pagamento_id BIGINT UNSIGNED NULL,
+        plano_id BIGINT UNSIGNED NULL,
+        plano_nome VARCHAR(120) NULL,
+        plano_valor DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        commission_type ENUM('percent','fixed') NOT NULL DEFAULT 'percent',
+        commission_rate DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        commission_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_aff_comm_referred (referred_user_id),
+        KEY idx_aff_comm_affiliate (affiliate_user_id),
+        KEY idx_aff_comm_pagamento (pagamento_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS affiliate_withdrawals (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        affiliate_user_id BIGINT UNSIGNED NOT NULL,
+        amount DECIMAL(10,2) NOT NULL,
+        pix_type VARCHAR(30) NULL,
+        pix_key VARCHAR(180) NOT NULL,
+        holder_name VARCHAR(140) NOT NULL,
+        holder_document VARCHAR(40) NULL,
+        whatsapp VARCHAR(40) NULL,
+        receipt_data MEDIUMTEXT NULL,
+        status ENUM('pending','paid','rejected') NOT NULL DEFAULT 'pending',
+        admin_note VARCHAR(255) NULL,
+        paid_at DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        KEY idx_aff_wd_affiliate (affiliate_user_id),
+        KEY idx_aff_wd_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $colWdWa = $pdo->query("SHOW COLUMNS FROM affiliate_withdrawals LIKE 'whatsapp'");
+    if ($colWdWa && $colWdWa->fetch() === false) {
+        $pdo->exec("ALTER TABLE affiliate_withdrawals
+            ADD COLUMN whatsapp VARCHAR(40) NULL AFTER holder_document,
+            ADD COLUMN receipt_data MEDIUMTEXT NULL AFTER whatsapp");
+    }
+    echo "Tabelas de afiliados aplicadas.\n";
+} catch (Throwable $e) {
+}
+
 echo "Schema aplicado com sucesso.\n";

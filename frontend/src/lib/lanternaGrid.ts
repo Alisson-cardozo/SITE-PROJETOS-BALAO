@@ -34,13 +34,74 @@ export function lanternaGridSizeExceedsLimit(size: LanternaGridSize): boolean {
 const MAX_SOURCE_DIMENSION = 2000;
 
 /**
+ * Le um projeto pronto (PNG/JPG) em resolucao nativa SEM borrar nem misturar
+ * cores (imageSmoothingEnabled = false, 1 pixel = 1 lanterna) — igual ao
+ * "Importar projeto pronto" da Bandeira. Pixels transparentes viram #000000
+ * ("sem lanterna").
+ */
+export async function readLanternaNativePixelGrid(
+  file: File,
+  maxSide: number = MAX_LANTERNA_SIDE
+): Promise<{ widthPx: number; heightPx: number; colors: string[] }> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const nextImage = new Image();
+      nextImage.onload = () => resolve(nextImage);
+      nextImage.onerror = () => reject(new Error('Nao foi possivel ler a imagem.'));
+      nextImage.src = objectUrl;
+    });
+
+    let w = Math.max(1, img.naturalWidth || img.width || 64);
+    let h = Math.max(1, img.naturalHeight || img.height || 16);
+
+    if (w > maxSide || h > maxSide || w * h > MAX_LANTERNA_CELLS) {
+      const sideScale = maxSide / Math.max(w, h);
+      const areaScale = Math.sqrt(MAX_LANTERNA_CELLS / (w * h));
+      const scale = Math.min(1, sideScale, areaScale);
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('Nao foi possivel criar o canvas de leitura.');
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, w, h);
+
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const colors = new Array<string>(w * h);
+    for (let i = 0; i < w * h; i += 1) {
+      const offset = i * 4;
+      const a = data[offset + 3];
+      if (a < 128) {
+        colors[i] = '#000000';
+      } else {
+        const r = data[offset];
+        const g = data[offset + 1];
+        const b = data[offset + 2];
+        colors[i] = `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+      }
+    }
+
+    return { widthPx: w, heightPx: h, colors };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
  * Le um arquivo de imagem (PNG/JPG/etc — PDF ja deve ter sido convertido antes
  * via pdfToImage.ts) e amostra pra grade final (gomos x lanternas por gomo de
- * largura, lanternas subindo de altura) fazendo MEDIA de area, igual
- * bandeiraImage.ts. Diferenca de proposito: pixel TRANSPARENTE (alpha 0) vira
- * PRETO aqui (nao branco) — preto e o "sem lanterna" padrao dessa grade, entao
- * fundo transparente do arquivo enviado vira automaticamente fundo sem
- * lanterna, do jeito que o cliente pediu.
+ * largura, lanternas subindo de altura) de forma NITIDA (sem borrar):
+ * - Usa imageSmoothingEnabled = false na leitura
+ * - Amostra o miolo central (25%..75%) de cada celula escolhendo a cor
+ *   dominante real (em vez de fazer media de area que mistura linhas de grade
+ *   e bordas vizinhas e deixa tudo borrado).
+ * - Pixel transparente (alpha < 128) vira #000000 ("sem lanterna").
  */
 export async function readLanternaPixelGridFromFile(file: File, targetWidthPx: number, targetHeightPx: number): Promise<string[]> {
   const objectUrl = URL.createObjectURL(file);
@@ -62,45 +123,89 @@ export async function readLanternaPixelGridFromFile(file: File, targetWidthPx: n
     sourceCanvas.width = sourceWidth;
     sourceCanvas.height = sourceHeight;
     const sourceCtx = sourceCanvas.getContext('2d', { willReadFrequently: true })!;
-    sourceCtx.imageSmoothingEnabled = true;
-    sourceCtx.imageSmoothingQuality = 'high';
+    sourceCtx.imageSmoothingEnabled = false;
     sourceCtx.drawImage(image, 0, 0, sourceWidth, sourceHeight);
 
     const sourceData = sourceCtx.getImageData(0, 0, sourceWidth, sourceHeight).data;
 
-    const sumR = new Float64Array(targetWidthPx * targetHeightPx);
-    const sumG = new Float64Array(targetWidthPx * targetHeightPx);
-    const sumB = new Float64Array(targetWidthPx * targetHeightPx);
-    const sumWeight = new Float64Array(targetWidthPx * targetHeightPx);
+    const colors = new Array<string>(targetWidthPx * targetHeightPx);
+    const cellW = sourceWidth / targetWidthPx;
+    const cellH = sourceHeight / targetHeightPx;
 
-    for (let sy = 0; sy < sourceHeight; sy += 1) {
-      const ty = Math.min(targetHeightPx - 1, Math.floor((sy * targetHeightPx) / sourceHeight));
-      for (let sx = 0; sx < sourceWidth; sx += 1) {
-        const tx = Math.min(targetWidthPx - 1, Math.floor((sx * targetWidthPx) / sourceWidth));
-        const offset = (sy * sourceWidth + sx) * 4;
-        const alpha = sourceData[offset + 3] / 255;
-        if (alpha <= 0) {
+    for (let ty = 0; ty < targetHeightPx; ty += 1) {
+      const yStart = Math.floor((ty + 0.25) * cellH);
+      const yEnd = Math.max(yStart + 1, Math.min(sourceHeight, Math.ceil((ty + 0.75) * cellH)));
+      const yMid = Math.min(sourceHeight - 1, Math.floor((ty + 0.5) * cellH));
+
+      for (let tx = 0; tx < targetWidthPx; tx += 1) {
+        const xStart = Math.floor((tx + 0.25) * cellW);
+        const xEnd = Math.max(xStart + 1, Math.min(sourceWidth, Math.ceil((tx + 0.75) * cellW)));
+        const xMid = Math.min(sourceWidth - 1, Math.floor((tx + 0.5) * cellW));
+
+        // 1:1 or tiny cells: pick exact center pixel with zero blur
+        if (xEnd - xStart <= 2 && yEnd - yStart <= 2) {
+          const offset = (yMid * sourceWidth + xMid) * 4;
+          if (sourceData[offset + 3] < 128) {
+            colors[ty * targetWidthPx + tx] = '#000000';
+          } else {
+            const r = sourceData[offset];
+            const g = sourceData[offset + 1];
+            const b = sourceData[offset + 2];
+            colors[ty * targetWidthPx + tx] = `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+          }
           continue;
         }
-        const cell = ty * targetWidthPx + tx;
-        sumR[cell] += sourceData[offset] * alpha;
-        sumG[cell] += sourceData[offset + 1] * alpha;
-        sumB[cell] += sourceData[offset + 2] * alpha;
-        sumWeight[cell] += alpha;
-      }
-    }
 
-    const colors = new Array<string>(targetWidthPx * targetHeightPx);
-    for (let cell = 0; cell < colors.length; cell += 1) {
-      const weight = sumWeight[cell];
-      if (weight <= 0) {
-        colors[cell] = '#000000';
-        continue;
+        // Larger cells: pick the most frequent crisp color bucket inside the center 50% core
+        const buckets = new Map<number, { count: number; r: number; g: number; b: number }>();
+        let opaqueCount = 0;
+        let totalSamples = 0;
+
+        for (let sy = yStart; sy < yEnd; sy += 1) {
+          for (let sx = xStart; sx < xEnd; sx += 1) {
+            totalSamples += 1;
+            const offset = (sy * sourceWidth + sx) * 4;
+            if (sourceData[offset + 3] < 128) {
+              continue;
+            }
+            opaqueCount += 1;
+            const r = sourceData[offset];
+            const g = sourceData[offset + 1];
+            const b = sourceData[offset + 2];
+            // Quantize to 5-bit buckets (step 8) so slight JPG compression noise groups together cleanly
+            const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+            const entry = buckets.get(key);
+            if (entry) {
+              entry.count += 1;
+              entry.r += r;
+              entry.g += g;
+              entry.b += b;
+            } else {
+              buckets.set(key, { count: 1, r, g, b });
+            }
+          }
+        }
+
+        if (opaqueCount === 0 || opaqueCount < totalSamples * 0.25) {
+          colors[ty * targetWidthPx + tx] = '#000000';
+          continue;
+        }
+
+        let best: { count: number; r: number; g: number; b: number } | null = null;
+        for (const entry of buckets.values()) {
+          if (!best || entry.count > best.count) {
+            best = entry;
+          }
+        }
+        if (!best) {
+          colors[ty * targetWidthPx + tx] = '#000000';
+          continue;
+        }
+        const r = Math.round(best.r / best.count);
+        const g = Math.round(best.g / best.count);
+        const b = Math.round(best.b / best.count);
+        colors[ty * targetWidthPx + tx] = `#${[r, g, b].map((n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')).join('')}`;
       }
-      const r = Math.round(sumR[cell] / weight);
-      const g = Math.round(sumG[cell] / weight);
-      const b = Math.round(sumB[cell] / weight);
-      colors[cell] = `#${[r, g, b].map((n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')).join('')}`;
     }
 
     return colors;

@@ -6,10 +6,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\AffiliateService;
 use App\Services\AuthTokenService;
+use App\Services\NotificacaoService;
 use App\Services\UserService;
 use App\Support\Password;
 use App\Support\Db;
+use Throwable;
 
 final class AuthController
 {
@@ -27,6 +30,8 @@ final class AuthController
         $name = trim((string) $request->input('name', ''));
         $email = strtolower(trim((string) $request->input('email', '')));
         $password = (string) $request->input('password', '');
+        $acceptedTerms = (bool) $request->input('accepted_terms', false);
+        $referralCode = trim((string) $request->input('referral_code', ''));
 
         $errors = [];
         if ($name === '' || mb_strlen($name) < 2) {
@@ -37,6 +42,9 @@ final class AuthController
         }
         if (mb_strlen($password) < 8) {
             $errors['password'] = 'A senha precisa ter pelo menos 8 caracteres.';
+        }
+        if (!$acceptedTerms) {
+            $errors['terms'] = 'Você precisa aceitar o Compromisso com a Segurança e o Meio Ambiente para criar a conta.';
         }
         if ($errors === [] && $this->users->findByEmail($email) !== null) {
             $errors['email'] = 'Este e-mail ja esta cadastrado.';
@@ -49,7 +57,35 @@ final class AuthController
             return Response::json(['errors' => $errors], 422);
         }
 
-        $user = $this->users->create($name, $email, $password);
+        $referrer = null;
+        if ($referralCode !== '') {
+            try {
+                $referrer = (new AffiliateService())->resolveAffiliateByCode($referralCode);
+            } catch (Throwable) {
+                $referrer = null;
+            }
+        }
+
+        $user = $this->users->create($name, $email, $password, $referrer ? (int) $referrer['id'] : null);
+        $userId = (int) $user['id'];
+        try {
+            $affSvc = new AffiliateService();
+            $affSvc->ensureUserAffiliateCode($userId);
+            if ($referrer !== null) {
+                $affSvc->activateAffiliateIfNeeded((int) $referrer['id']);
+            }
+        } catch (Throwable) {
+        }
+
+        try {
+            (new NotificacaoService())->criarCadastroNotificacao(
+                $userId,
+                $name,
+                $email,
+                $referrer ? (string) $referrer['name'] : null
+            );
+        } catch (Throwable) {
+        }
         $userAgent = $request->headers['user-agent'] ?? 'Unknown Device';
         $token = $this->tokens->issue((int) $user['id'], mb_strimwidth((string)$userAgent, 0, 255));
 

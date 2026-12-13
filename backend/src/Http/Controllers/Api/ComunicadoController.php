@@ -95,19 +95,22 @@ final class ComunicadoController
             }
         }
 
-        // Notificacao push (navegador/app) pra quem ativou — mesma audiencia do
-        // e-mail. Nunca trava a requisicao: WebPushService::sendToUsers nao lanca.
+        // Notificacao push (navegador/app) pra TODOS os clientes e dispositivos com
+        // app instalado (logados ou nao). Nunca trava a requisicao.
         $pushStats = ['sent' => 0, 'failed' => 0, 'total' => 0];
         try {
             $resumo = mb_strimwidth($conteudo, 0, 140, '…');
-            $pushStats = (new WebPushService())->sendToUsers(
-                [
-                    'title' => $titulo,
-                    'body' => $resumo,
-                    'data' => ['url' => '/', 'comunicado_id' => $id],
+            $pushStats = (new WebPushService())->sendToUsers([
+                'title' => $titulo,
+                'body' => $resumo,
+                'data' => [
+                    'tipo' => 'comunicado',
+                    'url' => '/?comunicado=' . $id,
+                    'comunicado_id' => $id,
+                    'titulo' => $titulo,
+                    'conteudo' => $conteudo,
                 ],
-                $sendEmailTo === 'selected' ? $filteredEmails : null
-            );
+            ]);
         } catch (Throwable $e) {
             // ignora — o comunicado ja foi salvo e os e-mails enviados
         }
@@ -167,6 +170,36 @@ final class ComunicadoController
         }
 
         return Response::json(['ok' => true]);
+    }
+
+    /** Retorna o comunicado mais recente (ultimos 7 dias) para exibicao publica em app instalado. */
+    public function latestPublic(Request $request): Response
+    {
+        $row = Db::connection()->query(
+            'SELECT id, titulo, conteudo, created_at
+             FROM comunicados
+             WHERE created_at >= (NOW() - INTERVAL 7 DAY)
+             ORDER BY created_at DESC, id DESC
+             LIMIT 1'
+        )->fetch();
+
+        return Response::json(['data' => $row !== false ? $row : null]);
+    }
+
+    /** Retorna um comunicado especifico por ID (quando clicado via notificacao push). */
+    public function showPublic(Request $request): Response
+    {
+        $id = (int) ($request->param('id') ?? 0);
+        if ($id <= 0) {
+            return Response::json(['data' => null]);
+        }
+        $stmt = Db::connection()->prepare(
+            'SELECT id, titulo, conteudo, created_at FROM comunicados WHERE id = :id LIMIT 1'
+        );
+        $stmt->execute(['id' => $id]);
+        $row = $stmt->fetch();
+
+        return Response::json(['data' => $row !== false ? $row : null]);
     }
 
     private function buildHtmlTemplate(string $name, string $title, string $content): string

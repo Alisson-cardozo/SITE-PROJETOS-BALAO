@@ -490,6 +490,13 @@ final class SolicitacaoMoldeService
     public function toPublicArray(array $row, bool $includeChave = false): array
     {
         $pago = ($row['status'] ?? '') !== 'aguardando_pagamento';
+        $tacoConfig = null;
+        if ($includeChave && $pago && !empty($row['taco_config_json'])) {
+            $decoded = json_decode((string) $row['taco_config_json'], true);
+            if (is_array($decoded)) {
+                $tacoConfig = $decoded;
+            }
+        }
         return [
             'id' => (int) $row['id'],
             'modelo_key' => $row['modelo_key'] ?? null,
@@ -504,10 +511,12 @@ final class SolicitacaoMoldeService
             'public_token' => (string) $row['public_token'],
             // chave so vai pro cliente quando pago (e quando ele e o dono do token/chave).
             'chave_unica' => ($includeChave && $pago) ? ($row['chave_unica'] ?? null) : null,
+            'taco_config_json' => $tacoConfig,
             'qr_code' => $row['qr_code'] ?? null,
             'qr_code_base64' => $row['qr_code_base64'] ?? null,
             'created_at' => $row['created_at'] ?? null,
             'paid_at' => $row['paid_at'] ?? null,
+            'entregue_at' => $row['entregue_at'] ?? null,
         ];
     }
 }

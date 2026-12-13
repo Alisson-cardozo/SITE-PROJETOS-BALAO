@@ -123,6 +123,181 @@ final class NotificacaoService
         }
     }
 
+    /**
+     * Notifica o admin de um NOVO CLIENTE cadastrado no sistema.
+     */
+    public function criarCadastroNotificacao(int $userId, string $nome, string $email, ?string $referredByName = null): void
+    {
+        $titulo = '👤 Novo cliente cadastrado — ' . $nome;
+        $mensagem = $email;
+        if ($referredByName !== null && $referredByName !== '') {
+            $mensagem .= ' • Indicado por ' . $referredByName;
+        }
+
+        $dados = [
+            'user_id' => $userId,
+            'cliente_nome' => $nome,
+            'cliente_email' => $email,
+            'indicado_por' => $referredByName,
+        ];
+
+        $this->insertAndPush(
+            'cadastro',
+            $titulo,
+            $mensagem,
+            $dados,
+            ['tipo' => 'cadastro', 'url' => '/', 'user_id' => $userId]
+        );
+    }
+
+    /**
+     * Notifica o admin quando um cliente compra CREDITOS de logo.
+     */
+    public function criarCreditoNotificacao(
+        int $userId,
+        string $pacoteNome,
+        float $valor,
+        int $creditos,
+        string $metodo,
+        int $pagamentoId
+    ): void {
+        $user = (new UserService())->findById($userId);
+        $clienteNome = (string) ($user['name'] ?? 'Cliente');
+        $clienteEmail = (string) ($user['email'] ?? '');
+        $metodoLabel = self::METODO_LABEL[$metodo] ?? $metodo;
+        $valorFmt = 'R$ ' . number_format($valor, 2, ',', '.');
+
+        $titulo = '🪙 Créditos comprados — ' . $clienteNome;
+        $mensagem = $pacoteNome . ' • ' . $metodoLabel . ' • ' . $valorFmt;
+
+        $dados = [
+            'cliente_nome' => $clienteNome,
+            'cliente_email' => $clienteEmail,
+            'plano_nome' => $pacoteNome,
+            'creditos' => $creditos,
+            'valor' => $valor,
+            'metodo' => $metodo,
+            'metodo_label' => $metodoLabel,
+            'pagamento_id' => $pagamentoId,
+        ];
+
+        $this->insertAndPush(
+            'credito',
+            $titulo,
+            $mensagem,
+            $dados,
+            ['tipo' => 'credito', 'url' => '/', 'pagamento_id' => $pagamentoId]
+        );
+    }
+
+    /**
+     * Notifica o admin de uma venda de assinatura de PRESTADOR DE SERVICO.
+     */
+    public function criarPrestadorNotificacao(int $userId, string $nome, float $valor, string $metodo, int $pagamentoId): void
+    {
+        $user = (new UserService())->findById($userId);
+        $clienteEmail = (string) ($user['email'] ?? '');
+        $metodoLabel = self::METODO_LABEL[$metodo] ?? $metodo;
+        $valorFmt = 'R$ ' . number_format($valor, 2, ',', '.');
+
+        $titulo = '🛠️ Prestador ativado — ' . $nome;
+        $mensagem = 'Mensalidade Prestador • ' . $metodoLabel . ' • ' . $valorFmt;
+
+        $dados = [
+            'cliente_nome' => $nome,
+            'cliente_email' => $clienteEmail,
+            'plano_nome' => 'Prestador de Serviço (30 dias)',
+            'valor' => $valor,
+            'metodo' => $metodo,
+            'metodo_label' => $metodoLabel,
+            'pagamento_id' => $pagamentoId,
+        ];
+
+        $this->insertAndPush(
+            'prestador',
+            $titulo,
+            $mensagem,
+            $dados,
+            ['tipo' => 'prestador', 'url' => '/', 'pagamento_id' => $pagamentoId]
+        );
+    }
+
+    /**
+     * Notifica o admin quando um NOVO AFILIADO ativa seu cadastro / salva dados bancarios.
+     */
+    public function criarAfiliadoNotificacao(int $userId, string $nome, string $email, string $codigo): void
+    {
+        $titulo = '🤝 Novo afiliado — ' . $nome;
+        $mensagem = $email . ' • Código ' . $codigo;
+
+        $dados = [
+            'user_id' => $userId,
+            'cliente_nome' => $nome,
+            'cliente_email' => $email,
+            'affiliate_code' => $codigo,
+        ];
+
+        $this->insertAndPush(
+            'afiliado',
+            $titulo,
+            $mensagem,
+            $dados,
+            ['tipo' => 'afiliado', 'url' => '/', 'user_id' => $userId]
+        );
+    }
+
+    /**
+     * Notifica o admin quando um afiliado solicita saque de comissao.
+     */
+    public function criarSaqueAfiliadoNotificacao(int $userId, string $nome, string $email, float $valor, string $pixKey): void
+    {
+        $valorFmt = 'R$ ' . number_format($valor, 2, ',', '.');
+        $titulo = '💸 Saque de afiliado — ' . $nome;
+        $mensagem = $valorFmt . ' • Pix: ' . $pixKey;
+
+        $dados = [
+            'user_id' => $userId,
+            'cliente_nome' => $nome,
+            'cliente_email' => $email,
+            'plano_nome' => 'Solicitação de saque Pix: ' . $pixKey,
+            'valor' => $valor,
+            'metodo' => 'pix',
+            'metodo_label' => 'Pix',
+        ];
+
+        $this->insertAndPush(
+            'afiliado_saque',
+            $titulo,
+            $mensagem,
+            $dados,
+            ['tipo' => 'afiliado_saque', 'url' => '/', 'user_id' => $userId]
+        );
+    }
+
+    /** @param array<string,mixed> $dados @param array<string,mixed> $pushData */
+    private function insertAndPush(string $tipo, string $titulo, string $mensagem, array $dados, array $pushData): void
+    {
+        Db::connection()->prepare(
+            'INSERT INTO notificacoes (tipo, titulo, mensagem, dados_json)
+             VALUES (:tipo, :titulo, :mensagem, :dados)'
+        )->execute([
+            'tipo' => $tipo,
+            'titulo' => $titulo,
+            'mensagem' => $mensagem,
+            'dados' => json_encode($dados, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        try {
+            (new WebPushService())->sendToAdmins([
+                'title' => $titulo,
+                'body' => $mensagem,
+                'data' => $pushData,
+            ]);
+        } catch (Throwable) {
+            // Push e best-effort: historico ja foi salvo
+        }
+    }
+
     /** @return array<int,array<string,mixed>> */
     public function listar(int $limit = 100): array
     {

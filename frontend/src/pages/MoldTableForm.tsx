@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
 import { MoldSilhouettePreview } from '../components/MoldSilhouettePreview';
+import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { jsPDF } from 'jspdf';
+import './MoldCatalogGrid.css';
 
 const MODEL_OPTIONS = [
   'Modelado',
@@ -20,6 +23,24 @@ const MODEL_OPTIONS = [
   'Magico',
   'Outros',
 ];
+
+const CATEGORY_DISPLAY_LABELS: Record<string, string> = {
+  Piao: 'Pião',
+  Bagda: 'Bagdá',
+  Magico: 'Mágico',
+};
+
+function getCategoryLabel(cat: string): string {
+  return CATEGORY_DISPLAY_LABELS[cat] ?? cat;
+}
+
+function normalizeSearchText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
 
 interface MoldPointRow {
   id: string;
@@ -87,6 +108,13 @@ interface MoldTableFormProps {
   editMoldId?: number | null;
   onSaved?: () => void;
   onCancelEdit?: () => void;
+  onOpenGomoWizard?: (config: GomoWizardInitialConfig) => void;
+  onOpenIn3D?: (moldKey: string) => void;
+  onOpenInLeque?: () => void;
+  /** When true (Plotar Moldes Tacos tab), opens straight on the mold catalog, hides "Digitar Pontos" and hides "Gerar leque". */
+  catalogOnly?: boolean;
+  /** When true (Plotar Leque tab), opens straight on the mold catalog, hides "Digitar Pontos" and shows only "Gerar leque" (asking Taqueado or Liso). */
+  lequeOnly?: boolean;
 }
 
 function createPoint(alturaCm = '', larguraMeiaCm = ''): MoldPointRow {
@@ -98,7 +126,17 @@ function normalizeModelo(raw: string): string {
   return match ?? MODEL_OPTIONS[MODEL_OPTIONS.length - 1];
 }
 
-export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: MoldTableFormProps) {
+export function MoldTableForm({
+  editMoldId = null,
+  onSaved,
+  onCancelEdit,
+  onOpenGomoWizard,
+  onOpenIn3D,
+  onOpenInLeque,
+  catalogOnly = false,
+  lequeOnly = false,
+}: MoldTableFormProps) {
+  const isCatalogDirect = catalogOnly || lequeOnly;
   const { token } = useAuth();
   const [nomeMolde, setNomeMolde] = useState('');
   const [modelo, setModelo] = useState(MODEL_OPTIONS[0]);
@@ -106,14 +144,27 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
   const [bainhaCm, setBainhaCm] = useState('');
   const [points, setPoints] = useState<MoldPointRow[]>(() => [createPoint(), createPoint()]);
   const [bulkAddCount, setBulkAddCount] = useState('1');
-  const [activeFormTab, setActiveFormTab] = useState<'manual' | 'template'>('manual');
+  const [activeFormTab, setActiveFormTab] = useState<'manual' | 'template'>(
+    isCatalogDirect ? 'template' : 'manual'
+  );
+
+  useEffect(() => {
+    if (isCatalogDirect) {
+      setActiveFormTab('template');
+    }
+  }, [isCatalogDirect]);
 
   // Base models states
   const [baseModelsData, setBaseModelsData] = useState<Record<string, BaseMoldData> | null>(null);
   const [selectedBaseModelKey, setSelectedBaseModelKey] = useState<string>('');
-  const [balloonHeight, setBalloonHeight] = useState<string>('300');
+  const [catalogCategory, setCatalogCategory] = useState<string>('');
+  const [catalogSearch, setCatalogSearch] = useState<string>('');
+  const [catalogLimit, setCatalogLimit] = useState<number>(40);
   const [loadingBaseModels, setLoadingBaseModels] = useState(false);
   const [calculatedSpecs, setCalculatedSpecs] = useState<MoldSpecs | null>(null);
+  const [useMoldModalOpen, setUseMoldModalOpen] = useState(false);
+  const [lequeStyleStep, setLequeStyleStep] = useState(false);
+  const scaleConfigRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,7 +193,7 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
   // Reset calculations when template inputs change
   useEffect(() => {
     setCalculatedSpecs(null);
-  }, [selectedBaseModelKey, balloonHeight, quantidadeGomos, bainhaCm, modelo]);
+  }, [selectedBaseModelKey, quantidadeGomos, bainhaCm, modelo]);
 
 
   const [loadingMold, setLoadingMold] = useState(false);
@@ -224,133 +275,44 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
         key,
         name: baseModelsData[key].name || key,
         category: categorize(key),
+        data: baseModelsData[key],
       }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'pt'));
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt', { numeric: true }));
   }, [baseModelsData]);
 
-  const baseModelsByCategory = useMemo(() => {
-    const groups: Record<string, typeof baseModelsList> = {};
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
     baseModelsList.forEach((m) => {
-      if (!groups[m.category]) {
-        groups[m.category] = [];
-      }
-      groups[m.category].push(m);
+      counts[m.category] = (counts[m.category] ?? 0) + 1;
     });
-    return groups;
+    return counts;
   }, [baseModelsList]);
 
-  const handleCategoryChange = (newCategory: string) => {
-    setModelo(newCategory);
-    setSelectedBaseModelKey('');
-    setNomeMolde('');
-  };
-
-  function handleCalculateSpecs() {
-    if (!baseModelsData || !selectedBaseModelKey) {
-      setFormError('Selecione um modelo base primeiro.');
-      return;
-    }
-
-    const gomos = Number(quantidadeGomos);
-    const bainha = Number(bainhaCm);
-    const height = Number(balloonHeight);
-
-    if (!quantidadeGomos || isNaN(gomos) || gomos < 1) {
-      setFormError('Informe a quantidade de gomos.');
-      return;
-    }
-    if (!bainhaCm || isNaN(bainha) || bainha < 0) {
-      setFormError('Informe o tamanho da bainha.');
-      return;
-    }
-    if (!balloonHeight || isNaN(height) || height <= 0) {
-      setFormError('Informe uma altura do balão válida maior que 0.');
-      return;
-    }
-
-    const model = baseModelsData[selectedBaseModelKey];
-    if (!model) {
-      setFormError('Modelo base não encontrado.');
-      return;
-    }
-
-    const perimeter = model.perimeter;
-    const heightAcum = model.heightAcum;
-
-    // Igual ao site (calculos.js) e a Desktop/3d:
-    // - dist = comprimento de cada passo no papel do molde
-    // - LargoBase = soma(dist)  (= getHeight() no site)
-    // NÃO recalcular dist a partir de heightAcum: heightAcum é a altura
-    // real (inflado), menor que o comprimento do papel.
-    let dist: number[];
-    if (model.dist && model.dist.length === perimeter.length) {
-      dist = model.dist.slice();
-    } else {
-      dist = [0];
-      for (let i = 1; i < heightAcum.length; i++) {
-        dist.push(heightAcum[i] - heightAcum[i - 1]);
-      }
-    }
-
-    if (dist.length !== perimeter.length || heightAcum.length !== perimeter.length) {
-      setFormError('O modelo base tem arrays inconsistentes (dist/perimeter/heightAcum).');
-      return;
-    }
-
-    const LargoBase = dist.reduce((sum, val) => sum + val, 0);
-    if (LargoBase <= 0) {
-      setFormError('O modelo base possui um comprimento inválido.');
-      return;
-    }
-
-    // Pontos da tabela (papel do molde escalado para a altura informada)
-    let sumHeight = 0;
-    const pontosEscalados = dist.map((step, i) => {
-      const dL = (step * height) / LargoBase;
-      sumHeight += dL;
-      const widthHalf = ((perimeter[i] * height) / LargoBase) / (2 * gomos) + bainha / 2;
-      return {
-        ponto: i + 1,
-        dL,
-        accumL: sumHeight,
-        widthHalf,
-      };
+  const filteredCatalogModels = useMemo(() => {
+    const query = normalizeSearchText(catalogSearch);
+    return baseModelsList.filter((m) => {
+      if (catalogCategory && m.category !== catalogCategory) return false;
+      if (!query) return true;
+      const haystack = normalizeSearchText(`${m.name} ${getCategoryLabel(m.category)} ${m.category}`);
+      return haystack.includes(query);
     });
+  }, [baseModelsList, catalogCategory, catalogSearch]);
 
-    const newPoints = pontosEscalados.map((p) =>
-      createPoint(p.dL.toFixed(1), p.widthHalf.toFixed(1))
-    );
+  const selectedBaseModel = useMemo(() => {
+    if (!selectedBaseModelKey) return null;
+    return baseModelsList.find((m) => m.key === selectedBaseModelKey) ?? null;
+  }, [baseModelsList, selectedBaseModelKey]);
 
-    setPoints(newPoints);
+  const handleSelectCatalogModel = (item: (typeof baseModelsList)[number]) => {
+    setSelectedBaseModelKey(item.key);
+    setModelo(item.category);
+    setNomeMolde(item.name);
     setFormError(null);
-
-    // Ficha técnica — mesmas fórmulas do site / Desktop/3d/index.html Calcular()
-    const boca = (perimeter[0] * height) / LargoBase / Math.PI;
-    const maxWidth = Math.max(...perimeter);
-    const gajomax = (maxWidth * height) / LargoBase / gomos + bainha;
-    const altoInflado = (heightAcum[heightAcum.length - 1] * height) / LargoBase;
-    const anchoInflado = (maxWidth * height) / LargoBase / Math.PI;
-
-    let volumen = 0;
-    for (let i = 1; i < perimeter.length; i++) {
-      const r1 = (perimeter[i - 1] * height) / LargoBase / (2 * Math.PI);
-      const r2 = (perimeter[i] * height) / LargoBase / (2 * Math.PI);
-      const dh = ((heightAcum[i] - heightAcum[i - 1]) * height) / LargoBase;
-      volumen += (Math.PI / 3) * Math.abs(dh) * (r1 * r1 + r1 * r2 + r2 * r2);
-    }
-    volumen = volumen / 1_000_000; // cm³ → m³
-
-    setCalculatedSpecs({
-      boca,
-      gajomax,
-      altoInflado,
-      anchoInflado,
-      volumen,
-      pontos: pontosEscalados,
-    });
-
-    setFormSuccess('Medidas e escala calculadas com sucesso!');
-  }
+    setFormSuccess(null);
+    setTimeout(() => {
+      scaleConfigRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 50);
+  };
 
   function handleDownloadPDF() {
     if (!calculatedSpecs) return;
@@ -366,7 +328,6 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
     doc.text(`Modelo / Categoria: ${modelo}`, 14, y);
-    doc.text(`Altura do Balao: ${balloonHeight} cm`, 100, y);
     y += 6;
     doc.text(`Quantidade de Gomos: ${quantidadeGomos}`, 14, y);
     doc.text(`Tamanho da Bainha: ${bainhaCm} cm`, 100, y);
@@ -533,11 +494,23 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
   }, [points]);
 
   return (
-    <form className="mold-form-layout" onSubmit={(event) => void handleSave(event)}>
+    <form
+      className="mold-form-layout"
+      style={isCatalogDirect ? { gridTemplateColumns: '1fr' } : undefined}
+      onSubmit={(event) => void handleSave(event)}
+    >
       <div className="mold-form-panel">
         <div className="mold-form-header mold-form-header-row">
           <div>
-            <h2>{isEditing ? 'Modificar Tabela de Molde' : 'Adicionar sua Tabela de Molde'}</h2>
+            <h2>
+              {lequeOnly
+                ? 'Plotar Leque (Riscado ou Taqueado)'
+                : catalogOnly
+                  ? 'Plotar (Moldes Tacos)'
+                  : isEditing
+                    ? 'Modificar Tabela de Molde'
+                    : 'Adicionar sua Tabela de Molde'}
+            </h2>
             {isEditing && loadedEditorName ? (
               <p className="mold-form-subtitle">Editando molde existente. Ultima gravacao: {loadedEditorName}.</p>
             ) : null}
@@ -548,10 +521,12 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
                 Cancelar
               </button>
             ) : null}
-            <button type="submit" className="mold-save-button" disabled={saving || loadingMold}>
-              {saving ? <Loader2 size={16} className="mold-import-spinner" /> : <Save size={16} />}
-              {saving ? 'Salvando...' : isEditing ? 'Salvar alteracoes' : 'Salvar molde'}
-            </button>
+            {activeFormTab === 'manual' && (
+              <button type="submit" className="mold-save-button" disabled={saving || loadingMold}>
+                {saving ? <Loader2 size={16} className="mold-import-spinner" /> : <Save size={16} />}
+                {saving ? 'Salvando...' : isEditing ? 'Salvar alteracoes' : 'Salvar molde'}
+              </button>
+            )}
           </div>
         </div>
 
@@ -561,6 +536,7 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
 
         {/* Abas do Formulário */}
         <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #263349', marginBottom: '24px', paddingBottom: '1px' }}>
+          {!isCatalogDirect && (
           <button
             type="button"
             onClick={() => setActiveFormTab('manual')}
@@ -580,6 +556,7 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
           >
             ✍️ Digitar Pontos
           </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveFormTab('template')}
@@ -741,111 +718,158 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
           </>
         ) : (
           <>
-            <div className="mold-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-              <label className="auth-field">
-                <span>Modelo (Categoria)</span>
-                <select value={modelo} onChange={(e) => handleCategoryChange(e.target.value)} disabled={loadingMold}>
+            <div className="mold-catalog-section">
+              <div className="mold-catalog-filters">
+                <select
+                  aria-label="Filtrar por categoria"
+                  value={catalogCategory}
+                  onChange={(e) => {
+                    setCatalogCategory(e.target.value);
+                    setCatalogLimit(40);
+                  }}
+                  disabled={loadingMold}
+                >
+                  <option value="">Todas as categorias ({baseModelsList.length})</option>
                   {MODEL_OPTIONS.map((option) => (
                     <option key={option} value={option}>
-                      {option}
+                      {getCategoryLabel(option)} ({categoryCounts[option] ?? 0})
                     </option>
                   ))}
                 </select>
-              </label>
 
-              <label className="auth-field">
-                <span>Nome do Molde <em className="mold-required-mark">*</em></span>
-                {loadingBaseModels ? (
-                  <div style={{ color: '#8fa3bd', fontSize: '13px', padding: '8px 0' }}>Carregando moldes...</div>
-                ) : (
-                  <select 
-                    value={selectedBaseModelKey} 
-                    onChange={(e) => {
-                      const key = e.target.value;
-                      setSelectedBaseModelKey(key);
-                      const found = baseModelsList.find(m => m.key === key);
-                      setNomeMolde(found ? found.name : '');
-                    }}
-                    disabled={loadingMold}
-                  >
-                    <option value="">-- Selecione o Molde --</option>
-                    {(baseModelsByCategory[modelo] || []).map((m) => (
-                      <option key={m.key} value={m.key}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </label>
-
-              <label className="auth-field">
-                <span>Altura do Balão (cm)</span>
                 <input
-                  type="number"
-                  min={10}
-                  placeholder="Ex: 300"
-                  value={balloonHeight}
-                  onChange={(e) => setBalloonHeight(e.target.value)}
+                  type="search"
+                  aria-label="Buscar modelo"
+                  placeholder="Buscar modelo..."
+                  value={catalogSearch}
+                  onChange={(e) => {
+                    setCatalogSearch(e.target.value);
+                    setCatalogLimit(40);
+                  }}
                   disabled={loadingMold}
                 />
-              </label>
+              </div>
 
-              <label className="auth-field">
-                <span>
-                  Quantidade de Gomos <em className="mold-required-mark">*</em>
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  placeholder="Obrigatório"
-                  value={quantidadeGomos}
-                  onChange={(event) => setQuantidadeGomos(event.target.value)}
-                  disabled={loadingMold}
-                />
-              </label>
+              <p className="mold-catalog-count">
+                {loadingBaseModels
+                  ? 'Carregando catálogo de moldes...'
+                  : filteredCatalogModels.length === 1
+                    ? '1 modelo disponível'
+                    : `${filteredCatalogModels.length} modelos disponíveis`}
+              </p>
 
-              <label className="auth-field">
-                <span>
-                  Tamanho da Bainha (cm) <em className="mold-required-mark">*</em>
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.1"
-                  required
-                  placeholder="Obrigatório"
-                  value={bainhaCm}
-                  onChange={(event) => setBainhaCm(event.target.value)}
-                  disabled={loadingMold}
-                />
-              </label>
+              {!loadingBaseModels && filteredCatalogModels.length > 0 && (
+                <>
+                  <div className="mold-catalog-grid">
+                    {filteredCatalogModels.slice(0, catalogLimit).map((item) => {
+                      const isSelected = selectedBaseModelKey === item.key;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          className={`mold-catalog-card ${isSelected ? 'selected' : ''}`}
+                          onClick={() => handleSelectCatalogModel(item)}
+                          disabled={loadingMold}
+                        >
+                          {isSelected && <span className="mold-catalog-card-badge">Selecionado</span>}
+                          <BalloonThumbSvg
+                            id={item.key}
+                            perimeter={item.data.perimeter}
+                            heightAcum={item.data.heightAcum}
+                          />
+                          <span className="mold-catalog-card-name">{item.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {filteredCatalogModels.length > catalogLimit && (
+                    <button
+                      type="button"
+                      className="mold-catalog-load-more"
+                      onClick={() => setCatalogLimit((prev) => prev + 40)}
+                    >
+                      Carregar mais moldes ({filteredCatalogModels.length - catalogLimit} restantes)
+                    </button>
+                  )}
+                </>
+              )}
+
+              {!loadingBaseModels && filteredCatalogModels.length === 0 && (
+                <div style={{ padding: '24px', textAlign: 'center', color: '#8fa3bd', background: '#131924', borderRadius: '10px', border: '1px solid #263245' }}>
+                  Nenhum modelo encontrado para esse filtro.
+                </div>
+              )}
             </div>
 
-            <div style={{ marginTop: '24px' }}>
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '24px' }}>
-                <button
-                  type="button"
-                  onClick={handleCalculateSpecs}
-                  style={{
-                    height: '42px',
-                    background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                    color: '#fff',
-                    border: 'none',
-                    fontWeight: '600',
-                    padding: '0 20px',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    transition: 'opacity 0.2s'
-                  }}
-                  onMouseOver={(e) => e.currentTarget.style.opacity = '0.9'}
-                  onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
+            <div ref={scaleConfigRef} style={{ marginTop: '20px' }}>
+              {selectedBaseModel ? (
+                <div
+                  className="mold-selected-banner"
+                  style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px' }}
                 >
-                  📊 Calcular e Mostrar Escala
-                </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0 }}>
+                    <BalloonThumbSvg
+                      id={`selected-${selectedBaseModel.key}`}
+                      perimeter={selectedBaseModel.data.perimeter}
+                      heightAcum={selectedBaseModel.data.heightAcum}
+                    />
+                    <div className="mold-selected-banner-info">
+                      <div className="mold-selected-banner-title">{selectedBaseModel.name}</div>
+                      <div className="mold-selected-banner-sub">
+                        Categoria: {getCategoryLabel(selectedBaseModel.category)} · {selectedBaseModel.data.perimeter.length} pontos base
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormError(null);
+                      setLequeStyleStep(false);
+                      setUseMoldModalOpen(true);
+                    }}
+                    style={{
+                      height: '44px',
+                      background: 'linear-gradient(135deg, #ff9924, #ea580c)',
+                      color: '#111827',
+                      border: 'none',
+                      fontWeight: '700',
+                      padding: '0 24px',
+                      borderRadius: '9px',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: '0.94rem',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    ⚡ Utilizar molde
+                  </button>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    padding: '16px 20px',
+                    borderRadius: '10px',
+                    border: '1px dashed #2e3d57',
+                    background: '#111722',
+                    color: '#94a3b8',
+                    fontSize: '0.9rem',
+                  }}
+                >
+                  {lequeOnly
+                    ? 'Selecione um modelo acima para gerar o leque (taqueado ou liso).'
+                    : catalogOnly
+                      ? 'Selecione um modelo acima para utilizar o molde (gerar gomo ou ver em 3D).'
+                      : 'Selecione um modelo acima para utilizar o molde (gerar gomo, ver em 3D ou gerar leque).'}
+                </div>
+              )}
+            </div>
+
+            <div style={{ marginTop: '12px' }}>
+              <div>
 
                 {calculatedSpecs && (
                   <>
@@ -975,23 +999,190 @@ export function MoldTableForm({ editMoldId = null, onSaved, onCancelEdit }: Mold
           </>
         )}
 
-        <div className="mold-form-footer" style={{ marginTop: '32px' }}>
-          <button type="submit" className="mold-save-button" disabled={saving || loadingMold}>
-            {saving ? <Loader2 size={16} className="mold-import-spinner" /> : <Save size={16} />}
-            {saving ? 'Salvando...' : isEditing ? 'Salvar alteracoes' : 'Salvar molde'}
-          </button>
-        </div>
+        {activeFormTab === 'manual' && (
+          <div className="mold-form-footer" style={{ marginTop: '32px' }}>
+            <button type="submit" className="mold-save-button" disabled={saving || loadingMold}>
+              {saving ? <Loader2 size={16} className="mold-import-spinner" /> : <Save size={16} />}
+              {saving ? 'Salvando...' : isEditing ? 'Salvar alteracoes' : 'Salvar molde'}
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="mold-preview-panel">
-        <h3>Previa da silhueta</h3>
-        <MoldSilhouettePreview
-          points={computedPoints.map((point) => ({
-            alturaAcumuladaCm: point.alturaAcumuladaCm,
-            larguraMeiaCm: point.larguraMeiaValue,
-          }))}
-        />
-      </div>
+      {useMoldModalOpen && selectedBaseModel && (
+        <div
+          className="mold-use-modal-backdrop"
+          onClick={() => {
+            setUseMoldModalOpen(false);
+            setLequeStyleStep(false);
+          }}
+        >
+          <div className="mold-use-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>{lequeStyleStep ? 'Tipo de Leque' : 'Utilizar molde'}</h3>
+            <p className="mold-use-modal-name">{nomeMolde.trim() || selectedBaseModel.name}</p>
+            <p className="mold-use-modal-question">
+              {lequeStyleStep
+                ? 'Como deseja gerar este leque?'
+                : 'O que deseja criar com este modelo?'}
+            </p>
+
+            {lequeStyleStep ? (
+              <div className="mold-use-modal-actions">
+                <button
+                  type="button"
+                  className="mold-use-btn primary"
+                  style={{ background: 'linear-gradient(135deg, #ff9924, #ea580c)', color: '#111827' }}
+                  onClick={() => {
+                    setUseMoldModalOpen(false);
+                    setLequeStyleStep(false);
+                    onOpenGomoWizard?.({
+                      mold: {
+                        key: selectedBaseModel.key,
+                        name: selectedBaseModel.name,
+                        category: selectedBaseModel.category,
+                        perimeter: selectedBaseModel.data.perimeter,
+                        heightAcum: selectedBaseModel.data.heightAcum,
+                        dist: selectedBaseModel.data.dist,
+                      },
+                      projectName: selectedBaseModel.name,
+                      comprimentoRealCm: 1000,
+                      gomos: 40,
+                      bainhaLateralCm: 1,
+                      mode: 'leque',
+                      initialSmooth: false,
+                    });
+                  }}
+                >
+                  Leque Taqueado
+                </button>
+                <button
+                  type="button"
+                  className="mold-use-btn primary"
+                  style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#111827' }}
+                  onClick={() => {
+                    setUseMoldModalOpen(false);
+                    setLequeStyleStep(false);
+                    onOpenGomoWizard?.({
+                      mold: {
+                        key: selectedBaseModel.key,
+                        name: selectedBaseModel.name,
+                        category: selectedBaseModel.category,
+                        perimeter: selectedBaseModel.data.perimeter,
+                        heightAcum: selectedBaseModel.data.heightAcum,
+                        dist: selectedBaseModel.data.dist,
+                      },
+                      projectName: selectedBaseModel.name,
+                      comprimentoRealCm: 1000,
+                      gomos: 40,
+                      bainhaLateralCm: 1,
+                      mode: 'leque',
+                      initialSmooth: true,
+                    });
+                  }}
+                >
+                  Leque Liso
+                </button>
+                <button
+                  type="button"
+                  className="mold-use-btn"
+                  onClick={() => setLequeStyleStep(false)}
+                >
+                  ← Voltar
+                </button>
+                <button
+                  type="button"
+                  className="mold-use-btn"
+                  onClick={() => {
+                    setUseMoldModalOpen(false);
+                    setLequeStyleStep(false);
+                  }}
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <div className="mold-use-modal-actions">
+                {!catalogOnly && (
+                  <button
+                    type="button"
+                    className="mold-use-btn primary"
+                    style={
+                      lequeOnly
+                        ? { background: 'linear-gradient(135deg, #ff9924, #ea580c)', color: '#111827' }
+                        : undefined
+                    }
+                    onClick={() => {
+                      if (onOpenGomoWizard) {
+                        setLequeStyleStep(true);
+                      } else {
+                        setUseMoldModalOpen(false);
+                        onOpenInLeque?.();
+                      }
+                    }}
+                  >
+                    Gerar leque
+                  </button>
+                )}
+                {!lequeOnly && (
+                  <button
+                    type="button"
+                    className="mold-use-btn primary"
+                    onClick={() => {
+                      setUseMoldModalOpen(false);
+                      onOpenGomoWizard?.({
+                        mold: {
+                          key: selectedBaseModel.key,
+                          name: selectedBaseModel.name,
+                          category: selectedBaseModel.category,
+                          perimeter: selectedBaseModel.data.perimeter,
+                          heightAcum: selectedBaseModel.data.heightAcum,
+                          dist: selectedBaseModel.data.dist,
+                        },
+                        projectName: selectedBaseModel.name,
+                        comprimentoRealCm: 1000,
+                        gomos: 40,
+                        bainhaLateralCm: 1,
+                        mode: 'gomo',
+                      });
+                    }}
+                  >
+                    Gerar gomo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mold-use-btn"
+                  onClick={() => {
+                    setUseMoldModalOpen(false);
+                    onOpenIn3D?.(selectedBaseModel.key);
+                  }}
+                >
+                  Ver molde 3D
+                </button>
+                <button
+                  type="button"
+                  className="mold-use-btn"
+                  onClick={() => setUseMoldModalOpen(false)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!isCatalogDirect && (
+        <div className="mold-preview-panel">
+          <h3>Previa da silhueta</h3>
+          <MoldSilhouettePreview
+            points={computedPoints.map((point) => ({
+              alturaAcumuladaCm: point.alturaAcumuladaCm,
+              larguraMeiaCm: point.larguraMeiaValue,
+            }))}
+          />
+        </div>
+      )}
     </form>
   );
 }

@@ -6,8 +6,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\LogoCreditService;
 use App\Services\LojaPagamentoService;
 use App\Services\PagamentoService;
+use App\Services\ServiceProviderService;
 use Throwable;
 
 /**
@@ -22,11 +24,15 @@ final class MercadoPagoWebhookController
 {
     private PagamentoService $pagamentos;
     private LojaPagamentoService $lojaPagamentos;
+    private LogoCreditService $logoCredits;
+    private ServiceProviderService $serviceProviders;
 
     public function __construct()
     {
         $this->pagamentos = new PagamentoService();
         $this->lojaPagamentos = new LojaPagamentoService();
+        $this->logoCredits = new LogoCreditService();
+        $this->serviceProviders = new ServiceProviderService();
     }
 
     public function handle(Request $request): Response
@@ -47,6 +53,16 @@ final class MercadoPagoWebhookController
 
         try {
             $this->lojaPagamentos->reconcileByMpPaymentId($paymentId);
+        } catch (Throwable) {
+        }
+
+        try {
+            $this->logoCredits->reconcileByMpPaymentId($paymentId);
+        } catch (Throwable) {
+        }
+
+        try {
+            $this->serviceProviders->reconcileByMpPaymentId($paymentId);
         } catch (Throwable) {
         }
 

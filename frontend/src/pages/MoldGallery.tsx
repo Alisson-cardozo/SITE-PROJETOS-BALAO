@@ -1,21 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Copy, Loader2, Pencil, Printer, Ruler, Shapes, Trash2, UserRound } from 'lucide-react';
-import { MoldSilhouettePreview } from '../components/MoldSilhouettePreview';
-import { api, ApiError } from '../lib/api';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, FileDown, Loader2, Mail, Search, Shapes, Trash2, UserRound, Users, X } from 'lucide-react';
+import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
+import { PlotterSheetPreview } from '../components/PlotterSheetPreview';
+import { SeparatedPiecesModal } from '../components/SeparatedPiecesModal';
+import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
+import { useLogoWatermark } from '../hooks/useLogoWatermark';
+import { api, ApiError, sendPlotterEmail, sendProjectEmail } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import type { MoldPoint, MoldSummary } from '../types';
-
-interface MoldGalleryProps {
-  onEdit: (moldId: number) => void;
-  onCopied: (moldId: number) => void;
-  /** "Plotar no Taco" sempre comeca do zero (3 partes padrao, taco 5cm) — cria
-   * um projeto novo em Meus Projetos quando o usuario salvar, nunca reaproveita
-   * um projeto ja existente desse molde. */
-  onPlotTaco: (mold: MoldSummary) => void;
-  /** Some com o atalho quando o admin esconde a aba "Plotter (Moldes Tacos)"
-   * do menu. Default true (nunca escondido). */
-  showPlotTaco?: boolean;
-}
+import {
+  buildGomoGeometry,
+  buildPlotterPdfBlob,
+  coneHeightsToCuts,
+  createDefaultTaqueamentoSettings,
+  createInitialConeHeights,
+  exportPlotterPdf,
+  generateTaqueamento,
+  planPlotterLayout,
+  type BaseCatalogMold,
+} from '../lib/gomoWizardEngine';
+import { buildMoldPdf } from '../lib/moldPdf';
+import { downloadBlob, slugifyFilename } from '../lib/pdfExport';
+import type { MoldPoint, MoldProjectSummary, MoldSummary } from '../types';
+import './MoldCatalogGrid.css';
 
 function formatCm(value: number): string {
   const n = Number(value);
@@ -34,32 +40,145 @@ function formatDateTime(value: string): string {
   return `${day}/${month}/${year}, ${hour}:${minute}`;
 }
 
-function toPreviewPoints(pontos: MoldPoint[] | undefined) {
-  let acumulada = 0;
-  return (pontos ?? []).map((point, index) => {
-    const altura = Number(point.altura_cm) || 0;
-    acumulada = index === 0 ? altura : acumulada + altura;
-    return {
-      alturaAcumuladaCm: acumulada,
-      larguraMeiaCm: Number(point.largura_meia_cm) || 0,
-    };
-  });
+/**
+ * Reconstructs true inflated 3D balloon (perimeter, vertical z height) from flat gomo table points
+ * using dz = sqrt(max(0, dL^2 - dr^2)), so the balloon thumbnail matches the real inflated shape
+ * (never stretched/skinny from using flat gomo arc length as vertical height!).
+ */
+function reconstructInflatedProfile(
+  pontos: MoldPoint[] | undefined,
+  quantidadeGomos: number,
+  bainhaCm: number
+): { perimeter: number[]; heightAcum: number[]; dist: number[] } {
+  const pts = pontos ?? [];
+  const gomos = Math.max(4, quantidadeGomos || 40);
+  const halfSeam = Math.max(0, (bainhaCm || 0) / 2);
+
+  const perimeter: number[] = [];
+  const heightAcum: number[] = [];
+  const dist: number[] = [];
+
+  let zAccum = 0;
+  let prevR = 0;
+
+  for (let i = 0; i < pts.length; i++) {
+    const dL = Math.max(0, Number(pts[i].altura_cm) || 0);
+    const halfNet = Math.max(0, (Number(pts[i].largura_meia_cm) || 0) - halfSeam);
+    const perim = halfNet * 2 * gomos;
+    const r = perim / (2 * Math.PI);
+
+    if (i === 0) {
+      zAccum = 0;
+      dist.push(0);
+    } else {
+      const dr = r - prevR;
+      // Inflated vertical rise dz = sqrt(max(0, dL^2 - dr^2))
+      const dz = dL > Math.abs(dr) ? Math.sqrt(dL * dL - dr * dr) : dL * 0.25;
+      zAccum += dz;
+      dist.push(dL);
+    }
+
+    perimeter.push(perim);
+    heightAcum.push(zAccum);
+    prevR = r;
+  }
+
+  return { perimeter, heightAcum, dist };
 }
 
-export function MoldGallery({
-  onEdit,
-  onCopied,
-  onPlotTaco,
-  showPlotTaco = true,
-}: MoldGalleryProps) {
-  const { token } = useAuth();
+function moldToBaseCatalogMold(mold: MoldSummary): BaseCatalogMold {
+  const thumb = mold.wizard_config?.thumb;
+  if (thumb && thumb.perimeter?.length >= 2 && thumb.heightAcum?.length >= 2) {
+    return {
+      key: `saved-${mold.id}`,
+      name: mold.nome,
+      category: mold.modelo || 'Modelado',
+      perimeter: thumb.perimeter,
+      heightAcum: thumb.heightAcum,
+    };
+  }
+  const profile = reconstructInflatedProfile(mold.pontos, mold.quantidade_gomos, mold.bainha_cm);
+  return {
+    key: `saved-${mold.id}`,
+    name: mold.nome,
+    category: mold.modelo || 'Modelado',
+    perimeter: profile.perimeter,
+    heightAcum: profile.heightAcum,
+    dist: profile.dist,
+  };
+}
+
+function buildWizardArtifactsFromMold(mold: MoldSummary) {
+  const cfg = mold.wizard_config;
+  const baseMold = moldToBaseCatalogMold(mold);
+  const geom = buildGomoGeometry(
+    baseMold,
+    mold.altura_total_cm || 1000,
+    mold.quantidade_gomos || 40,
+    mold.bainha_cm ?? 1
+  );
+  const taqSettings = cfg?.taqSettings ?? createDefaultTaqueamentoSettings();
+  const taq = generateTaqueamento(geom, taqSettings);
+
+  const printByModules = Boolean(cfg?.printByModules);
+  const coneHeights =
+    cfg?.coneHeights && cfg.coneHeights.length > 0
+      ? cfg.coneHeights
+      : createInitialConeHeights(geom.lengthCm, 3);
+
+  const activeCuts =
+    printByModules && taq.modules.length > 0
+      ? (() => {
+          const cuts = [0, ...taq.modules.map((m) => m.b)];
+          cuts[cuts.length - 1] = geom.lengthCm;
+          return cuts;
+        })()
+      : coneHeightsToCuts(coneHeights, geom.lengthCm);
+
+  const minRoll = Math.ceil((geom.dimensions.larguraMaxGomoCm + 3.2) * 10) / 10;
+  const rollWidthCm = Math.max(cfg?.rollWidthCm ?? 90, minRoll);
+  const joinAllowanceCm = cfg?.joinAllowanceCm ?? 1;
+  const printMode = cfg?.printMode ?? (printByModules ? 'modules' : 'economy');
+  const plotLayout = planPlotterLayout(geom, activeCuts, rollWidthCm, printMode, joinAllowanceCm);
+
+  return { geom, taq, taqSettings, plotLayout };
+}
+
+type MailTarget =
+  | { kind: 'mold'; mold: MoldSummary }
+  | { kind: 'project'; project: MoldProjectSummary };
+
+export function MoldGallery() {
+  const { token, user } = useAuth();
+  const wm = useLogoWatermark('logo_molde_tacos');
   const [molds, setMolds] = useState<MoldSummary[]>([]);
+  const [legacyProjects, setLegacyProjects] = useState<MoldProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
-  const [copyingId, setCopyingId] = useState<number | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [ownerFilter, setOwnerFilter] = useState<'all' | 'mine'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const loadMolds = useCallback(async () => {
+  // Viewer modal state ("Ver molde")
+  const [viewingMold, setViewingMold] = useState<MoldSummary | null>(null);
+  const [viewingLegacyProject, setViewingLegacyProject] = useState<MoldProjectSummary | null>(null);
+
+  const viewingArtifacts = useMemo(
+    () => (viewingMold ? buildWizardArtifactsFromMold(viewingMold) : null),
+    [viewingMold]
+  );
+
+  // Email modal state
+  const [mailTarget, setMailTarget] = useState<MailTarget | null>(null);
+  const [mailTo, setMailTo] = useState('');
+  const [mailRecipientName, setMailRecipientName] = useState('');
+  const [mailMessage, setMailMessage] = useState('');
+  const [sendingMail, setSendingMail] = useState(false);
+  const [mailError, setMailError] = useState<string | null>(null);
+  const [mailSuccess, setMailSuccess] = useState<string | null>(null);
+
+  const loadGallery = useCallback(async () => {
     if (!token) {
       return;
     }
@@ -67,8 +186,12 @@ export function MoldGallery({
     setLoading(true);
     setError(null);
     try {
-      const response = await api.listMolds(token);
-      setMolds(response.data);
+      const [moldsRes, projectsRes] = await Promise.all([
+        api.listMolds(token),
+        api.listProjects(token).catch(() => ({ data: [] as MoldProjectSummary[] })),
+      ]);
+      setMolds(moldsRes.data);
+      setLegacyProjects(projectsRes.data);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Nao foi possivel carregar a galeria.');
     } finally {
@@ -77,22 +200,16 @@ export function MoldGallery({
   }, [token]);
 
   useEffect(() => {
-    void loadMolds();
-  }, [loadMolds]);
+    void loadGallery();
+  }, [loadGallery]);
 
-  async function handleDelete(mold: MoldSummary) {
-    if (!token || !mold.can_delete) {
-      return;
-    }
+  async function handleDeleteMold(mold: MoldSummary) {
+    if (!token || !mold.can_delete) return;
+    const confirmed = window.confirm(`Excluir o molde "${mold.nome}" da galeria?`);
+    if (!confirmed) return;
 
-    const confirmed = window.confirm(
-      `Excluir o molde "${mold.nome}"? Essa acao remove o molde e todos os projetos plotados dele para todos.`
-    );
-    if (!confirmed) {
-      return;
-    }
-
-    setDeletingId(mold.id);
+    const key = `mold-${mold.id}`;
+    setDeletingKey(key);
     setError(null);
     try {
       await api.deleteMold(mold.id, token);
@@ -100,174 +217,870 @@ export function MoldGallery({
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Nao foi possivel excluir o molde.');
     } finally {
-      setDeletingId(null);
+      setDeletingKey(null);
     }
   }
 
-  async function handleCopy(mold: MoldSummary) {
-    if (!token || !mold.can_copy) {
+  async function handleDeleteProject(project: MoldProjectSummary) {
+    if (!token || !project.can_delete) return;
+    const confirmed = window.confirm(`Excluir o projeto "${project.display_nome}" da galeria?`);
+    if (!confirmed) return;
+
+    const key = `proj-${project.id}`;
+    setDeletingKey(key);
+    setError(null);
+    try {
+      await api.deleteProject(project.id, token);
+      setLegacyProjects((prev) => prev.filter((item) => item.id !== project.id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Nao foi possivel excluir o projeto.');
+    } finally {
+      setDeletingKey(null);
+    }
+  }
+
+  async function handleDownloadMoldPdf(mold: MoldSummary) {
+    const key = `mold-${mold.id}`;
+    if (downloadingKey !== null) return;
+    setDownloadingKey(key);
+    setError(null);
+    try {
+      const allowed = await wm.authorizeLogoPrint();
+      if (!allowed) return;
+      const { geom, taq, taqSettings, plotLayout } = buildWizardArtifactsFromMold(mold);
+      await exportPlotterPdf(mold.nome, geom, taq, plotLayout, taqSettings.bainhaTacoCm, wm.activeWatermarkUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF.');
+    } finally {
+      setDownloadingKey(null);
+    }
+  }
+
+  function handleDownloadProjectPdf(project: MoldProjectSummary) {
+    const key = `proj-${project.id}`;
+    if (downloadingKey !== null) return;
+    setDownloadingKey(key);
+    setError(null);
+    try {
+      const blob = buildMoldPdf({
+        nome: project.nome,
+        modelo: project.modelo,
+        quantidadeGomos: project.quantidade_gomos,
+        bainhaCm: project.bainha_cm,
+        alturaTotalCm: project.altura_total_cm,
+        pontos: project.pontos,
+        plotterConfig: project.plotter_config,
+        mode: 'pieces',
+      });
+      downloadBlob(blob, `${slugifyFilename(project.display_nome)}.pdf`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF.');
+    } finally {
+      setDownloadingKey(null);
+    }
+  }
+
+  function openMailModal(target: MailTarget) {
+    setMailTarget(target);
+    setMailError(null);
+    setMailSuccess(null);
+    const name = target.kind === 'mold' ? target.mold.nome : target.project.display_nome;
+    const gomos = target.kind === 'mold' ? target.mold.quantidade_gomos : target.project.quantidade_gomos;
+    const altura = target.kind === 'mold' ? target.mold.altura_total_cm : target.project.altura_total_cm;
+    setMailMessage(
+      `Olá! Segue em anexo o molde "${name}" para impressão em plotter.\n• Escala real 1:1 (100% do tamanho do PDF)\n• Tamanho: ${formatCm(altura)} · ${gomos} gomos\n• Imprimir em preto e branco, mantendo todas as linhas e margens.\n• NÃO ajustar à página, reduzir ou ampliar.\nEnviado por: ${user?.name || 'Alisson Projetos'}`
+    );
+  }
+
+  async function handleSendEmail() {
+    if (!mailTarget || !token) return;
+    const targetEmail = mailTo.trim();
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setMailError('Informe um e-mail válido do cliente ou da gráfica.');
       return;
     }
 
-    setCopyingId(mold.id);
-    setError(null);
+    setSendingMail(true);
+    setMailError(null);
+    setMailSuccess(null);
     try {
-      const response = await api.copyMold(mold.id, token);
-      // Abre a copia no formulario do usuario, sem alterar o original.
-      onCopied(response.data.id);
+      if (mailTarget.kind === 'mold') {
+        const allowed = await wm.authorizeLogoPrint();
+        if (!allowed) {
+          setSendingMail(false);
+          return;
+        }
+        const { mold } = mailTarget;
+        const { geom, taq, taqSettings, plotLayout } = buildWizardArtifactsFromMold(mold);
+        const { blob, filename } = await buildPlotterPdfBlob(
+          mold.nome,
+          geom,
+          taq,
+          plotLayout,
+          taqSettings.bainhaTacoCm,
+          wm.activeWatermarkUrl
+        );
+        const formData = new FormData();
+        formData.append('recipient_email', targetEmail);
+        formData.append('recipient_name', mailRecipientName.trim());
+        formData.append('project_name', mold.nome);
+        formData.append('roll_width_cm', plotLayout.rollWidthCm.toFixed(1).replace('.', ','));
+        formData.append('total_length_cm', plotLayout.totalLengthCm.toFixed(1).replace('.', ','));
+        formData.append('gomos', String(mold.quantidade_gomos));
+        formData.append('message', mailMessage.trim());
+        formData.append('pdf', blob, filename);
+
+        await sendPlotterEmail(formData, token);
+      } else {
+        const { project } = mailTarget;
+        const pdfBlob = buildMoldPdf({
+          nome: project.nome,
+          modelo: project.modelo,
+          quantidadeGomos: project.quantidade_gomos,
+          bainhaCm: project.bainha_cm,
+          alturaTotalCm: project.altura_total_cm,
+          pontos: project.pontos,
+          plotterConfig: project.plotter_config,
+          mode: 'pieces',
+        });
+        const formData = new FormData();
+        formData.append('client_email', targetEmail);
+        formData.append('client_name', mailRecipientName.trim());
+        formData.append('message', mailMessage.trim());
+        formData.append('pdf', pdfBlob, `${slugifyFilename(project.display_nome)}.pdf`);
+
+        await sendProjectEmail(project.id, formData, token);
+      }
+      setMailSuccess(`E-mail enviado com sucesso para ${targetEmail} com o PDF em anexo!`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Nao foi possivel criar a copia do molde.');
+      setMailError(
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível enviar o e-mail. Verifique as configurações de SMTP no .env.'
+      );
     } finally {
-      setCopyingId(null);
+      setSendingMail(false);
     }
   }
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredMolds = useMemo(
+    () =>
+      molds.filter((m) => {
+        if (ownerFilter === 'mine' && user && m.created_by.id !== user.id) return false;
+        if (!normalizedQuery) return true;
+        return (
+          m.nome.toLowerCase().includes(normalizedQuery) ||
+          m.modelo.toLowerCase().includes(normalizedQuery) ||
+          (m.created_by.name || '').toLowerCase().includes(normalizedQuery)
+        );
+      }),
+    [molds, ownerFilter, user, normalizedQuery]
+  );
+
+  const filteredLegacyProjects = useMemo(
+    () =>
+      legacyProjects.filter((p) => {
+        if (ownerFilter === 'mine' && user && p.created_by.id !== user.id) return false;
+        if (!normalizedQuery) return true;
+        return (
+          p.display_nome.toLowerCase().includes(normalizedQuery) ||
+          p.modelo.toLowerCase().includes(normalizedQuery) ||
+          (p.created_by.name || '').toLowerCase().includes(normalizedQuery)
+        );
+      }),
+    [legacyProjects, ownerFilter, user, normalizedQuery]
+  );
+
+  const totalAllCount = molds.length + legacyProjects.length;
+  const totalMineCount = useMemo(() => {
+    if (!user) return 0;
+    return (
+      molds.filter((m) => m.created_by.id === user.id).length +
+      legacyProjects.filter((p) => p.created_by.id === user.id).length
+    );
+  }, [molds, legacyProjects, user]);
+
+  const visibleCount = filteredMolds.length + filteredLegacyProjects.length;
 
   return (
     <div className="mold-gallery">
       <div className="mold-gallery-header">
         <h2>Galeria de Moldes</h2>
-        <button type="button" className="mold-gallery-refresh" onClick={() => void loadMolds()} disabled={loading}>
+        <button type="button" className="mold-gallery-refresh" onClick={() => void loadGallery()} disabled={loading}>
           {loading ? <Loader2 size={16} className="mold-import-spinner" /> : null}
           Atualizar
         </button>
       </div>
 
+      {/* Filter bar: Todos os moldes (comunidade) vs Meus moldes + Busca */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          marginBottom: 16,
+        }}
+      >
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`mold-card-btn ${ownerFilter === 'all' ? 'plot' : 'edit'}`}
+            style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+            onClick={() => setOwnerFilter('all')}
+          >
+            <Users size={15} />
+            Todos os moldes ({totalAllCount})
+          </button>
+          <button
+            type="button"
+            className={`mold-card-btn ${ownerFilter === 'mine' ? 'plot' : 'edit'}`}
+            style={{ padding: '8px 14px', fontSize: '0.84rem' }}
+            onClick={() => setOwnerFilter('mine')}
+          >
+            <UserRound size={15} />
+            Meus moldes ({totalMineCount})
+          </button>
+        </div>
+
+        <div style={{ position: 'relative', minWidth: 220, flex: '0 1 300px' }}>
+          <Search
+            size={15}
+            style={{
+              position: 'absolute',
+              left: 11,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: '#94a3b8',
+              pointerEvents: 'none',
+            }}
+          />
+          <input
+            type="text"
+            placeholder="Buscar molde, modelo ou criador..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{
+              ...modalInputStyle,
+              paddingLeft: 34,
+              paddingTop: 8,
+              paddingBottom: 8,
+              background: 'rgba(15, 23, 42, 0.75)',
+            }}
+          />
+        </div>
+      </div>
+
       {error && <p className="mold-import-error">{error}</p>}
 
-      {loading && molds.length === 0 ? (
+      <div style={{ marginBottom: 14, maxWidth: 460 }}>
+        <PdfWatermarkCard wm={wm} title="Logo nos PDFs da Galeria" compact />
+      </div>
+
+      {loading && totalAllCount === 0 ? (
         <div className="mold-gallery-empty">
           <Loader2 size={22} className="mold-import-spinner" />
-          <span>Carregando moldes...</span>
+          <span>Carregando galeria de moldes...</span>
         </div>
       ) : null}
 
-      {!loading && molds.length === 0 ? (
+      {!loading && visibleCount === 0 ? (
         <div className="mold-gallery-empty">
           <Shapes size={28} />
-          <strong>Nenhum molde salvo ainda</strong>
-          <span>Use a aba "Adicionar sua Tabela de Molde" para cadastrar o primeiro.</span>
+          <strong>
+            {ownerFilter === 'mine'
+              ? 'Você ainda não salvou nenhum molde'
+              : searchQuery.trim()
+                ? 'Nenhum molde encontrado para essa busca'
+                : 'Nenhum molde salvo ainda'}
+          </strong>
+          <span>
+            {ownerFilter === 'mine'
+              ? 'Gere um molde em "Moldes" e salve na galeria ou mude para "Todos os moldes".'
+              : 'Gere um molde em "Moldes" e salve na galeria para aparecer aqui.'}
+          </span>
         </div>
       ) : null}
 
       <div className="mold-gallery-grid">
-        {molds.map((mold) => {
-          const modifiedByOther = mold.updated_by.id !== mold.created_by.id || mold.updated_at !== mold.created_at;
+        {filteredMolds.map((mold) => {
+          const cfg = mold.wizard_config;
+          const taqSettings = cfg?.taqSettings ?? createDefaultTaqueamentoSettings();
+          const key = `mold-${mold.id}`;
+          const isSmooth = Boolean(taqSettings.smooth);
+          const sameSizeTaco = !isSmooth && taqSettings.method !== 'variable' && taqSettings.tacoHeightCm > 0;
 
           return (
-            <article key={mold.id} className="mold-card">
-              <div className="mold-card-top">
-                <div>
-                  <h3>{mold.nome}</h3>
+            <article
+              key={key}
+              className="mold-card"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14, overflow: 'hidden' }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0, wordBreak: 'break-word' }}>{mold.nome}</h3>
                   <span className="mold-card-model">{mold.modelo}</span>
                 </div>
-                <div className="mold-card-actions">
-                  {showPlotTaco ? (
-                    <button
-                      type="button"
-                      className="mold-card-btn plot"
-                      onClick={() => onPlotTaco(mold)}
-                      title="Plotar este molde em tacos"
-                    >
-                      <Printer size={15} />
-                      Plotar no Taco
-                    </button>
-                  ) : null}
 
-                  {mold.can_edit ? (
-                    <button
-                      type="button"
-                      className="mold-card-btn edit"
-                      onClick={() => onEdit(mold.id)}
-                      title="Modificar molde"
-                    >
-                      <Pencil size={15} />
-                      Modificar
-                    </button>
-                  ) : null}
-
-                  {mold.can_copy ? (
-                    <button
-                      type="button"
-                      className="mold-card-btn copy"
-                      onClick={() => void handleCopy(mold)}
-                      disabled={copyingId === mold.id}
-                      title="Criar uma copia para usar"
-                    >
-                      {copyingId === mold.id ? (
-                        <Loader2 size={15} className="mold-import-spinner" />
-                      ) : (
-                        <Copy size={15} />
-                      )}
-                      Criar copia
-                    </button>
-                  ) : null}
-
-                  {mold.can_delete ? (
-                    <button
-                      type="button"
-                      className="mold-card-btn delete"
-                      onClick={() => void handleDelete(mold)}
-                      disabled={deletingId === mold.id}
-                      title="Excluir molde"
-                    >
-                      {deletingId === mold.id ? (
-                        <Loader2 size={15} className="mold-import-spinner" />
-                      ) : (
-                        <Trash2 size={15} />
-                      )}
-                      Excluir
-                    </button>
-                  ) : null}
-                </div>
+                {mold.can_delete ? (
+                  <button
+                    type="button"
+                    className="mold-card-btn delete"
+                    onClick={() => void handleDeleteMold(mold)}
+                    disabled={deletingKey === key}
+                    title="Excluir molde"
+                    style={{ flexShrink: 0 }}
+                  >
+                    {deletingKey === key ? (
+                      <Loader2 size={14} className="mold-import-spinner" />
+                    ) : (
+                      <Trash2 size={14} />
+                    )}
+                    Excluir
+                  </button>
+                ) : null}
               </div>
 
-              <div className="mold-card-body">
-                <div className="mold-card-preview">
-                  <MoldSilhouettePreview points={toPreviewPoints(mold.pontos)} />
-                </div>
+              {/* Beautiful catalog balloon thumbnail (exact same 3D-shaded silhouette!) */}
+              <div
+                className="mold-card-preview"
+                style={{ width: '100%', height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 8 }}
+              >
+                {(() => {
+                  const base = moldToBaseCatalogMold(mold);
+                  return (
+                    <BalloonThumbSvg
+                      id={`gallery-mold-${mold.id}`}
+                      perimeter={base.perimeter}
+                      heightAcum={base.heightAcum}
+                    />
+                  );
+                })()}
+              </div>
 
-                <div className="mold-card-stats">
-                  <div>
-                    <span>Tamanho</span>
-                    <strong>{formatCm(mold.altura_total_cm)}</strong>
-                  </div>
-                  <div>
-                    <span>Gomos</span>
-                    <strong>{mold.quantidade_gomos}</strong>
-                  </div>
-                  <div>
-                    <span>Pontos</span>
-                    <strong>{mold.pontos_count}</strong>
-                  </div>
-                  <div>
-                    <span>Bainha</span>
-                    <strong>{formatCm(mold.bainha_cm)}</strong>
-                  </div>
+              {/* Clean mold info below preview: Tamanho, Gomos, Bainha lateral, Bainha tacos + Tamanho do taco (when uniform) */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 8,
+                }}
+              >
+                <div style={statBoxStyle}>
+                  <span style={statLabelStyle}>Tamanho</span>
+                  <strong style={statValueStyle}>{formatCm(mold.altura_total_cm)}</strong>
                 </div>
+                <div style={statBoxStyle}>
+                  <span style={statLabelStyle}>Gomos</span>
+                  <strong style={statValueStyle}>{mold.quantidade_gomos}</strong>
+                </div>
+                <div style={statBoxStyle}>
+                  <span style={statLabelStyle}>Bainha lateral</span>
+                  <strong style={statValueStyle}>{formatCm(mold.bainha_cm)}</strong>
+                </div>
+                <div style={statBoxStyle}>
+                  <span style={statLabelStyle}>Bainha tacos</span>
+                  <strong style={statValueStyle}>
+                    {isSmooth ? 'Sem tacos' : formatCm(taqSettings.bainhaTacoCm)}
+                  </strong>
+                </div>
+                {sameSizeTaco && (
+                  <div style={{ ...statBoxStyle, gridColumn: '1 / -1' }}>
+                    <span style={statLabelStyle}>Tamanho do taco</span>
+                    <strong style={{ ...statValueStyle, color: '#2dd4bf' }}>
+                      {formatCm(taqSettings.tacoHeightCm)}
+                    </strong>
+                  </div>
+                )}
+              </div>
+
+              {/* Actions: Ver molde + Baixar em PDF + Enviar para cliente ou gráfica */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 'auto' }}>
+                <button
+                  type="button"
+                  className="mold-card-btn edit"
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px 12px', borderColor: 'rgba(45, 212, 191, 0.45)', color: '#5eead4' }}
+                  onClick={() => setViewingMold(mold)}
+                >
+                  <Eye size={15} />
+                  Ver molde
+                </button>
+                <button
+                  type="button"
+                  className="mold-card-btn plot"
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px 12px' }}
+                  disabled={downloadingKey === key}
+                  onClick={() => void handleDownloadMoldPdf(mold)}
+                >
+                  {downloadingKey === key ? (
+                    <Loader2 size={15} className="mold-import-spinner" />
+                  ) : (
+                    <FileDown size={15} />
+                  )}
+                  Baixar em PDF
+                </button>
+                <button
+                  type="button"
+                  className="mold-card-btn edit"
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px 12px' }}
+                  onClick={() => openMailModal({ kind: 'mold', mold })}
+                >
+                  <Mail size={15} />
+                  Enviar para cliente ou gráfica
+                </button>
               </div>
 
               <div className="mold-card-meta">
                 <div>
                   <UserRound size={14} />
                   <span>
-                    Adicionado por <strong>{mold.created_by.name || 'Usuario'}</strong>
+                    Adicionado por <strong>{mold.created_by.name || 'Usuário'}</strong>
                     <em className="mold-card-date"> em {formatDateTime(mold.created_at)}</em>
                   </span>
                 </div>
-                {modifiedByOther ? (
-                  <div>
-                    <Ruler size={14} />
-                    <span>
-                      Ultima alteracao por <strong>{mold.updated_by.name || 'Usuario'}</strong>
-                      <em className="mold-card-date"> em {formatDateTime(mold.updated_at)}</em>
-                    </span>
-                  </div>
+              </div>
+            </article>
+          );
+        })}
+
+        {/* Existing balloon projects migrated from the old "Meus Projetos" tab */}
+        {filteredLegacyProjects.map((project) => {
+          const key = `proj-${project.id}`;
+          const tc = project.plotter_config.taco_configs;
+          const allParts = [
+            ...(tc.boca?.partitions ?? []),
+            ...(tc.bojo?.partitions ?? []),
+            ...(tc.bico?.partitions ?? []),
+          ];
+          const sizes = allParts
+            .map((p) => p.alturaTacoCm)
+            .filter((v): v is number => typeof v === 'number' && v > 0);
+          const uniformLegacyTacoCm =
+            sizes.length > 0 && sizes.every((v) => Math.abs(v - sizes[0]) < 0.01) ? sizes[0] : null;
+
+          return (
+            <article
+              key={key}
+              className="mold-card"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14, overflow: 'hidden' }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 10,
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0, wordBreak: 'break-word' }}>{project.display_nome}</h3>
+                  <span className="mold-card-model">{project.modelo}</span>
+                </div>
+
+                {project.can_delete ? (
+                  <button
+                    type="button"
+                    className="mold-card-btn delete"
+                    onClick={() => void handleDeleteProject(project)}
+                    disabled={deletingKey === key}
+                    title="Excluir projeto"
+                    style={{ flexShrink: 0 }}
+                  >
+                    {deletingKey === key ? (
+                      <Loader2 size={14} className="mold-import-spinner" />
+                    ) : (
+                      <Trash2 size={14} />
+                    )}
+                    Excluir
+                  </button>
                 ) : null}
+              </div>
+
+              <div
+                className="mold-card-preview"
+                style={{ width: '100%', height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 8 }}
+              >
+                {(() => {
+                  const profile = reconstructInflatedProfile(
+                    project.pontos,
+                    project.quantidade_gomos,
+                    project.bainha_cm
+                  );
+                  return (
+                    <BalloonThumbSvg
+                      id={`gallery-proj-${project.id}`}
+                      heightAcum={profile.heightAcum}
+                      perimeter={profile.perimeter}
+                    />
+                  );
+                })()}
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 8,
+                }}
+              >
+                <div style={statBoxStyle}>
+                  <span style={statLabelStyle}>Tamanho</span>
+                  <strong style={statValueStyle}>{formatCm(project.altura_total_cm)}</strong>
+                </div>
+                <div style={statBoxStyle}>
+                  <span style={statLabelStyle}>Gomos</span>
+                  <strong style={statValueStyle}>{project.quantidade_gomos}</strong>
+                </div>
+                <div style={statBoxStyle}>
+                  <span style={statLabelStyle}>Bainha lateral</span>
+                  <strong style={statValueStyle}>{formatCm(project.bainha_cm)}</strong>
+                </div>
+                {uniformLegacyTacoCm !== null && (
+                  <div style={statBoxStyle}>
+                    <span style={statLabelStyle}>Tamanho do taco</span>
+                    <strong style={{ ...statValueStyle, color: '#2dd4bf' }}>
+                      {formatCm(uniformLegacyTacoCm)}
+                    </strong>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 'auto' }}>
+                <button
+                  type="button"
+                  className="mold-card-btn edit"
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px 12px', borderColor: 'rgba(45, 212, 191, 0.45)', color: '#5eead4' }}
+                  onClick={() => setViewingLegacyProject(project)}
+                >
+                  <Eye size={15} />
+                  Ver molde
+                </button>
+                <button
+                  type="button"
+                  className="mold-card-btn plot"
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px 12px' }}
+                  disabled={downloadingKey === key}
+                  onClick={() => handleDownloadProjectPdf(project)}
+                >
+                  {downloadingKey === key ? (
+                    <Loader2 size={15} className="mold-import-spinner" />
+                  ) : (
+                    <FileDown size={15} />
+                  )}
+                  Baixar em PDF
+                </button>
+                <button
+                  type="button"
+                  className="mold-card-btn edit"
+                  style={{ width: '100%', justifyContent: 'center', padding: '10px 12px' }}
+                  onClick={() => openMailModal({ kind: 'project', project })}
+                >
+                  <Mail size={15} />
+                  Enviar para cliente ou gráfica
+                </button>
+              </div>
+
+              <div className="mold-card-meta">
+                <div>
+                  <UserRound size={14} />
+                  <span>
+                    Salvo por <strong>{project.created_by.name || 'Usuário'}</strong>
+                    <em className="mold-card-date"> em {formatDateTime(project.created_at)}</em>
+                  </span>
+                </div>
               </div>
             </article>
           );
         })}
       </div>
+
+      {/* Modal: Ver molde (arquivo taqueado completo 1:1 com zoom) */}
+      {viewingMold && viewingArtifacts && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.86)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 990,
+            padding: 16,
+          }}
+          onClick={() => setViewingMold(null)}
+        >
+          <div
+            style={{
+              width: 'min(1220px, 96vw)',
+              height: 'min(860px, 92vh)',
+              background: '#0f172a',
+              border: '1px solid #1e293b',
+              borderRadius: 14,
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              color: '#f8fafc',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                padding: '12px 16px',
+                borderBottom: '1px solid #1e293b',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.05rem' }}>{viewingMold.nome}</h3>
+                <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: 2 }}>
+                  {formatCm(viewingMold.altura_total_cm)} · {viewingMold.quantidade_gomos} gomos ·{' '}
+                  {viewingArtifacts.taq.totalTacosPerGomo.toLocaleString('pt-BR')} tacos/gomo ·{' '}
+                  {viewingArtifacts.taq.totalTacosAllGomos.toLocaleString('pt-BR')} tacos total
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="mold-card-btn plot"
+                  onClick={() => void handleDownloadMoldPdf(viewingMold)}
+                >
+                  <FileDown size={15} />
+                  Baixar em PDF
+                </button>
+                <button
+                  type="button"
+                  className="mold-card-btn edit"
+                  onClick={() => {
+                    const target = viewingMold;
+                    setViewingMold(null);
+                    openMailModal({ kind: 'mold', mold: target });
+                  }}
+                >
+                  <Mail size={15} />
+                  Enviar para cliente ou gráfica
+                </button>
+                <button
+                  type="button"
+                  className="mold-card-btn"
+                  style={{ padding: '7px 9px' }}
+                  onClick={() => setViewingMold(null)}
+                  title="Fechar visualização"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, minHeight: 0 }}>
+              <PlotterSheetPreview
+                projectName={viewingMold.nome}
+                geom={viewingArtifacts.geom}
+                taq={viewingArtifacts.taq}
+                taqSettings={viewingArtifacts.taqSettings}
+                plotLayout={viewingArtifacts.plotLayout}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Ver molde para projetos legados */}
+      {viewingLegacyProject && (
+        <SeparatedPiecesModal
+          nome={viewingLegacyProject.display_nome}
+          pontos={viewingLegacyProject.pontos}
+          plotterConfig={viewingLegacyProject.plotter_config}
+          bainhaCm={viewingLegacyProject.bainha_cm}
+          onClose={() => setViewingLegacyProject(null)}
+        />
+      )}
+
+      {/* Modal: Enviar para cliente ou gráfica */}
+      {mailTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: 16,
+          }}
+          onClick={() => !sendingMail && setMailTarget(null)}
+        >
+          <div
+            style={{
+              width: 'min(480px, 100%)',
+              background: '#0f172a',
+              border: '1px solid #1e293b',
+              borderRadius: 14,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              color: '#f8fafc',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Enviar para cliente ou gráfica</h3>
+              <button
+                type="button"
+                className="mold-card-btn"
+                style={{ padding: '5px 8px' }}
+                disabled={sendingMail}
+                onClick={() => setMailTarget(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label style={{ fontSize: '0.8rem', color: '#94a3b8' }}>E-mail do cliente ou da gráfica</label>
+              <input
+                type="email"
+                placeholder="grafica@exemplo.com.br ou cliente@exemplo.com"
+                value={mailTo}
+                disabled={sendingMail}
+                onChange={(e) => setMailTo(e.target.value)}
+                style={modalInputStyle}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Nome do destinatário (opcional)</label>
+              <input
+                type="text"
+                placeholder="Ex.: Gráfica Central ou nome do cliente"
+                value={mailRecipientName}
+                disabled={sendingMail}
+                onChange={(e) => setMailRecipientName(e.target.value)}
+                style={modalInputStyle}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label style={{ fontSize: '0.8rem', color: '#94a3b8' }}>Mensagem / instruções para impressão</label>
+              <textarea
+                rows={5}
+                value={mailMessage}
+                disabled={sendingMail}
+                onChange={(e) => setMailMessage(e.target.value)}
+                style={{ ...modalInputStyle, resize: 'vertical', fontFamily: 'inherit' }}
+              />
+            </div>
+
+            {mailError && (
+              <div
+                style={{
+                  fontSize: '0.8rem',
+                  color: '#fca5a5',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  border: '1px solid rgba(239, 68, 68, 0.4)',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                }}
+              >
+                {mailError}
+              </div>
+            )}
+
+            {mailSuccess && (
+              <div
+                style={{
+                  fontSize: '0.8rem',
+                  color: '#86efac',
+                  background: 'rgba(34, 197, 94, 0.14)',
+                  border: '1px solid rgba(34, 197, 94, 0.4)',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                }}
+              >
+                {mailSuccess}
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
+              <button
+                type="button"
+                className="mold-card-btn"
+                style={{ justifyContent: 'center', padding: '10px 12px' }}
+                disabled={sendingMail}
+                onClick={() => setMailTarget(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="mold-card-btn plot"
+                style={{ justifyContent: 'center', padding: '10px 12px' }}
+                disabled={sendingMail}
+                onClick={() => void handleSendEmail()}
+              >
+                {sendingMail ? <Loader2 size={15} className="mold-import-spinner" /> : <Mail size={15} />}
+                {sendingMail ? 'Enviando...' : 'Enviar via e-mail'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+const statBoxStyle: React.CSSProperties = {
+  background: 'rgba(15, 23, 42, 0.65)',
+  border: '1px solid rgba(148, 163, 184, 0.14)',
+  borderRadius: 9,
+  padding: '8px 10px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  minWidth: 0,
+};
+
+const statLabelStyle: React.CSSProperties = {
+  fontSize: '0.68rem',
+  textTransform: 'uppercase',
+  letterSpacing: '0.04em',
+  color: '#94a3b8',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+};
+
+const statValueStyle: React.CSSProperties = {
+  fontSize: '0.92rem',
+  fontWeight: 700,
+  color: '#f8fafc',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+};
+
+const modalInputStyle: React.CSSProperties = {
+  width: '100%',
+  background: '#1e293b',
+  border: '1px solid #334155',
+  borderRadius: 8,
+  padding: '9px 11px',
+  color: '#f8fafc',
+  fontSize: '0.86rem',
+  boxSizing: 'border-box',
+};

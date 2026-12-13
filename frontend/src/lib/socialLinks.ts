@@ -1,9 +1,9 @@
-export type SocialPlatform = 'telegram' | 'instagram' | 'whatsapp';
+export type SocialPlatform = 'telegram' | 'instagram' | 'whatsapp' | 'github';
 
 /**
  * Admin pode colar um link pronto ou so o usuario/numero — aceita os dois.
  * Se ja for um link (http/https), usa direto; senao monta a URL padrao de
- * cada rede (whatsapp usa so os digitos, telegram/instagram tiram o @).
+ * cada rede (whatsapp usa so os digitos, telegram/instagram/github tiram o @).
  */
 export function buildSocialUrl(platform: SocialPlatform, value: string): string {
   const trimmed = value.trim();
@@ -17,5 +17,7 @@ export function buildSocialUrl(platform: SocialPlatform, value: string): string 
   }
 
   const handle = trimmed.replace(/^@/, '');
-  return platform === 'telegram' ? `https://t.me/${handle}` : `https://instagram.com/${handle}`;
+  if (platform === 'telegram') return `https://t.me/${handle}`;
+  if (platform === 'github') return `https://github.com/${handle}`;
+  return `https://instagram.com/${handle}`;
 }

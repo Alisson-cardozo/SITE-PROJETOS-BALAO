@@ -12,10 +12,11 @@ interface SendBandeiraEmailModalProps {
   /** Gera o PDF na hora (mesma logica do "Baixar PDF"), sempre com os dados
    * mais atuais — chamada so no envio, nao ao abrir o modal. */
   buildPdfBlob: () => Blob;
+  beforeBuild?: () => Promise<boolean>;
   onClose: () => void;
 }
 
-export function SendBandeiraEmailModal({ nome, larguraCm, alturaCm, coresDistintas, buildPdfBlob, onClose }: SendBandeiraEmailModalProps) {
+export function SendBandeiraEmailModal({ nome, larguraCm, alturaCm, coresDistintas, buildPdfBlob, beforeBuild, onClose }: SendBandeiraEmailModalProps) {
   const { token } = useAuth();
   const [clientEmail, setClientEmail] = useState('');
   const [clientName, setClientName] = useState('');
@@ -40,6 +41,13 @@ export function SendBandeiraEmailModal({ nome, larguraCm, alturaCm, coresDistint
     setError(null);
 
     try {
+      if (beforeBuild) {
+        const ok = await beforeBuild();
+        if (!ok) {
+          setSending(false);
+          return;
+        }
+      }
       const blob = buildPdfBlob();
       const filename = `${slugifyFilename(nome)}.pdf`;
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, BellRing, Check, CreditCard, Loader2, QrCode, ShoppingBag } from 'lucide-react';
+import { Bell, BellRing, Check, Coins, CreditCard, Gift, Hammer, Loader2, QrCode, ShoppingBag, UserPlus, Wallet, Wrench } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { Notificacao } from '../types';
@@ -12,11 +12,6 @@ function formatDataHora(iso: string | null | undefined): string {
   if (!match) return iso;
   const [, year, month, day, hour, minute] = match;
   return `${day}/${month}/${year} ${hour}:${minute}`;
-}
-
-function formatMoeda(valor: number | undefined): string {
-  if (valor === undefined || valor === null) return '';
-  return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
 /** Converte a chave pública VAPID (base64url) para o formato que o pushManager espera. */
@@ -130,6 +125,7 @@ export function AdminNotificacoesPage() {
     try {
       await api.adminMarkNotificacaoRead(id, token);
       setNotificacoes((prev) => prev.map((n) => (n.id === id ? { ...n, lida: true } : n)));
+      window.dispatchEvent(new CustomEvent('admin-notifs-updated'));
     } catch {
       /* silencioso */
     }
@@ -140,6 +136,7 @@ export function AdminNotificacoesPage() {
     try {
       await api.adminMarkAllNotificacoesRead(token);
       setNotificacoes((prev) => prev.map((n) => ({ ...n, lida: true })));
+      window.dispatchEvent(new CustomEvent('admin-notifs-updated'));
     } catch {
       /* silencioso */
     }
@@ -152,7 +149,7 @@ export function AdminNotificacoesPage() {
       <div className="bandeira-main-panel">
         <div className="bandeira-panel-header">
           <h2>Notificações</h2>
-          <p>Ative o aviso no celular pra ser notificado a cada venda, e veja o histórico dos pagamentos.</p>
+          <p>Receba avisos no celular e veja aqui novos cadastros de clientes, pagamentos de planos, compras de créditos, novos afiliados e saques.</p>
         </div>
 
         {/* Ativação do push neste dispositivo */}
@@ -160,15 +157,15 @@ export function AdminNotificacoesPage() {
           <div className="notif-push-head">
             {pushState === 'ativado' ? <BellRing size={20} /> : <Bell size={20} />}
             <div>
-              <h3>Notificações push neste dispositivo</h3>
+              <h3>Notificações push neste aplicativo</h3>
               <p className="bandeira-size-hint">
                 {pushState === 'ativado'
-                  ? 'Ativadas — você receberá um aviso aqui a cada venda, mesmo com o app fechado.'
+                  ? 'Ativadas — você receberá aviso no app a cada novo cliente, novo afiliado, pagamento de plano, compra de crédito, prestador de serviço e saque de afiliado (mesmo fechado).'
                   : pushState === 'negado'
-                    ? 'As notificações estão bloqueadas nas configurações do navegador para este site. Libere-as e tente de novo.'
+                    ? 'As notificações estão bloqueadas nas configurações do navegador/app. Libere-as e tente de novo.'
                     : pushState === 'nao-suportado'
                       ? 'Este navegador não suporta notificações push. No iPhone, adicione o app à tela de início primeiro.'
-                      : 'Ative para receber um aviso no celular/PC assim que um cliente pagar.'}
+                      : 'Ative para o dono receber avisos no celular/app de novos clientes, afiliados, pagamentos de plano, créditos, prestadores e saques.'}
               </p>
             </div>
           </div>
@@ -191,7 +188,7 @@ export function AdminNotificacoesPage() {
 
         {/* Histórico */}
         <div className="notif-history-head">
-          <h3>Histórico de vendas {naoLidas > 0 ? <span className="notif-count">{naoLidas} nova(s)</span> : null}</h3>
+          <h3>Histórico de alertas e vendas {naoLidas > 0 ? <span className="notif-count">{naoLidas} nova(s)</span> : null}</h3>
           {naoLidas > 0 ? (
             <button type="button" className="mold-secondary-button" onClick={() => void marcarTodasLidas()}>
               Marcar todas como lidas
@@ -206,22 +203,29 @@ export function AdminNotificacoesPage() {
         ) : error ? (
           <p className="mold-import-error">{error}</p>
         ) : notificacoes.length === 0 ? (
-          <p className="bandeira-size-hint">Nenhuma venda registrada ainda. As notificações aparecerão aqui.</p>
+          <p className="bandeira-size-hint">Nenhuma notificação registrada ainda. Novos clientes, pagamentos, créditos e afiliados aparecerão aqui.</p>
         ) : (
           <ul className="notif-list">
             {notificacoes.map((n) => {
               const metodo = n.dados?.metodo;
+              const renderIcon = () => {
+                if (n.tipo === 'cadastro') return <UserPlus size={18} color="#38bdf8" />;
+                if (n.tipo === 'credito') return <Coins size={18} color="#fbbf24" />;
+                if (n.tipo === 'afiliado') return <Gift size={18} color="#34d399" />;
+                if (n.tipo === 'afiliado_saque') return <Wallet size={18} color="#f59e0b" />;
+                if (n.tipo === 'molde') return <Hammer size={18} color="#c084fc" />;
+                if (n.tipo === 'prestador') return <Wrench size={18} color="#60a5fa" />;
+                return metodo === 'cartao' ? <CreditCard size={18} /> : metodo === 'pix' ? <QrCode size={18} /> : <ShoppingBag size={18} />;
+              };
               return (
                 <li key={n.id} className={n.lida ? 'notif-item' : 'notif-item notif-item-unread'}>
                   <div className="notif-item-icon">
-                    {metodo === 'cartao' ? <CreditCard size={18} /> : metodo === 'pix' ? <QrCode size={18} /> : <ShoppingBag size={18} />}
+                    {renderIcon()}
                   </div>
                   <div className="notif-item-body">
-                    <strong>{n.dados?.cliente_nome ?? n.titulo}</strong>
+                    <strong>{n.titulo}</strong>
                     <span className="notif-item-line">
-                      {n.dados?.plano_nome ? `${n.dados.plano_nome} • ` : ''}
-                      {n.dados?.metodo_label ? `${n.dados.metodo_label} • ` : ''}
-                      {formatMoeda(n.dados?.valor)}
+                      {n.mensagem}
                     </span>
                     {n.dados?.cliente_email ? <span className="notif-item-sub">{n.dados.cliente_email}</span> : null}
                     <span className="notif-item-sub">{formatDataHora(n.created_at)}</span>

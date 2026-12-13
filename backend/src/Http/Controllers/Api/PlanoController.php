@@ -77,10 +77,10 @@ final class PlanoController
 
         try {
             $this->planos->delete($id);
-        } catch (PDOException) {
+        } catch (PDOException $e) {
             return Response::json([
-                'error' => 'Esse plano ja tem pagamentos registrados e nao pode ser excluido. Desative-o em vez disso.',
-            ], 422);
+                'error' => 'Nao foi possivel excluir o plano: ' . $e->getMessage(),
+            ], 500);
         }
 
         return Response::json(['ok' => true]);

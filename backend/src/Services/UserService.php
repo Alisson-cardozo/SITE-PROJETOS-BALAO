@@ -28,19 +28,20 @@ final class UserService
         return $user === false ? null : $user;
     }
 
-    public function create(string $name, string $email, string $password): array
+    public function create(string $name, string $email, string $password, ?int $referredByUserId = null): array
     {
         // pending_payment: cadastro novo fica bloqueado ate pagar um plano
         // (ver PaidAccessMiddleware) -- vira 'active' quando um pagamento e
         // aprovado (PagamentoService::reconcileRow -> grantAccess()).
         $stmt = Db::connection()->prepare(
-            'INSERT INTO users (name, email, password_hash, role, status)
-             VALUES (:name, :email, :password_hash, "user", "pending_payment")'
+            'INSERT INTO users (name, email, password_hash, role, status, referred_by_user_id)
+             VALUES (:name, :email, :password_hash, "user", "pending_payment", :referred_by)'
         );
         $stmt->execute([
             'name' => $name,
             'email' => $email,
             'password_hash' => Password::hash($password),
+            'referred_by' => $referredByUserId,
         ]);
 
         $id = (int) Db::connection()->lastInsertId();
