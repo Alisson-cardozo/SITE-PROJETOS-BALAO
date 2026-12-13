@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   Circle,
   CircleDot,
@@ -15,7 +15,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  buildCellPatternSegments,
   buildCircleSegments,
   buildCrescentMoonSegments,
   buildHalfCircleSegments,
@@ -29,6 +28,7 @@ import {
   type TacoPatternId,
   type TaqueamentoResult,
 } from '../lib/gomoWizardEngine';
+import { GeometricPatternPreviewPane } from './GeometricPatternPreviewPane';
 
 interface GeometricPatternEditorProps {
   open: boolean;
@@ -108,82 +108,6 @@ export function GeometricPatternEditor({
   const [symH, setSymH] = useState<boolean>(false);
   const [symV, setSymV] = useState<boolean>(false);
   const [undoStack, setUndoStack] = useState<CustomPatternSegment[][]>([]);
-
-  const gomoPreviewData = useMemo(() => {
-    if (!open || !geom || !taq || geom.stations.length < 2) return null;
-    const L = Math.max(10, geom.lengthCm);
-    const maxHalf = Math.max(2, geom.maxHalfWithSeamCm);
-    const padX = maxHalf * 0.14;
-    const padY = L * 0.03;
-
-    // Silhueta externa (com bainha) e util (sem bainha) do gomo
-    const seamLeft = geom.stations.map((s) => `${(-s.halfWithSeamCm).toFixed(1)},${(L - s.y).toFixed(1)}`);
-    const seamRight = [...geom.stations].reverse().map((s) => `${s.halfWithSeamCm.toFixed(1)},${(L - s.y).toFixed(1)}`);
-    const outerPath = `M${seamLeft.join('L')}L${seamRight.join('L')}Z`;
-
-    const netLeft = geom.stations.map((s) => `${(-s.halfNetCm).toFixed(1)},${(L - s.y).toFixed(1)}`);
-    const netRight = [...geom.stations].reverse().map((s) => `${s.halfNetCm.toFixed(1)},${(L - s.y).toFixed(1)}`);
-    const netPath = `M${netLeft.join('L')}L${netRight.join('L')}Z`;
-
-    const gridParts: string[] = [];
-    const priParts: string[] = [];
-    const secParts: string[] = [];
-
-    const rows = taq.rows;
-    const rowStep = rows.length > 220 ? Math.ceil(rows.length / 220) : 1;
-
-    for (let rIdx = 0; rIdx < rows.length; rIdx += rowStep) {
-      const r = rows[rIdx];
-      const nextR = rows[Math.min(rows.length - 1, rIdx + rowStep - 1)];
-      const ra = r.a;
-      const rb = nextR.b;
-      const spanA = geom.netHalfWidthAt(ra) * 2;
-      const spanB = geom.netHalfWidthAt(rb) * 2;
-      const xLA = -spanA / 2;
-      const xLB = -spanB / 2;
-      const pyA = L - ra;
-      const pyB = L - rb;
-
-      gridParts.push(`M${xLA.toFixed(1)} ${pyA.toFixed(1)}L${(xLA + spanA).toFixed(1)} ${pyA.toFixed(1)}`);
-      for (let c = 1; c < r.cols; c++) {
-        const f = c / r.cols;
-        const gx0 = xLA + f * spanA;
-        const gx1 = xLB + f * spanB;
-        gridParts.push(`M${gx0.toFixed(1)} ${pyA.toFixed(1)}L${gx1.toFixed(1)} ${pyB.toFixed(1)}`);
-      }
-
-      if (segments.length > 0) {
-        for (let c = 0; c < r.cols; c++) {
-          const f0 = c / r.cols;
-          const f1 = (c + 1) / r.cols;
-          const bl: [number, number] = [xLA + f0 * spanA, pyA];
-          const br: [number, number] = [xLA + f1 * spanA, pyA];
-          const tr: [number, number] = [xLB + f1 * spanB, pyB];
-          const tl: [number, number] = [xLB + f0 * spanB, pyB];
-          const segs = buildCellPatternSegments('custom', bl, br, tr, tl, rIdx, c, {
-            rotation,
-            mirrorX,
-            mirrorY,
-            customSegments: segments,
-          });
-          for (const sg of segs) {
-            const cmd = `M${sg.x0.toFixed(1)} ${sg.y0.toFixed(1)}L${sg.x1.toFixed(1)} ${sg.y1.toFixed(1)}`;
-            if (sg.tone === 'secondary') secParts.push(cmd);
-            else priParts.push(cmd);
-          }
-        }
-      }
-    }
-
-    return {
-      viewBox: `${(-maxHalf - padX).toFixed(1)} ${(-padY).toFixed(1)} ${((maxHalf + padX) * 2).toFixed(1)} ${(L + padY * 2).toFixed(1)}`,
-      outerPath,
-      netPath,
-      gridD: gridParts.join(''),
-      priD: priParts.join(''),
-      secD: secParts.join(''),
-    };
-  }, [open, geom, taq, segments, rotation, mirrorX, mirrorY]);
 
   if (!open) return null;
 
@@ -412,7 +336,7 @@ export function GeometricPatternEditor({
     >
       <div
         style={{
-          width: gomoPreviewData ? 'min(1020px, 100%)' : 'min(820px, 100%)',
+          width: geom && taq ? 'min(1060px, 100%)' : 'min(820px, 100%)',
           maxHeight: '92vh',
           overflowY: 'auto',
           background: '#0f172a',
@@ -536,8 +460,8 @@ export function GeometricPatternEditor({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: gomoPreviewData
-              ? 'repeat(auto-fit, minmax(240px, 1fr))'
+            gridTemplateColumns: geom && taq
+              ? 'repeat(auto-fit, minmax(250px, 1fr))'
               : 'repeat(auto-fit, minmax(270px, 1fr))',
             gap: 16,
             alignItems: 'start',
@@ -867,81 +791,15 @@ export function GeometricPatternEditor({
             </div>
           </div>
 
-          {gomoPreviewData ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#cbd5e1', alignSelf: 'flex-start' }}>
-                Prévia ao vivo no Gomo inteiro:
-              </span>
-              <div
-                style={{
-                  width: '100%',
-                  background: '#0b1220',
-                  border: '1px solid #263449',
-                  borderRadius: 10,
-                  padding: '10px 8px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 6,
-                }}
-              >
-                <svg
-                  viewBox={gomoPreviewData.viewBox}
-                  preserveAspectRatio="xMidYMid meet"
-                  style={{ width: '100%', maxWidth: 230, height: 340, display: 'block' }}
-                >
-                  <path
-                    d={gomoPreviewData.outerPath}
-                    fill="#0f172a"
-                    stroke="#10b981"
-                    strokeWidth={0.9}
-                    strokeDasharray="3 2"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <path
-                    d={gomoPreviewData.netPath}
-                    fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth={0.9}
-                    opacity={0.75}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  {gomoPreviewData.gridD ? (
-                    <path
-                      d={gomoPreviewData.gridD}
-                      fill="none"
-                      stroke="#334155"
-                      strokeWidth={0.65}
-                      opacity={0.7}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  ) : null}
-                  {gomoPreviewData.priD ? (
-                    <path
-                      d={gomoPreviewData.priD}
-                      fill="none"
-                      stroke="#f59e0b"
-                      strokeWidth={1.35}
-                      strokeLinecap="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  ) : null}
-                  {gomoPreviewData.secD ? (
-                    <path
-                      d={gomoPreviewData.secD}
-                      fill="none"
-                      stroke="#38bdf8"
-                      strokeWidth={1.35}
-                      strokeLinecap="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  ) : null}
-                </svg>
-                <span style={{ fontSize: '0.7rem', color: '#94a3b8', textAlign: 'center' }}>
-                  Base = Boca · Topo = Bico · Atualiza a cada traço desenhado
-                </span>
-              </div>
-            </div>
+          {geom && taq ? (
+            <GeometricPatternPreviewPane
+              geom={geom}
+              taq={taq}
+              segments={segments}
+              rotation={rotation}
+              mirrorX={mirrorX}
+              mirrorY={mirrorY}
+            />
           ) : null}
         </div>
 
