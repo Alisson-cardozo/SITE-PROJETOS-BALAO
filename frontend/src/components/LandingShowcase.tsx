@@ -70,7 +70,7 @@ const LANDING_MODULES: LandingModule[] = [
     steps: [
       { title: '1 - Medidas', detail: 'Escolha entre 500 modelos reais e defina o comprimento do gomo, quantidade de gomos e bainha lateral.' },
       { title: '2 - Conferência', detail: 'Conferência da silhueta e medidas do balão (largura máxima, altura, diâmetro/arame da boca, m² e m³).' },
-      { title: '3 - Taqueamento', detail: 'Distribuição Progressiva, Variável, Triangular ou Livre, módulos (M1..M20), bainha dos tacos, área livre no bico ou Molde liso.' },
+      { title: '3 - Taqueamento', detail: 'Distribuição Progressiva, Variável, Geométricos ou Livre, módulos (M1..M20), bainha dos tacos, área livre no bico ou Molde liso.' },
       { title: '4 - Cones', detail: 'Divida os cortes em cones com trava por cone e ajuste fino acompanhando a silhueta.' },
       { title: '5 - Conferência 3D', detail: 'Gire o balão 360°, confira os cortes dos cones em laranja e posicione a logo (sistema ou sua logo).' },
       { title: '6 - Impressão 1:1', detail: 'Configure a largura da bobina, Gomo inteiro ou Economizar papel, marca d’água, baixe o PDF 1:1, envie por e-mail ou salve na galeria.' },

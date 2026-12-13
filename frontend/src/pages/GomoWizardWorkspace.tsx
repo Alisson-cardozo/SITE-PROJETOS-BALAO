@@ -102,7 +102,7 @@ const METHOD_DESCRIPTIONS: Record<TacoMethod, string> = {
   variable:
     'Defina quantos tacos deseja na boca, o máximo na batata e o mínimo no bico. O sistema ajusta a quantidade e a altura das fileiras conforme a largura do gomo.',
   triangular:
-    'Usa a distribuição Variável para definir as células-base. Uma diagonal divide cada célula em triângulos; ative a segunda diagonal para formar um X.',
+    'Usa a distribuição Variável para montar os tacos e preenche com formas geométricas (retas, círculos, meias-luas, corações ou desenho próprio em curva).',
   free: 'Monte o taqueamento do zero, módulo por módulo. Defina a altura do módulo, a altura dos tacos e a quantidade na largura.',
 };
 
@@ -1633,7 +1633,7 @@ export function GomoWizardWorkspace({
                         [
                           ['progressive', 'Progressivo'],
                           ['variable', 'Variável'],
-                          ['triangular', 'Triangular'],
+                          ['triangular', 'Geométricos'],
                           ['free', 'Livre'],
                         ] as const
                       ).map(([id, label]) => (
@@ -1689,7 +1689,7 @@ export function GomoWizardWorkspace({
                       />
                     ) : (
                       <div className="gomo-wiz-card" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', background: 'rgba(245, 158, 11, 0.08)', fontSize: '0.76rem', color: '#fde68a', lineHeight: 1.4 }}>
-                        A <strong>Assistente IA Carla</strong> está disponível apenas quando habilitada no plano contratado. Você pode continuar normalmente usando os métodos Progressivo, Variável, Triangular ou Livre!
+                        A <strong>Assistente IA Carla</strong> está disponível apenas quando habilitada no plano contratado. Você pode continuar normalmente usando os métodos Progressivo, Variável, Geométricos ou Livre!
                       </div>
                     )
                   )}
@@ -1981,7 +1981,7 @@ export function GomoWizardWorkspace({
                         {taqSettings.method === 'triangular' && (
                           <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
                             <label style={{ display: 'block', fontSize: '0.76rem', color: '#94a3b8', margin: 0 }}>
-                              Formas geométricas (12 modelos + desenho próprio)
+                              Formas geométricas (retas, curvas e desenho livre)
                             </label>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5 }}>
                               {TACO_PATTERN_CATALOG.filter((p) => p.id !== 'custom').map((pat) => (
@@ -2062,8 +2062,8 @@ export function GomoWizardWorkspace({
                               }}
                             >
                               {taqSettings.trianglePattern === 'custom'
-                                ? `Editar meu desenho (${taqSettings.customPatternSegments?.length ?? 0} linhas)`
-                                : 'Criar / Editar desenho no cone'}
+                                ? `Editar desenho geométrico (${taqSettings.customPatternSegments?.length ?? 0} traços)`
+                                : 'Criar / Editar desenho geométrico'}
                             </button>
                           </div>
                         )}
@@ -5256,6 +5256,8 @@ export function GomoWizardWorkspace({
 
       <GeometricPatternEditor
         open={patternEditorOpen}
+        geom={geom}
+        taq={taq}
         currentPattern={taqSettings.trianglePattern}
         segments={taqSettings.customPatternSegments ?? []}
         rotation={taqSettings.patternRotation ?? 0}

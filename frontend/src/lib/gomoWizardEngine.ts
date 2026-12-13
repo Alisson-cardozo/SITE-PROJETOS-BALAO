@@ -74,6 +74,12 @@ export type TacoPatternId =
   | 'box3d'
   | 'steps3d'
   | 'cross_star'
+  | 'circle'
+  | 'half_circle'
+  | 'crescent_moon'
+  | 'dot_circle'
+  | 'heart'
+  | 'wave_curve'
   | 'custom';
 
 export interface CustomPatternSegment {
@@ -112,8 +118,163 @@ export const TACO_PATTERN_CATALOG: Array<{ id: TacoPatternId; label: string; des
   { id: 'box3d', label: 'Caixa 3D', desc: 'Caixas 3D alternadas' },
   { id: 'steps3d', label: 'Degraus 3D', desc: 'Degraus geométricos 3D' },
   { id: 'cross_star', label: 'Cruz Estrelada', desc: 'Mosaico cruz e estrela' },
-  { id: 'custom', label: 'Criar meu desenho', desc: 'Desenhe ou edite livremente com alinhamento' },
+  { id: 'circle', label: 'Círculo', desc: 'Círculo perfeito centralizado em curva' },
+  { id: 'half_circle', label: 'Meio Círculo', desc: 'Arco semicircular em curva' },
+  { id: 'crescent_moon', label: 'Lua', desc: 'Lua crescente em curva suave' },
+  { id: 'dot_circle', label: 'Bolinha', desc: 'Bolinha circular centralizada' },
+  { id: 'heart', label: 'Coração', desc: 'Coração em curva contínua' },
+  { id: 'wave_curve', label: 'Onda Curva', desc: 'Onda sinuosa contínua entre tacos' },
+  { id: 'custom', label: 'Criar meu desenho', desc: 'Desenhe retas e curvas livremente com alinhamento' },
 ];
+
+const clamp01 = (val: number): number => Math.max(0, Math.min(1, val));
+
+export function buildCircleSegments(
+  cx: number,
+  cy: number,
+  radius: number,
+  steps = 24,
+  tone: 'primary' | 'secondary' = 'primary'
+): CustomPatternSegment[] {
+  const segs: CustomPatternSegment[] = [];
+  const safeR = Math.max(0.02, radius);
+  for (let i = 0; i < steps; i++) {
+    const a0 = (i / steps) * Math.PI * 2;
+    const a1 = ((i + 1) / steps) * Math.PI * 2;
+    segs.push({
+      u0: clamp01(cx + safeR * Math.cos(a0)),
+      v0: clamp01(cy + safeR * Math.sin(a0)),
+      u1: clamp01(cx + safeR * Math.cos(a1)),
+      v1: clamp01(cy + safeR * Math.sin(a1)),
+      tone,
+    });
+  }
+  return segs;
+}
+
+export function buildQuadraticArcSegments(
+  u0: number,
+  v0: number,
+  ctrlU: number,
+  ctrlV: number,
+  u1: number,
+  v1: number,
+  steps = 16,
+  tone: 'primary' | 'secondary' = 'primary'
+): CustomPatternSegment[] {
+  const segs: CustomPatternSegment[] = [];
+  let prevU = u0;
+  let prevV = v0;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const nu = clamp01(mt * mt * u0 + 2 * mt * t * ctrlU + t * t * u1);
+    const nv = clamp01(mt * mt * v0 + 2 * mt * t * ctrlV + t * t * v1);
+    segs.push({ u0: prevU, v0: prevV, u1: nu, v1: nv, tone });
+    prevU = nu;
+    prevV = nv;
+  }
+  return segs;
+}
+
+export function buildHalfCircleSegments(
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  flipSide = false,
+  closeBase = true,
+  steps = 18,
+  tone: 'primary' | 'secondary' = 'primary'
+): CustomPatternSegment[] {
+  const mx = (u0 + u1) / 2;
+  const my = (v0 + v1) / 2;
+  const dx = u1 - u0;
+  const dy = v1 - v0;
+  const chord = Math.hypot(dx, dy);
+  if (chord < 1e-4) return [];
+  const r = chord / 2;
+  const baseAngle = Math.atan2(dy, dx);
+  const sign = flipSide ? -1 : 1;
+
+  const segs: CustomPatternSegment[] = [];
+  let prevU = clamp01(u0);
+  let prevV = clamp01(v0);
+  for (let i = 1; i <= steps; i++) {
+    const theta = baseAngle + Math.PI - sign * (i / steps) * Math.PI;
+    const nu = clamp01(mx + r * Math.cos(theta));
+    const nv = clamp01(my + r * Math.sin(theta));
+    segs.push({ u0: prevU, v0: prevV, u1: nu, v1: nv, tone });
+    prevU = nu;
+    prevV = nv;
+  }
+  if (closeBase) {
+    segs.push({ u0: clamp01(u1), v0: clamp01(v1), u1: clamp01(u0), v1: clamp01(v0), tone: 'secondary' });
+  }
+  return segs;
+}
+
+export function buildCrescentMoonSegments(
+  toneOuter: 'primary' | 'secondary' = 'primary',
+  toneInner: 'primary' | 'secondary' = 'secondary'
+): CustomPatternSegment[] {
+  const cx = 0.54;
+  const cy = 0.5;
+  const r = 0.37;
+  const aStart = (55 * Math.PI) / 180;
+  const aEnd = (305 * Math.PI) / 180;
+  const steps = 18;
+  const segs: CustomPatternSegment[] = [];
+
+  let prevU = clamp01(cx + r * Math.cos(aStart));
+  let prevV = clamp01(cy + r * Math.sin(aStart));
+  const startU = prevU;
+  const startV = prevV;
+
+  for (let i = 1; i <= steps; i++) {
+    const ang = aStart + (i / steps) * (aEnd - aStart);
+    const nu = clamp01(cx + r * Math.cos(ang));
+    const nv = clamp01(cy + r * Math.sin(ang));
+    segs.push({ u0: prevU, v0: prevV, u1: nu, v1: nv, tone: toneOuter });
+    prevU = nu;
+    prevV = nv;
+  }
+
+  segs.push(...buildQuadraticArcSegments(prevU, prevV, 0.24, 0.5, startU, startV, 14, toneInner));
+  return segs;
+}
+
+export function buildHeartSegments(tone: 'primary' | 'secondary' = 'primary'): CustomPatternSegment[] {
+  const steps = 28;
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * Math.PI * 2;
+    const rawX = 16 * Math.pow(Math.sin(t), 3);
+    const rawY = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    // Normaliza confortavelmente dentro de [0.12 .. 0.88]
+    const u = clamp01(0.5 + (rawX / 16) * 0.36);
+    const v = clamp01(0.53 + (rawY / 17) * 0.36);
+    pts.push([u, v]);
+  }
+  const segs: CustomPatternSegment[] = [];
+  for (let i = 0; i < steps; i++) {
+    segs.push({
+      u0: pts[i][0],
+      v0: pts[i][1],
+      u1: pts[i + 1][0],
+      v1: pts[i + 1][1],
+      tone,
+    });
+  }
+  return segs;
+}
+
+export function buildWaveCurveSegments(): CustomPatternSegment[] {
+  return [
+    ...buildQuadraticArcSegments(0, 0.5, 0.25, 0.92, 0.5, 0.5, 10, 'primary'),
+    ...buildQuadraticArcSegments(0.5, 0.5, 0.75, 0.08, 1, 0.5, 10, 'secondary'),
+  ];
+}
 
 export function getPresetNormalizedSegments(
   pattern: TacoPatternId,
@@ -218,6 +379,18 @@ export function getPresetNormalizedSegments(
         s(0.25, 1, 0.5, 0.75, 'primary'),
         s(0.75, 1, 0.5, 0.75, 'primary'),
       ];
+    case 'circle':
+      return buildCircleSegments(0.5, 0.5, 0.43, 24, 'primary');
+    case 'half_circle':
+      return buildHalfCircleSegments(0.08, 0.26, 0.92, 0.26, true, true, 18, 'primary');
+    case 'crescent_moon':
+      return buildCrescentMoonSegments('primary', 'secondary');
+    case 'dot_circle':
+      return buildCircleSegments(0.5, 0.5, 0.23, 20, 'secondary');
+    case 'heart':
+      return buildHeartSegments('primary');
+    case 'wave_curve':
+      return buildWaveCurveSegments();
     case 'custom':
     default:
       return [s(0, 0, 1, 1, 'primary')];

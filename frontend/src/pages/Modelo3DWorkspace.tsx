@@ -1988,12 +1988,15 @@ export function Modelo3DWorkspace({
       ctx.stroke();
     }
 
-    // Desenha cada lanterna sem distorcao (copinho tradicional ou redondinha igual LED)
+    // Desenha cada lanterna sem distorcao (lanterninha em 3 degraus ou redondinha igual LED)
     const iconUnit = Math.min(pxW, pxH);
-    const lanternW = Math.max(4, iconUnit * 0.64);
-    const lanternH = Math.max(5, iconUnit * 0.74);
-    const capW = Math.max(3, lanternW * 0.72);
-    const capH = Math.max(2, lanternH * 0.2);
+    const tierTopW = Math.max(9, Math.round(iconUnit * 0.80));
+    const tierTotalH = Math.max(7, Math.round(iconUnit * 0.68));
+    const tier1H = Math.max(2, Math.round(tierTotalH * 0.24));
+    const tier2W = Math.max(5, Math.round(tierTopW * 0.66));
+    const tier2H = Math.max(3, Math.round(tierTotalH * 0.50));
+    const tier3W = Math.max(3, Math.round(tierTopW * 0.34));
+    const tier3H = Math.max(2, tierTotalH - tier1H - tier2H);
     const ledRadius = Math.max(3.2, iconUnit * 0.34);
 
     for (let y = 0; y < grid.gridHeight; y++) {
@@ -2026,11 +2029,12 @@ export function Modelo3DWorkspace({
           ctx.arc(cx - ledRadius * 0.14, cy - ledRadius * 0.14, ledRadius * 0.4, 0, Math.PI * 2);
           ctx.fill();
         } else {
+          // Desenho classico em 3 degraus: aba larga no topo, corpo medio no meio e base fina embaixo
           ctx.fillStyle = hex;
-          // Corpo da lanterna
-          ctx.fillRect(cx - lanternW / 2, cy - lanternH / 2 + capH * 0.5, lanternW, lanternH - capH * 0.5);
-          // Chapeu/tampa superior da lanterna
-          ctx.fillRect(cx - capW / 2, cy - lanternH / 2, capW, capH);
+          const y0 = Math.round(cy - tierTotalH / 2);
+          ctx.fillRect(Math.round(cx - tierTopW / 2), y0, tierTopW, tier1H);
+          ctx.fillRect(Math.round(cx - tier2W / 2), y0 + tier1H, tier2W, tier2H);
+          ctx.fillRect(Math.round(cx - tier3W / 2), y0 + tier1H + tier2H, tier3W, tier3H);
         }
       }
     }
@@ -2041,8 +2045,14 @@ export function Modelo3DWorkspace({
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
     texture.anisotropy = rendererRef.current ? rendererRef.current.capabilities.getMaxAnisotropy() : 16;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    texture.magFilter = THREE.LinearFilter;
+    if (lanternaShape === 'lanterna') {
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.LinearFilter;
+      texture.generateMipmaps = false;
+    } else {
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+    }
     texture.needsUpdate = true;
     lanternaTextureRef.current = texture;
 
@@ -3178,7 +3188,7 @@ export function Modelo3DWorkspace({
                             cursor: 'pointer',
                           }}
                         >
-                          Copinho (Tradicional)
+                          Lanterninha (Tradicional)
                         </button>
                         <button
                           type="button"
