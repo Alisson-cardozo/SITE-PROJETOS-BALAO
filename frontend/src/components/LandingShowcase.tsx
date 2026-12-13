@@ -20,6 +20,7 @@ import {
   Maximize2,
   MessageCircle,
   MonitorSmartphone,
+  Palette,
   PenTool,
   Printer,
   Shapes,
@@ -227,6 +228,28 @@ const LANDING_MODULES: LandingModule[] = [
       { label: 'Créditos e Marca d’água', text: 'Cadastre a logo da sua equipe/oficina para assinar seus PDFs exportados.' },
     ],
   },
+  {
+    id: 'projetos-balao',
+    tabLabel: 'Projetos de Balão (Novo)',
+    title: 'Projetos de Balão — Estúdio Criativo de Tacos + Prévia 3D ao Vivo',
+    subtitle:
+      'Crie projetos de balão do zero escolhendo tamanho, gomos, tacos por gomo, tamanho real do taco (ex.: 3 cm) e placas customizadas (ex.: 20×10) — com pincel, paleta, zoom no scroll e prévia 3D em tempo real.',
+    icon: Palette,
+    steps: [
+      { title: '1 · Balão ou Grade Customizada', detail: 'Escolha tamanho do balão, gomos, tacos por gomo, tamanho do taco em cm (ex.: 3 cm), modo Corrido ou Repetição por Gomo, ou digite sua grade livre (ex.: 200×100).' },
+      { title: '2 · Estúdio com Pincel e Paletas', detail: 'Desenhe com Pincel (1× a 5×), Borracha, Balde de Tinta, Linha, Retângulo, Conta-gotas, Seleção com Repetição, Espelho Horizontal/Vertical e paletas de Papel de Seda.' },
+      { title: '3 · Zoom Scroll, Botão Direito e Placas', detail: 'Role o scroll para dar zoom no taco exato, segure o botão direito para arrastar a prancha e ative placas customizadas (ex.: 20×10 tacos).' },
+      { title: '4 · Dividido, Espaçado e Prévia 3D ao Vivo', detail: 'Ative o modo Dividido e Espaçado (1, 2, 3, 4 cols, por gomo ou placa) com numeração e veja sua pintura aplicada em 3D em tempo real escolhendo qualquer modelo do catálogo.' },
+      { title: '5 · Prévia p/ Cliente, PDF e E-mail', detail: 'Confira a Prévia p/ Cliente com legenda numerada, salve na galeria local, baixe em PDF/PNG/JSON ou envie direto por e-mail para o Cliente ou para a Gráfica.' },
+    ],
+    shots: [],
+    highlights: [
+      { label: 'Modo Repetição ou Corrido', text: 'Pinte 1 gomo e replique automaticamente nos demais ou faça desenho corrido na volta toda.' },
+      { label: 'Taco em cm e Placas Customizadas', text: 'Configure taco de 3 cm, 4 cm, 5 cm e divida em placas exatas (ex.: 20×10 tacos).' },
+      { label: 'Dividido e Espaçado p/ Cliente', text: 'Separe tiras/blocos com borda de destaque e numeração pronta para entrega.' },
+      { label: 'Prévia 3D ao Vivo (Opcional)', text: 'Escolha o modelo visual do balão e veja cada pincelada aplicada em 3D na hora.' },
+    ],
+  },
 ];
 
 interface BlueprintCardData {
@@ -275,6 +298,17 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
       '1 · Medidas · 2 · Taqueamento (Taqueado ou Liso) · 3 · Cones',
       '4 · Leque (Real ou Reto) + Imagem normal ou Leque pronto com grade livre',
       '5 · Impressão (Apenas traços vetorial, Folha A0–A4 ou Escala Real 1:1)',
+    ],
+  },
+  {
+    id: 'projetos-balao',
+    title: 'Projetos de Balão (Estúdio + 3D)',
+    tag: 'Taco em cm · Placas · 3D ao Vivo',
+    icon: Palette,
+    steps: [
+      'Tamanho do balão, gomos, tacos/gomo, taco em cm e Corrido ou Repetição',
+      'Pincel (1×–5×), Balde, Linha, Caixa, Espelhos, Zoom Scroll e Arraste Botão Direito',
+      'Dividido e Espaçado (1/2/3/4/Gomo/Placa), Prévia 3D ao Vivo, PDF e E-mail p/ Cliente/Gráfica',
     ],
   },
   {
@@ -747,8 +781,8 @@ export function LandingShowcase({
                       <div className="lp-plan-super-card is-emerald">
                         <Layers size={20} color="#34d399" />
                         <div>
-                          <strong>Criação de Moldes Ilimitada</strong>
-                          <span>Monte projetos taqueados, riscados, bandeiras e letreiros sem limites.</span>
+                          <strong>Criação de Moldes &amp; Projetos Ilimitada</strong>
+                          <span>Monte projetos taqueados, riscados, projetos de balão do zero, bandeiras e letreiros sem limites.</span>
                         </div>
                       </div>
                       <div className="lp-plan-super-card is-amber">
@@ -836,6 +870,39 @@ export function LandingShowcase({
                             </div>
                           );
                         })}
+                        <div
+                          className="lp-plan-aba-item"
+                          style={{ ['--aba-accent' as string]: '#c084fc' }}
+                        >
+                          <span
+                            className="lp-plan-aba-icon"
+                            style={{
+                              background: '#c084fc1f',
+                              borderColor: '#c084fc55',
+                              color: '#c084fc',
+                            }}
+                          >
+                            <Palette size={18} />
+                          </span>
+                          <div className="lp-plan-aba-body">
+                            <div className="lp-plan-aba-title-row">
+                              <strong>Projetos de Balão (Estúdio + 3D ao Vivo)</strong>
+                              <span
+                                className="lp-plan-aba-badge"
+                                style={{
+                                  color: '#c084fc',
+                                  background: '#c084fc1a',
+                                  borderColor: '#c084fc44',
+                                }}
+                              >
+                                NOVO · ESTÚDIO + 3D
+                              </span>
+                            </div>
+                            <p>
+                              Crie projetos de balão do zero por tamanho, gomos, tacos por gomo, tamanho do taco (ex.: 3 cm), placas customizadas (20×10), modo Dividido e Espaçado, Prévia 3D ao Vivo e envio por e-mail para Cliente ou Gráfica.
+                            </p>
+                          </div>
+                        </div>
                         <div
                           className="lp-plan-aba-item"
                           style={{ ['--aba-accent' as string]: '#34d399' }}

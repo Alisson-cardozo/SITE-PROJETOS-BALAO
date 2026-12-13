@@ -14,6 +14,7 @@ import {
   KeyRound,
   LayoutGrid,
   MonitorSmartphone,
+  Palette,
   PenTool,
   Printer,
   Settings,
@@ -67,6 +68,12 @@ export const mainNavItems: NavItem[] = [
     label: 'Plotar Leque (Riscado ou Taqueado)',
     icon: PenTool,
     description: 'Geracao de leque real e leque reto (taqueado ou liso).',
+  },
+  {
+    id: 'projetos-balao',
+    label: 'Projetos de Balão',
+    icon: Palette,
+    description: 'Estudio de pintura de projetos do zero por tamanho, gomos, tacos por gomo, corrido e grade customizada.',
   },
   {
     id: 'bandeiras',
@@ -162,7 +169,7 @@ export const adminNavItems: NavItem[] = [
     id: 'admin-abas',
     label: 'Abas',
     icon: EyeOff,
-    description: 'Escolha quais abas do menu ficam visiveis pros usuarios.',
+    description: 'Configure os links de vídeo tutorial exibidos em cada aba do sistema.',
   },
   {
     id: 'admin-plano',

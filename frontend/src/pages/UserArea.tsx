@@ -28,6 +28,7 @@ import { SolicitarAcessoPage } from './SolicitarAcessoPage';
 // codigo daquela ferramenta. O 3D (Three.js), que e o maior, sai do pacote
 // principal.
 const BaixarAppPage = lazy(() => import('./BaixarAppPage').then((m) => ({ default: m.BaixarAppPage })));
+const BalaoProjetoWorkspace = lazy(() => import('./BalaoProjetoWorkspace').then((m) => ({ default: m.BalaoProjetoWorkspace })));
 const BandeiraWorkspace = lazy(() => import('./BandeiraWorkspace').then((m) => ({ default: m.BandeiraWorkspace })));
 const BiscoitoGolfierWorkspace = lazy(() => import('./BiscoitoGolfierWorkspace').then((m) => ({ default: m.BiscoitoGolfierWorkspace })));
 const GomoWizardWorkspace = lazy(() => import('./GomoWizardWorkspace').then((m) => ({ default: m.GomoWizardWorkspace })));
@@ -429,6 +430,8 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         <MoldGallery />
       ) : activeId === 'bandeiras' ? (
         <BandeiraWorkspace initialFile={imageHandoff} onInitialFileConsumed={() => setImageHandoff(null)} />
+      ) : activeId === 'projetos-balao' ? (
+        <BalaoProjetoWorkspace />
       ) : activeId === 'acabamento-lanternagem-bojo' ? (
         <LanternagemBojoWorkspace projectId={lanternaProjectId} />
       ) : activeId === 'acabamento-biscoito-golfier' ? (

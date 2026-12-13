@@ -414,6 +414,7 @@ export function SolicitarAcessoPage({ lockedTabLabel, systemSettings }: Solicita
                         </li>
                       );
                     })}
+                    <li>Projetos de Balão (Estúdio de Tacos + Prévia 3D ao Vivo)</li>
                   </ul>
                   <div className="solicitar-acesso-actions">
                     <button
