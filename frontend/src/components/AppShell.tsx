@@ -226,7 +226,7 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
             </span>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div className="app-topbar-actions">
           {youtubeCta && (
             <a
               href={youtubeCta}
@@ -433,10 +433,11 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
           </button>
         </aside>
 
-        <main className="app-content">{children}</main>
+        <main className="app-content">
+          {children}
+          <AppFooter socialLinks={socialLinks} onDownloadApp={() => handleSelect('baixar-app')} />
+        </main>
       </div>
-
-      <AppFooter socialLinks={socialLinks} onDownloadApp={() => handleSelect('baixar-app')} />
 
       {/* Card Flutuante do Vídeo Tutorial */}
       {showTutorialButton && embedUrl && tutorialOpen && (

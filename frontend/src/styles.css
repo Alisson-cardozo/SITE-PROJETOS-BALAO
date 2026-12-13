@@ -395,6 +395,15 @@ svg {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
+}
+
+.app-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .app-topbar-left h1 {
@@ -3224,17 +3233,24 @@ svg {
   }
 
   .app-topbar {
-    padding: 12px 14px;
-    padding-top: calc(12px + var(--safe-top));
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    padding-top: calc(10px + var(--safe-top));
     padding-left: calc(14px + var(--safe-left));
     padding-right: calc(14px + var(--safe-right));
-    gap: 10px;
+    gap: 8px;
   }
 
   .app-topbar-left {
     min-width: 0;
-    flex: 1;
+    flex: 1 1 100%;
     gap: 10px;
+  }
+
+  .app-topbar-actions {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    gap: 6px;
   }
 
   .app-topbar-left > div {
@@ -3263,9 +3279,10 @@ svg {
   }
 
   .topbar-logout {
-    padding: 10px 12px;
-    font-size: 13px;
-    min-height: 42px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    min-height: 34px;
+    margin-left: auto;
   }
 
   .app-sidebar {
@@ -6155,6 +6172,9 @@ svg {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  margin: 28px -24px -24px;
+  width: calc(100% + 48px);
+  flex-shrink: 0;
   padding: 16px 22px;
   background: linear-gradient(180deg, #101a2c 0%, #0a1220 100%);
   font-size: 13px;
@@ -7818,7 +7838,10 @@ svg {
   }
 
   .app-footer {
-    margin-bottom: 75px !important;
+    margin: 24px 0 0;
+    width: 100%;
+    border-radius: 14px;
+    padding: 14px;
   }
 
   /* Oculta os botões superiores duplicados (Mover, Lápis, Conta-gotas) no celular, pois já ficam fixos na barra inferior */
