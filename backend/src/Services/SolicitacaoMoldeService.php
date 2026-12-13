@@ -188,7 +188,7 @@ final class SolicitacaoMoldeService
                 $notificationUrl,
                 (string) $cartao['token'],
                 (string) $cartao['payment_method_id'],
-                (int) $cartao['installments'],
+                1,
                 isset($cartao['issuer_id']) ? (int) $cartao['issuer_id'] : null,
                 $cartao['identification'] ?? null,
                 $cartao['device_id'] ?? null

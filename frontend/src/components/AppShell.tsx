@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bell, CalendarCheck, ChevronDown, CreditCard, Lock, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
+import { AlertTriangle, Bell, CalendarCheck, ChevronDown, CreditCard, Lock, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
 import { EcoCommitmentBanner, SocialLinksRow } from './EcoCommitmentFooter';
 import { LogoCreditsModal, type LogoCreditPackageItem } from './LogoCreditsModal';
 import type { NavItem } from '../config/userNavigation';
@@ -74,6 +74,13 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
   const [logoCredits, setLogoCredits] = useState<number>(0);
   const [logoPackages, setLogoPackages] = useState<LogoCreditPackageItem[]>([]);
   const [logoModalOpen, setLogoModalOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [dismissedStageKey, setDismissedStageKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const authToken = localStorage.getItem('plotter_token');
 
@@ -179,35 +186,120 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
     return true;
   };
 
-  // Resumo curto da assinatura do cliente no topo (quando assinou + tempo restante)
-  const subChip = (() => {
-    if (user.role === 'admin') return null;
+  // Resumo completo da assinatura no topo (ao lado do nome) + alerta de renovacao (2 dias e 1 dia)
+  const planInfo = (() => {
+    if (user.role === 'admin') {
+      return {
+        isAdmin: true,
+        paid: true,
+        planoNome: 'Acesso Vitalício (Admin)',
+        vencimentoFull: null as string | null,
+        startedShort: null as string | null,
+        remainingText: 'Validade ilimitada',
+        shortChipText: 'Admin · Vitalício',
+        tone: 'ok' as 'ok' | 'warn' | 'urgent',
+        renewalStage: null as '2d' | '1d' | null,
+        expIso: null as string | null,
+      };
+    }
+
     const paid = hasPaidAccess(user);
     const expIso = user.access_expires_at ?? null;
     const startIso = user.access_started_at ?? user.data_pagamento ?? null;
-    const fmtShort = (iso: string | null) => {
+    const parseIso = (iso: string | null) => {
       if (!iso) return null;
       const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T'));
-      if (Number.isNaN(d.getTime())) return null;
-      return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+      return Number.isNaN(d.getTime()) ? null : d;
     };
-    const startedShort = fmtShort(startIso);
-    if (paid && expIso) {
-      const expMs = new Date(expIso.includes('T') ? expIso : expIso.replace(' ', 'T')).getTime();
-      const diffMs = expMs - Date.now();
-      const dias = Math.max(0, Math.ceil(diffMs / 86400000));
+    const startedDate = parseIso(startIso);
+    const expDate = parseIso(expIso);
+    const startedShort = startedDate ? startedDate.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : null;
+    const vencimentoFull = expDate ? expDate.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : null;
+    const planoNome = user.plano_nome || (paid ? 'Plano Ativo' : 'Sem plano ativo');
+
+    if (paid && expDate) {
+      const diffMs = Math.max(0, expDate.getTime() - nowMs);
+      const diasInteiros = Math.floor(diffMs / 86400000);
+      const horasRestantes = Math.floor((diffMs % 86400000) / 3600000);
+      const ceilDias = Math.max(0, Math.ceil(diffMs / 86400000));
+
+      const remainingText =
+        diffMs <= 0
+          ? 'Vencido'
+          : diasInteiros >= 1
+            ? `Falta${diasInteiros === 1 ? '' : 'm'} ${diasInteiros} ${diasInteiros === 1 ? 'dia' : 'dias'}${horasRestantes > 0 ? ` e ${horasRestantes}h` : ''}`
+            : `Falta${horasRestantes === 1 ? '' : 'm'} ${Math.max(1, horasRestantes)}h (vence hoje)`;
+
+      const renewalStage: '2d' | '1d' | null =
+        diffMs > 0 ? (ceilDias <= 1 ? '1d' : ceilDias === 2 ? '2d' : null) : null;
+      const tone: 'ok' | 'warn' | 'urgent' =
+        ceilDias <= 1 ? 'urgent' : ceilDias === 2 ? 'warn' : 'ok';
+
       return {
-        active: true,
-        text: `Falta${dias === 1 ? '' : 'm'} ${dias}d${startedShort ? ` · Assinou ${startedShort}` : ''}`,
-        target: 'configuracoes',
+        isAdmin: false,
+        paid: true,
+        planoNome,
+        vencimentoFull,
+        startedShort,
+        remainingText,
+        shortChipText: `${planoNome} · ${ceilDias}d${startedShort ? ` (${startedShort})` : ''}`,
+        tone,
+        renewalStage,
+        expIso,
       };
     }
+
+    if (paid && !expDate) {
+      return {
+        isAdmin: false,
+        paid: true,
+        planoNome,
+        vencimentoFull: null,
+        startedShort,
+        remainingText: 'Validade ilimitada',
+        shortChipText: `${planoNome} · Ilimitado`,
+        tone: 'ok' as const,
+        renewalStage: null as '2d' | '1d' | null,
+        expIso: null,
+      };
+    }
+
     return {
-      active: false,
-      text: expIso ? 'Assinatura expirada · Renovar' : 'Sem plano ativo · Assinar',
-      target: 'solicitar-acesso',
+      isAdmin: false,
+      paid: false,
+      planoNome,
+      vencimentoFull,
+      startedShort,
+      remainingText: vencimentoFull ? `Vencido em ${vencimentoFull}` : 'Assinar para liberar',
+      shortChipText: vencimentoFull ? 'Expirado · Renovar' : 'Sem plano · Assinar',
+      tone: 'urgent' as const,
+      renewalStage: null as '2d' | '1d' | null,
+      expIso,
     };
   })();
+
+  const renewalStorageKey =
+    !planInfo.isAdmin && planInfo.renewalStage && planInfo.expIso
+      ? `renewal_notice_seen:${user.id}:${planInfo.expIso}:${planInfo.renewalStage}`
+      : null;
+
+  const showRenewalModal = (() => {
+    if (!renewalStorageKey || activeId === 'solicitar-acesso') return false;
+    if (dismissedStageKey === renewalStorageKey) return false;
+    try {
+      return window.localStorage.getItem(renewalStorageKey) !== '1';
+    } catch {
+      return true;
+    }
+  })();
+
+  const dismissRenewalModal = () => {
+    if (!renewalStorageKey) return;
+    try {
+      window.localStorage.setItem(renewalStorageKey, '1');
+    } catch {}
+    setDismissedStageKey(renewalStorageKey);
+  };
 
   return (
     <div className="app-shell">
@@ -223,9 +315,32 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
           </button>
           <div>
             <h1>Olá, {user.name}</h1>
-            <span className={`role-badge role-${user.role}`}>
-              {user.role === 'admin' ? 'Administrador' : 'Usuário'}
-            </span>
+            <div className="topbar-user-meta-row">
+              <span className={`role-badge role-${user.role}`}>
+                {user.role === 'admin' ? 'Administrador' : 'Usuário'}
+              </span>
+              <span
+                className={`topbar-plan-pill is-${planInfo.tone}`}
+                onClick={() => {
+                  if (!planInfo.isAdmin) handleSelect('solicitar-acesso');
+                }}
+                style={{ cursor: planInfo.isAdmin ? 'default' : 'pointer' }}
+                title={planInfo.isAdmin ? 'Conta de administrador' : 'Clique para ver plano ou renovar assinatura'}
+              >
+                <CalendarCheck size={12} />
+                <span>
+                  Plano: <strong>{planInfo.planoNome}</strong>
+                </span>
+                {planInfo.vencimentoFull ? (
+                  <span>
+                    · Vence: <strong>{planInfo.vencimentoFull}</strong>
+                  </span>
+                ) : null}
+                <span>
+                  · <strong>{planInfo.remainingText}</strong>
+                </span>
+              </span>
+            </div>
           </div>
         </div>
         <div className="app-topbar-actions">
@@ -300,20 +415,20 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
             </button>
           )}
 
-          {subChip && (
+          {!planInfo.isAdmin && (
             <button
               type="button"
-              onClick={() => handleSelect(subChip.target)}
-              title="Ver detalhes da sua assinatura"
+              onClick={() => handleSelect('solicitar-acesso')}
+              title="Ver ou renovar sua assinatura"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
                 padding: '7px 11px',
                 borderRadius: 10,
-                background: subChip.active ? 'rgba(16, 185, 129, 0.14)' : 'rgba(245, 158, 11, 0.14)',
-                border: `1px solid ${subChip.active ? 'rgba(52, 211, 153, 0.4)' : 'rgba(251, 191, 36, 0.45)'}`,
-                color: subChip.active ? '#6ee7b7' : '#fde68a',
+                background: planInfo.tone === 'urgent' ? 'rgba(239, 68, 68, 0.16)' : planInfo.tone === 'warn' ? 'rgba(245, 158, 11, 0.16)' : 'rgba(16, 185, 129, 0.14)',
+                border: `1px solid ${planInfo.tone === 'urgent' ? 'rgba(248, 113, 113, 0.5)' : planInfo.tone === 'warn' ? 'rgba(251, 191, 36, 0.5)' : 'rgba(52, 211, 153, 0.4)'}`,
+                color: planInfo.tone === 'urgent' ? '#fecaca' : planInfo.tone === 'warn' ? '#fde68a' : '#6ee7b7',
                 fontSize: '0.76rem',
                 fontWeight: 700,
                 cursor: 'pointer',
@@ -321,7 +436,7 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
               }}
             >
               <CalendarCheck size={14} />
-              <span>{subChip.text}</span>
+              <span>{planInfo.shortChipText}</span>
             </button>
           )}
 
@@ -436,6 +551,32 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
         </aside>
 
         <main className="app-content">
+          {!planInfo.isAdmin && planInfo.renewalStage && activeId !== 'solicitar-acesso' && (
+            <div className={`renewal-banner ${planInfo.renewalStage === '1d' ? 'is-urgent' : ''}`}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                <AlertTriangle size={22} color={planInfo.renewalStage === '1d' ? '#f87171' : '#fbbf24'} style={{ flexShrink: 0 }} />
+                <div>
+                  <strong style={{ display: 'block', color: '#f8fafc', fontSize: '0.94rem' }}>
+                    {planInfo.renewalStage === '1d'
+                      ? 'Sua assinatura está prestes a vencer (falta 1 dia ou menos)!'
+                      : 'Aviso de vencimento: sua assinatura vence em 2 dias!'}
+                  </strong>
+                  <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
+                    Plano ativo: <strong>{planInfo.planoNome}</strong> · Vencimento:{' '}
+                    <strong>{planInfo.vencimentoFull}</strong> · <strong>{planInfo.remainingText}</strong>.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="mold-save-button"
+                onClick={() => handleSelect('solicitar-acesso')}
+              >
+                <CreditCard size={15} />
+                Efetuar Pagamento e Renovar
+              </button>
+            </div>
+          )}
           {children}
           <AppFooter socialLinks={socialLinks} onDownloadApp={() => handleSelect('baixar-app')} />
         </main>
@@ -571,6 +712,100 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
           window.dispatchEvent(new CustomEvent('logo-credits-updated', { detail: newBalance }));
         }}
       />
+
+      {showRenewalModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 130,
+            background: 'rgba(2, 6, 23, 0.84)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={dismissRenewalModal}
+        >
+          <div
+            style={{
+              width: 'min(470px, 100%)',
+              background: '#0f172a',
+              border: `1px solid ${planInfo.renewalStage === '1d' ? 'rgba(248, 113, 113, 0.65)' : 'rgba(251, 191, 36, 0.6)'}`,
+              borderRadius: 16,
+              padding: 22,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.72)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <AlertTriangle size={24} color={planInfo.renewalStage === '1d' ? '#f87171' : '#fbbf24'} />
+                <div>
+                  <h3 style={{ margin: 0, color: '#f8fafc', fontSize: '1.06rem' }}>
+                    {planInfo.renewalStage === '1d'
+                      ? 'Falta apenas 1 dia para vencer sua assinatura!'
+                      : 'Sua assinatura vence em 2 dias!'}
+                  </h3>
+                  <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: '0.82rem' }}>
+                    Renove agora via Pix ou Cartão para continuar com acesso sem interrupções.
+                  </p>
+                </div>
+              </div>
+              <button type="button" className="mold-import-button" onClick={dismissRenewalModal} aria-label="Fechar aviso">
+                <X size={15} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+                gap: 8,
+                padding: 12,
+                borderRadius: 12,
+                background: '#0b1220',
+                border: '1px solid #1e293b',
+              }}
+            >
+              <div>
+                <span style={{ display: 'block', fontSize: '0.7rem', color: '#94a3b8' }}>Plano ativo</span>
+                <strong style={{ fontSize: '0.86rem', color: '#f8fafc' }}>{planInfo.planoNome}</strong>
+              </div>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.7rem', color: '#94a3b8' }}>Vencimento</span>
+                <strong style={{ fontSize: '0.86rem', color: '#f8fafc' }}>{planInfo.vencimentoFull}</strong>
+              </div>
+              <div>
+                <span style={{ display: 'block', fontSize: '0.7rem', color: '#94a3b8' }}>Tempo restante</span>
+                <strong style={{ fontSize: '0.86rem', color: planInfo.renewalStage === '1d' ? '#f87171' : '#fbbf24' }}>
+                  {planInfo.remainingText}
+                </strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="mold-import-button" onClick={dismissRenewalModal}>
+                Lembrar depois
+              </button>
+              <button
+                type="button"
+                className="mold-save-button"
+                onClick={() => {
+                  dismissRenewalModal();
+                  handleSelect('solicitar-acesso');
+                }}
+              >
+                <CreditCard size={15} />
+                Efetuar Pagamento e Renovar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

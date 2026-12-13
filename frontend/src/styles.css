@@ -6522,6 +6522,91 @@ svg {
   padding: 2px 8px;
 }
 
+.notif-scroll-box {
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+  padding-right: 6px;
+  border-radius: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #38bdf8 #0f172a;
+}
+
+.notif-scroll-box::-webkit-scrollbar {
+  width: 8px;
+}
+
+.notif-scroll-box::-webkit-scrollbar-track {
+  background: #0b1220;
+  border-radius: 999px;
+}
+
+.notif-scroll-box::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #38bdf8, #2563eb);
+  border-radius: 999px;
+  border: 2px solid #0b1220;
+}
+
+.topbar-user-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbar-plan-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid #2b3b55;
+  color: #cbd5e1;
+}
+
+.topbar-plan-pill strong {
+  color: #f8fafc;
+}
+
+.topbar-plan-pill.is-ok {
+  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+  color: #a7f3d0;
+}
+
+.topbar-plan-pill.is-warn {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+}
+
+.topbar-plan-pill.is-urgent {
+  border-color: rgba(248, 113, 113, 0.6);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+}
+
+.renewal-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  margin-bottom: 14px;
+  border: 1px solid rgba(251, 191, 36, 0.5);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(15, 23, 42, 0.94));
+}
+
+.renewal-banner.is-urgent {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(15, 23, 42, 0.96));
+}
+
 .notif-list {
   list-style: none;
   margin: 0;

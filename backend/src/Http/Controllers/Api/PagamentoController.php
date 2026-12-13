@@ -68,6 +68,9 @@ final class PagamentoController
             return $cupom;
         }
         [$valorFinal, $cupomId] = $cupom;
+        if ((float) $valorFinal < 5.0) {
+            return Response::json(['error' => 'Pagamento por cartao liberado apenas para valores a partir de R$ 5,00. Utilize o Pix.'], 422);
+        }
 
         $notificationUrl = $this->notificationUrl($request);
 
@@ -111,11 +114,10 @@ final class PagamentoController
             return Response::json(['error' => 'Dados do cartao invalidos.'], 422);
         }
 
-        // So credito e ate 4x (decisao de produto). Blindagem no servidor mesmo
-        // que o frontend ja limite -- o cliente e quem manda o valor.
+        // So credito a vista (1x). Blindagem no servidor mesmo que o frontend limite.
         $installments = (int) ($request->input('installments') ?? 1);
-        if ($installments < 1 || $installments > 4) {
-            return Response::json(['error' => 'Parcelamento permitido apenas de 1x a 4x.'], 422);
+        if ($installments !== 1) {
+            return Response::json(['error' => 'Pagamento no cartao permitido apenas em 1x (a vista).'], 422);
         }
 
         $issuerRaw = $request->input('issuer_id');
@@ -139,6 +141,9 @@ final class PagamentoController
             return $cupom;
         }
         [$valorFinal, $cupomId] = $cupom;
+        if ((float) $valorFinal < 5.0) {
+            return Response::json(['error' => 'Pagamento por cartao liberado apenas para valores a partir de R$ 5,00. Utilize o Pix.'], 422);
+        }
 
         $notificationUrl = $this->notificationUrl($request);
 

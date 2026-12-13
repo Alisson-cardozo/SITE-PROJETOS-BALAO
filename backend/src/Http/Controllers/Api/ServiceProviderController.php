@@ -125,7 +125,10 @@ final class ServiceProviderController
 
         $token = trim((string) ($request->input('token') ?? ''));
         $paymentMethodId = trim((string) ($request->input('payment_method_id') ?? ''));
-        $installments = max(1, min(4, (int) ($request->input('installments') ?? 1)));
+        $installments = (int) ($request->input('installments') ?? 1);
+        if ($installments !== 1) {
+            return Response::json(['error' => 'Pagamento no cartão permitido apenas em 1x (à vista).'], 422);
+        }
         $issuerRaw = $request->input('issuer_id');
         $issuerId = ($issuerRaw !== null && $issuerRaw !== '' && is_numeric($issuerRaw)) ? (int) $issuerRaw : null;
         $deviceIdRaw = trim((string) ($request->input('device_id') ?? ''));

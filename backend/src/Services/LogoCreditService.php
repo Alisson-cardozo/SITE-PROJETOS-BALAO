@@ -415,7 +415,7 @@ final class LogoCreditService
                 $notificationUrl,
                 $card['token'],
                 $card['payment_method_id'],
-                max(1, min(4, $card['installments'])),
+                1,
                 $card['issuer_id'],
                 $card['identification'],
                 $card['device_id']

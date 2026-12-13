@@ -107,8 +107,8 @@ final class SolicitacaoPublicController
             return Response::json(['error' => 'Dados do cartão inválidos.'], 422);
         }
         $installments = (int) ($request->input('installments') ?? 1);
-        if ($installments < 1 || $installments > 4) {
-            return Response::json(['error' => 'Parcelamento permitido apenas de 1x a 4x.'], 422);
+        if ($installments !== 1) {
+            return Response::json(['error' => 'Pagamento no cartão permitido apenas em 1x (à vista).'], 422);
         }
         $issuerRaw = $request->input('issuer_id');
         $issuerId = ($issuerRaw === null || $issuerRaw === '') ? null : (int) $issuerRaw;

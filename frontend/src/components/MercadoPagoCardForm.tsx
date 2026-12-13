@@ -3,10 +3,10 @@ import { CreditCard, Loader2, Lock, ShieldCheck } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import type { Pagamento, UserStatus } from '../types';
 
-/** Ate 4x (decisao de produto). O backend tambem blinda esse limite. */
-const MAX_INSTALLMENTS = 4;
-/** O Mercado Pago nao aceita cartao para valores abaixo de R$ 0,50. */
-const MIN_CARD_AMOUNT = 0.5;
+/** Pagamento no cartao permitido apenas em 1x (a vista). */
+const MAX_INSTALLMENTS = 1;
+/** Trava: cartao de credito liberado somente a partir de R$ 5,00. */
+export const MIN_CARD_AMOUNT = 5;
 const DEVICE_ID_WAIT_MS = 2500;
 
 interface CardUser {
@@ -132,8 +132,7 @@ export function MercadoPagoCardForm({
   const [cpf, setCpf] = useState('');
   const [paymentMethodId, setPaymentMethodId] = useState<string | null>(null);
   const [issuerId, setIssuerId] = useState<number | null>(null);
-  const [installmentOptions, setInstallmentOptions] = useState<MpPayerCost[]>([]);
-  const [selectedInstallments, setSelectedInstallments] = useState(1);
+  const selectedInstallments = MAX_INSTALLMENTS;
 
   const mpRef = useRef<MpInstance | null>(null);
   const mountedRef = useRef(false);
@@ -198,8 +197,6 @@ export function MercadoPagoCardForm({
       if (!bin || bin.length < 6) {
         setPaymentMethodId(null);
         setIssuerId(null);
-        setInstallmentOptions([]);
-        setSelectedInstallments(1);
         return;
       }
       try {
@@ -211,17 +208,6 @@ export function MercadoPagoCardForm({
         }
       } catch {
         /* best-effort: sem bandeira o submit avisa */
-      }
-      try {
-        const options = await mp.getInstallments({ amount: valor.toFixed(2), bin });
-        const payerCosts = (options[0]?.payer_costs ?? []).filter(
-          (c) => c.installments >= 1 && c.installments <= MAX_INSTALLMENTS
-        );
-        setInstallmentOptions(payerCosts);
-        setSelectedInstallments(payerCosts[0]?.installments ?? 1);
-      } catch {
-        setInstallmentOptions([]);
-        setSelectedInstallments(1);
       }
     });
     cardNumber.mount('mp-form-card-number');
@@ -320,7 +306,8 @@ export function MercadoPagoCardForm({
     return (
       <div className="bandeira-create-panel">
         <p className="mold-import-error">
-          O Mercado Pago não permite pagamento por cartão para valores abaixo de {formatMoeda(MIN_CARD_AMOUNT)}.
+          Pagamento por cartão de crédito liberado apenas para compras a partir de {formatMoeda(MIN_CARD_AMOUNT)}. Para
+          valores menores, utilize o Pix.
         </p>
         <button type="button" className="mold-secondary-button" onClick={onCancel}>
           Voltar
@@ -396,24 +383,18 @@ export function MercadoPagoCardForm({
           />
         </label>
 
-        <label className="auth-field">
-          <span>Parcelas</span>
-          <select
-            value={selectedInstallments}
-            onChange={(e) => setSelectedInstallments(Number(e.target.value))}
-            disabled={submitting || installmentOptions.length === 0}
-          >
-            {installmentOptions.length === 0 ? (
-              <option value={1}>{`1x de ${formatMoeda(valor)} sem juros`}</option>
-            ) : (
-              installmentOptions.map((c) => (
-                <option key={c.installments} value={c.installments}>
-                  {c.recommended_message}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
+        <div
+          style={{
+            padding: '9px 12px',
+            borderRadius: 8,
+            background: '#0b1220',
+            border: '1px solid #243247',
+            color: '#cbd5e1',
+            fontSize: '0.84rem',
+          }}
+        >
+          Pagamento à vista: <strong style={{ color: '#f8fafc' }}>1x de {formatMoeda(valor)}</strong> (sem parcelamento)
+        </div>
 
         {error ? <p className="mold-import-error">{error}</p> : null}
 

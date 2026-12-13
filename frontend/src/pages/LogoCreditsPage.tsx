@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, CreditCard, ImagePlus, Loader2, QrCode, Sparkles, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { MercadoPagoCardForm } from '../components/MercadoPagoCardForm';
+import { MercadoPagoCardForm, MIN_CARD_AMOUNT } from '../components/MercadoPagoCardForm';
 import type { LogoCreditPackageItem } from '../components/LogoCreditsModal';
 
 function formatBRL(v: number): string {
@@ -575,8 +575,14 @@ export function LogoCreditsPage() {
               <button
                 type="button"
                 className="mold-secondary-button"
-                disabled={creatingPix || !checkoutItem}
+                disabled={creatingPix || !checkoutItem || checkoutItem.valor < MIN_CARD_AMOUNT}
+                title={
+                  checkoutItem && checkoutItem.valor < MIN_CARD_AMOUNT
+                    ? `Cartão liberado somente a partir de ${formatBRL(MIN_CARD_AMOUNT)}`
+                    : undefined
+                }
                 onClick={() => {
+                  if (!checkoutItem || checkoutItem.valor < MIN_CARD_AMOUNT) return;
                   setError(null);
                   setCardMode(true);
                 }}
@@ -585,6 +591,12 @@ export function LogoCreditsPage() {
                 {checkoutItem ? `Pagar ${formatBRL(checkoutItem.valor)} com Cartão` : 'Pagar com Cartão'}
               </button>
             </div>
+            {checkoutItem && checkoutItem.valor < MIN_CARD_AMOUNT ? (
+              <p className="bandeira-size-hint" style={{ color: '#fbbf24', marginTop: 10 }}>
+                Cartão de crédito liberado apenas para compras a partir de <strong>{formatBRL(MIN_CARD_AMOUNT)}</strong>{' '}
+                (em 1x à vista). Para este valor, utilize o <strong>Pix</strong>.
+              </p>
+            ) : null}
           </>
         )}
       </div>

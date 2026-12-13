@@ -331,7 +331,10 @@ final class ServiceProviderService
         }
 
         $cfg = $this->getConfig();
-        $valor = max(0.50, (float) $cfg['valor_mensal']);
+        $valor = (float) $cfg['valor_mensal'];
+        if ($valor < 5.0) {
+            throw new RuntimeException('Pagamento por cartão liberado apenas para valores a partir de R$ 5,00. Utilize o Pix.');
+        }
         $pdo = Db::connection();
 
         $stmt = $pdo->prepare(
@@ -355,7 +358,7 @@ final class ServiceProviderService
                 $notificationUrl,
                 $card['token'],
                 $card['payment_method_id'],
-                max(1, min(4, $card['installments'])),
+                1,
                 $card['issuer_id'],
                 $card['identification'],
                 $card['device_id']

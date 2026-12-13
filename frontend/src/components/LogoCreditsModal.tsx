@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, CreditCard, Loader2, QrCode, Sparkles, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { MercadoPagoCardForm } from './MercadoPagoCardForm';
+import { MercadoPagoCardForm, MIN_CARD_AMOUNT } from './MercadoPagoCardForm';
 
 export interface LogoCreditPackageItem {
   id: number;
@@ -466,8 +466,14 @@ export function LogoCreditsModal({
               <button
                 type="button"
                 className="gomo-wiz-btn amber"
-                disabled={creatingPix || !checkoutItem}
+                disabled={creatingPix || !checkoutItem || checkoutItem.valor < MIN_CARD_AMOUNT}
+                title={
+                  checkoutItem && checkoutItem.valor < MIN_CARD_AMOUNT
+                    ? `Cartão liberado somente a partir de ${formatBRL(MIN_CARD_AMOUNT)}`
+                    : undefined
+                }
                 onClick={() => {
+                  if (!checkoutItem || checkoutItem.valor < MIN_CARD_AMOUNT) return;
                   setError(null);
                   setCardMode(true);
                 }}
@@ -476,6 +482,12 @@ export function LogoCreditsModal({
                 {checkoutItem ? `Cartão (${formatBRL(checkoutItem.valor)})` : 'Pagar com Cartão'}
               </button>
             </div>
+            {checkoutItem && checkoutItem.valor < MIN_CARD_AMOUNT ? (
+              <p style={{ margin: 0, fontSize: '0.75rem', color: '#fbbf24' }}>
+                Cartão liberado somente a partir de <strong>{formatBRL(MIN_CARD_AMOUNT)}</strong> (1x à vista). Abaixo
+                disso, use o Pix.
+              </p>
+            ) : null}
           </>
         )}
       </div>

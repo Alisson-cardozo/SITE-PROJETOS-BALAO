@@ -225,10 +225,16 @@ final class LogoCreditController
         if ($package === null) {
             return Response::json(['error' => 'Pacote ou quantidade de creditos invalida.'], 422);
         }
+        if ((float) ($package['valor'] ?? 0) < 5.0) {
+            return Response::json(['error' => 'Pagamento por cartao de credito liberado somente para valores a partir de R$ 5,00. Utilize o Pix.'], 422);
+        }
 
         $token = trim((string) $request->input('token', ''));
         $paymentMethodId = trim((string) $request->input('payment_method_id', ''));
         $installments = (int) $request->input('installments', 1);
+        if ($installments !== 1) {
+            return Response::json(['error' => 'Pagamento no cartao permitido apenas em 1x (a vista).'], 422);
+        }
         $issuerRaw = $request->input('issuer_id');
         $issuerId = $issuerRaw !== null && $issuerRaw !== '' ? (int) $issuerRaw : null;
         $deviceIdRaw = $request->input('device_id');
@@ -258,7 +264,7 @@ final class LogoCreditController
                 [
                     'token' => $token,
                     'payment_method_id' => $paymentMethodId,
-                    'installments' => max(1, min(4, $installments)),
+                    'installments' => 1,
                     'issuer_id' => $issuerId,
                     'identification' => $identification,
                     'device_id' => $deviceId,

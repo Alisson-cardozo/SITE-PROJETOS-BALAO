@@ -299,7 +299,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   // "Solicitar Acesso"; ou o plano nao inclui a aba salva) manda pra 1a aba
   // disponivel.
   useEffect(() => {
-    if (!selectableItems.some((item) => item.id === activeId)) {
+    if (activeId !== 'solicitar-acesso' && !selectableItems.some((item) => item.id === activeId)) {
       setActiveId(selectableItems[0].id);
     }
   }, [selectableItems, activeId]);

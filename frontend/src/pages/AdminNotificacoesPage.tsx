@@ -188,7 +188,13 @@ export function AdminNotificacoesPage() {
 
         {/* Histórico */}
         <div className="notif-history-head">
-          <h3>Histórico de alertas e vendas {naoLidas > 0 ? <span className="notif-count">{naoLidas} nova(s)</span> : null}</h3>
+          <h3>
+            Histórico de alertas e vendas{' '}
+            <span className="notif-count" style={{ background: '#1e293b', color: '#94a3b8' }}>
+              {notificacoes.length} registro(s)
+            </span>
+            {naoLidas > 0 ? <span className="notif-count">{naoLidas} nova(s)</span> : null}
+          </h3>
           {naoLidas > 0 ? (
             <button type="button" className="mold-secondary-button" onClick={() => void marcarTodasLidas()}>
               Marcar todas como lidas
@@ -205,7 +211,8 @@ export function AdminNotificacoesPage() {
         ) : notificacoes.length === 0 ? (
           <p className="bandeira-size-hint">Nenhuma notificação registrada ainda. Novos clientes, pagamentos, créditos e afiliados aparecerão aqui.</p>
         ) : (
-          <ul className="notif-list">
+          <div className="notif-scroll-box">
+            <ul className="notif-list">
             {notificacoes.map((n) => {
               const metodo = n.dados?.metodo;
               const renderIcon = () => {
@@ -243,7 +250,8 @@ export function AdminNotificacoesPage() {
                 </li>
               );
             })}
-          </ul>
+            </ul>
+          </div>
         )}
       </div>
     </div>
