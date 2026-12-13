@@ -123,6 +123,8 @@ export interface GomoWizardInitialConfig {
   bainhaLateralCm?: number;
   mode?: 'gomo' | 'leque';
   initialSmooth?: boolean;
+  initialStep?: WizardStep;
+  initialTaqSettings?: Partial<TaqueamentoSettings>;
 }
 
 interface GomoWizardWorkspaceProps {
@@ -224,7 +226,7 @@ export function GomoWizardWorkspace({
   const { token, user } = useAuth();
   const isLeque = initialConfig.mode === 'leque';
   const activeSteps = isLeque ? LEQUE_STEPS : GOMO_STEPS;
-  const [step, setStep] = useState<WizardStep>('measures');
+  const [step, setStep] = useState<WizardStep>(() => initialConfig.initialStep || 'measures');
 
   // Step 1: Measures
   const [projectName, setProjectName] = useState(initialConfig.projectName || initialConfig.mold.name);
@@ -240,6 +242,7 @@ export function GomoWizardWorkspace({
     ...createDefaultTaqueamentoSettings(),
     smooth: Boolean(initialConfig.initialSmooth),
     bainhaTacoCm: initialConfig.mode === 'leque' ? 0 : 0.5,
+    ...(initialConfig.initialTaqSettings || {}),
   }));
   const [editingModules, setEditingModules] = useState(false);
   const [patternEditorOpen, setPatternEditorOpen] = useState(false);

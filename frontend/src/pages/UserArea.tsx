@@ -431,7 +431,12 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       ) : activeId === 'bandeiras' ? (
         <BandeiraWorkspace initialFile={imageHandoff} onInitialFileConsumed={() => setImageHandoff(null)} />
       ) : activeId === 'projetos-balao' ? (
-        <BalaoProjetoWorkspace />
+        <BalaoProjetoWorkspace
+          onCreateMold={(config) => {
+            setGomoWizardConfig(config);
+            setActiveId('plotter-tacos');
+          }}
+        />
       ) : activeId === 'acabamento-lanternagem-bojo' ? (
         <LanternagemBojoWorkspace projectId={lanternaProjectId} />
       ) : activeId === 'acabamento-biscoito-golfier' ? (

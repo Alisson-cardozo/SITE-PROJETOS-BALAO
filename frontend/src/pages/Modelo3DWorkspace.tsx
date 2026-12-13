@@ -1390,6 +1390,7 @@ export function Modelo3DWorkspace({
   const [appliedLanternaLabel, setAppliedLanternaLabel] = useState<string | null>(() => draft3D?.appliedLanternaLabel ?? null);
   const [lanternaBalloonHeightM, setLanternaBalloonHeightM] = useState<number>(12);
   const [lanternaShowWireGrid, setLanternaShowWireGrid] = useState<boolean>(true);
+  const [lanternaShape, setLanternaShape] = useState<'lanterna' | 'led'>('lanterna');
   const [lanternaSpacingCmInfo, setLanternaSpacingCmInfo] = useState<number | null>(null);
   const [lanternaRowsInfo, setLanternaRowsInfo] = useState<number>(0);
 
@@ -1953,12 +1954,12 @@ export function Modelo3DWorkspace({
     const cellHWorld = skirtHeight / Math.max(1, grid.gridHeight);
     const cellAspect = cellHWorld / Math.max(1e-5, cellWWorld);
 
-    let pxW = Math.max(16, Math.min(36, Math.floor(3072 / Math.max(1, grid.gridWidth))));
-    let pxH = Math.max(16, Math.round(pxW * cellAspect));
-    if (pxH * grid.gridHeight > 3072) {
-      const shrink = 3072 / (pxH * grid.gridHeight);
-      pxH = Math.max(10, Math.floor(pxH * shrink));
-      pxW = Math.max(10, Math.floor(pxW * shrink));
+    let pxW = Math.max(18, Math.min(44, Math.floor(4096 / Math.max(1, grid.gridWidth))));
+    let pxH = Math.max(18, Math.round(pxW * cellAspect));
+    if (pxH * grid.gridHeight > 4096) {
+      const shrink = 4096 / (pxH * grid.gridHeight);
+      pxH = Math.max(12, Math.floor(pxH * shrink));
+      pxW = Math.max(12, Math.floor(pxW * shrink));
     }
 
     const canvas = document.createElement('canvas');
@@ -1987,12 +1988,13 @@ export function Modelo3DWorkspace({
       ctx.stroke();
     }
 
-    // Desenha cada lanterna sem distorcao (formato de copinho/lanterna real centralizado na celula)
+    // Desenha cada lanterna sem distorcao (copinho tradicional ou redondinha igual LED)
     const iconUnit = Math.min(pxW, pxH);
     const lanternW = Math.max(4, iconUnit * 0.64);
     const lanternH = Math.max(5, iconUnit * 0.74);
     const capW = Math.max(3, lanternW * 0.72);
     const capH = Math.max(2, lanternH * 0.2);
+    const ledRadius = Math.max(3.2, iconUnit * 0.34);
 
     for (let y = 0; y < grid.gridHeight; y++) {
       for (let x = 0; x < grid.gridWidth; x++) {
@@ -2000,11 +2002,36 @@ export function Modelo3DWorkspace({
         if (!hex || hex.toLowerCase() === '#000000') continue;
         const cx = x * pxW + pxW / 2;
         const cy = y * pxH + pxH / 2;
-        ctx.fillStyle = hex;
-        // Corpo da lanterna
-        ctx.fillRect(cx - lanternW / 2, cy - lanternH / 2 + capH * 0.5, lanternW, lanternH - capH * 0.5);
-        // Chapéu/tampa superior da lanterna
-        ctx.fillRect(cx - capW / 2, cy - lanternH / 2, capW, capH);
+
+        if (lanternaShape === 'led') {
+          // Halo suave ao redor da bolinha LED
+          ctx.save();
+          ctx.globalAlpha = 0.42;
+          ctx.strokeStyle = hex;
+          ctx.lineWidth = Math.max(1.2, ledRadius * 0.28);
+          ctx.beginPath();
+          ctx.arc(cx, cy, ledRadius * 1.12, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // Bolinha redonda do LED
+          ctx.fillStyle = hex;
+          ctx.beginPath();
+          ctx.arc(cx, cy, ledRadius, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Ponto luminoso central do LED
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+          ctx.beginPath();
+          ctx.arc(cx - ledRadius * 0.14, cy - ledRadius * 0.14, ledRadius * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = hex;
+          // Corpo da lanterna
+          ctx.fillRect(cx - lanternW / 2, cy - lanternH / 2 + capH * 0.5, lanternW, lanternH - capH * 0.5);
+          // Chapeu/tampa superior da lanterna
+          ctx.fillRect(cx - capW / 2, cy - lanternH / 2, capW, capH);
+        }
       }
     }
 
@@ -2024,14 +2051,14 @@ export function Modelo3DWorkspace({
       map: texture,
       transparent: true,
       side: THREE.DoubleSide,
-      alphaTest: 0.35,
+      alphaTest: lanternaShape === 'led' ? 0.25 : 0.35,
     });
 
     const mesh = new THREE.Mesh(skirtGeometry, material);
     mesh.position.y = ringWorldY - skirtHeight / 2;
     scene.add(mesh);
     lanternaMeshRef.current = mesh;
-  }, [lanternaBalloonHeightM, lanternaShowWireGrid]);
+  }, [lanternaBalloonHeightM, lanternaShowWireGrid, lanternaShape]);
 
   // Effect B: Rebuild geometry when selectedMoldKey or data changes
   useEffect(() => {
@@ -3132,6 +3159,45 @@ export function Modelo3DWorkspace({
                       />
                       Mostrar grade branca (fios da lanternagem)
                     </label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 2 }}>
+                      <span style={{ fontSize: '0.74rem', color: '#cbd5e1', fontWeight: 600 }}>
+                        Formato da lanterna:
+                      </span>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setLanternaShape('lanterna')}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 7,
+                            border: lanternaShape === 'lanterna' ? '1px solid #38bdf8' : '1px solid #334155',
+                            background: lanternaShape === 'lanterna' ? 'rgba(56, 189, 248, 0.2)' : '#0f172a',
+                            color: lanternaShape === 'lanterna' ? '#bae6fd' : '#94a3b8',
+                            fontSize: '0.76rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Copinho (Tradicional)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLanternaShape('led')}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: 7,
+                            border: lanternaShape === 'led' ? '1px solid #34d399' : '1px solid #334155',
+                            background: lanternaShape === 'led' ? 'rgba(16, 185, 129, 0.22)' : '#0f172a',
+                            color: lanternaShape === 'led' ? '#d1fae5' : '#94a3b8',
+                            fontSize: '0.76rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Redondinha (LED)
+                        </button>
+                      </div>
+                    </div>
                   </div>
                   <button type="button" className="mold-secondary-button" onClick={handleRemoveLanterna}>
                     <RotateCcw size={16} />

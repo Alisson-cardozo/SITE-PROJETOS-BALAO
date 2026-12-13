@@ -277,10 +277,11 @@ final class UserService
      * COALESCE mantem o valor atual em vez de zerar a restricao de quem ja
      * tinha um plano especifico.
      */
-    public function grantAccess(int $userId, int $days, ?int $planoId = null, bool $updatePlano = true): void
+    public function grantAccess(int $userId, int $amount, ?int $planoId = null, bool $updatePlano = true, string $unit = 'DAY'): void
     {
-        $sql = "UPDATE users SET status = 'active', access_started_at = NOW(), access_expires_at = DATE_ADD(NOW(), INTERVAL :days DAY)";
-        $params = ['id' => $userId, 'days' => $days];
+        $intervalUnit = strtoupper($unit) === 'HOUR' ? 'HOUR' : 'DAY';
+        $sql = "UPDATE users SET status = 'active', access_started_at = NOW(), access_expires_at = DATE_ADD(NOW(), INTERVAL :amount {$intervalUnit})";
+        $params = ['id' => $userId, 'amount' => $amount];
 
         if ($updatePlano) {
             $sql .= ", plano_id = :plano_id";

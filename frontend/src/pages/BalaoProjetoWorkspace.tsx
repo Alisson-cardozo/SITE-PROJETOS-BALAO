@@ -17,6 +17,7 @@ import {
   Grid3x3,
   Hand,
   Layers,
+  LayoutGrid,
   Loader2,
   Mail,
   Maximize2,
@@ -26,6 +27,7 @@ import {
   Palette,
   Redo2,
   Repeat,
+  Ruler,
   Save,
   Sparkles,
   Square,
@@ -72,6 +74,15 @@ import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfEx
 import { numericFieldProps } from '../lib/numericInput';
 import { ApiError, sendPlotterEmail } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
+import { MoldCatalogPickerModal } from '../components/MoldCatalogPickerModal';
+import {
+  buildMoldCatalogIndex,
+  loadMoldCatalogData,
+  type MoldDataEntry,
+  type MoldOption,
+} from '../lib/moldCatalog';
+import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 import './BalaoProjetoWorkspace.css';
 
 const BalaoProjeto3DPreview = lazy(() =>
@@ -124,7 +135,11 @@ function generateId(): string {
   return `bp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function BalaoProjetoWorkspace() {
+export interface BalaoProjetoWorkspaceProps {
+  onCreateMold?: (config: GomoWizardInitialConfig) => void;
+}
+
+export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspaceProps = {}) {
   const { token, user } = useAuth();
 
   // Tela atual: configuracao inicial, editor de pintura ou galeria salva local
@@ -238,6 +253,21 @@ export function BalaoProjetoWorkspace() {
   const [sendingMail, setSendingMail] = useState(false);
   const [mailError, setMailError] = useState<string | null>(null);
   const [mailSuccess, setMailSuccess] = useState<string | null>(null);
+
+  // Criar Molde com este Projeto (antes de exportar)
+  const [createMoldOpen, setCreateMoldOpen] = useState(false);
+  const [createMoldPickerOpen, setCreateMoldPickerOpen] = useState(false);
+  const [moldCatalogData, setMoldCatalogData] = useState<Record<string, MoldDataEntry> | null>(null);
+  const [moldCatalogList, setMoldCatalogList] = useState<MoldOption[]>([]);
+  const [moldCatalogByCategory, setMoldCatalogByCategory] = useState<Record<string, MoldOption[]>>({});
+  const [loadingMoldCatalog, setLoadingMoldCatalog] = useState(false);
+  const [moldCatalogError, setMoldCatalogError] = useState<string | null>(null);
+  const [moldLengthCm, setMoldLengthCm] = useState(500);
+  const [moldGomos, setMoldGomos] = useState(25);
+  const [moldColsPerGomo, setMoldColsPerGomo] = useState(8);
+  const [moldSeamCm, setMoldSeamCm] = useState(1);
+  const [moldTacoSeamCm, setMoldTacoSeamCm] = useState(0.5);
+  const [moldScaleFitMode, setMoldScaleFitMode] = useState<'fit-rows' | 'exact-taco'>('fit-rows');
 
   // Refs do canvas e gestos
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1785,6 +1815,108 @@ export function BalaoProjetoWorkspace() {
     }
   }
 
+  async function openCreateMoldModal() {
+    const projectHeightCm = Math.max(10, gridHeight * Math.max(1, tacoSizeCm));
+    const defaultLength = mode === 'balao' ? Math.max(50, tamanhoBalaoCm) : 500;
+    const inferredGomos =
+      mode === 'balao'
+        ? Math.max(4, gomos)
+        : customGridEnabled && customGridCols > 0 && gridWidth >= customGridCols && gridWidth % customGridCols === 0
+          ? Math.max(4, Math.min(120, Math.round(gridWidth / customGridCols)))
+          : 24;
+    const inferredCols =
+      mode === 'balao'
+        ? Math.max(1, tacosPorGomo)
+        : Math.max(1, Math.min(100, Math.round(gridWidth / Math.max(4, inferredGomos))));
+
+    setMoldLengthCm(defaultLength);
+    setMoldGomos(inferredGomos);
+    setMoldColsPerGomo(inferredCols);
+    setMoldSeamCm(1);
+    setMoldTacoSeamCm(0.5);
+    setMoldScaleFitMode(projectHeightCm < defaultLength * 0.92 ? 'exact-taco' : 'fit-rows');
+    setCreateMoldOpen(true);
+
+    if (!moldCatalogData) {
+      setLoadingMoldCatalog(true);
+      setMoldCatalogError(null);
+      try {
+        const data = await loadMoldCatalogData();
+        setMoldCatalogData(data);
+        const { list, byCategory } = buildMoldCatalogIndex(data);
+        setMoldCatalogList(list);
+        setMoldCatalogByCategory(byCategory);
+        if (!selected3dMoldKey || !data[selected3dMoldKey]) {
+          const fallback = data['Piao3'] ? 'Piao3' : (list[0]?.key ?? '');
+          if (fallback) setSelected3dMoldKey(fallback);
+        }
+      } catch (err) {
+        setMoldCatalogError(err instanceof Error ? err.message : 'Erro ao carregar modelos de molde.');
+      } finally {
+        setLoadingMoldCatalog(false);
+      }
+    }
+  }
+
+  function handleConfirmCreateMold() {
+    if (!onCreateMold || !moldCatalogData) return;
+    const entry = moldCatalogData[selected3dMoldKey];
+    if (!entry) {
+      setMoldCatalogError('Selecione um modelo de molde antes de continuar.');
+      return;
+    }
+    const foundMeta = moldCatalogList.find((m) => m.key === selected3dMoldKey);
+    const safeLengthCm = Math.max(50, Math.min(5000, Number(moldLengthCm) || 500));
+    const safeGomos = Math.max(4, Math.min(120, Math.round(Number(moldGomos) || 24)));
+    const safeCols = Math.max(1, Math.min(100, Math.round(Number(moldColsPerGomo) || 4)));
+    const safeRows = Math.max(1, Math.min(2000, gridHeight || 100));
+    const safeSeamCm = Math.max(0, Math.min(5, Number(moldSeamCm) || 0));
+    const safeTacoSeamCm = Math.max(0, Math.min(3, Number(moldTacoSeamCm) || 0));
+    const projectHeightCm = safeRows * Math.max(0.5, tacoSizeCm);
+
+    const keepExactTaco = moldScaleFitMode === 'exact-taco' && projectHeightCm < safeLengthCm - 1;
+    const activeLenCm = keepExactTaco ? projectHeightCm : safeLengthCm;
+    const tipBlankCm = keepExactTaco ? Math.max(0, Math.min(safeLengthCm * 0.8, safeLengthCm - projectHeightCm)) : 0;
+    const tacoHeightCm = keepExactTaco
+      ? Math.max(0.5, tacoSizeCm)
+      : Math.max(0.5, Number((safeLengthCm / safeRows).toFixed(4)));
+
+    setCreateMoldOpen(false);
+    onCreateMold({
+      mold: {
+        key: selected3dMoldKey,
+        name: foundMeta?.name || entry.name || selected3dMoldKey,
+        category: foundMeta?.category || 'Modelado',
+        perimeter: entry.perimeter,
+        heightAcum: entry.heightAcum,
+        dist: entry.dist,
+      },
+      projectName: nome.trim() || foundMeta?.name || selected3dMoldKey,
+      comprimentoRealCm: safeLengthCm,
+      gomos: safeGomos,
+      bainhaLateralCm: safeSeamCm,
+      mode: 'gomo',
+      initialSmooth: false,
+      initialStep: 'tacos',
+      initialTaqSettings: {
+        method: 'free',
+        smooth: false,
+        tacoHeightCm,
+        bainhaTacoCm: safeTacoSeamCm,
+        rowsCountOverride: safeRows,
+        tipBlankCm,
+        freeModules: [
+          {
+            id: 'm1',
+            heightCm: activeLenCm,
+            tacoHeightCm,
+            cols: safeCols,
+          },
+        ],
+      },
+    });
+  }
+
   const realWidthCm = gridWidth * tacoSizeCm;
   const realHeightCm = gridHeight * tacoSizeCm;
   const plannedRealWidthCm = plannedSize.width * tacoSizeCm;
@@ -1868,6 +2000,12 @@ export function BalaoProjetoWorkspace() {
                 {saving ? <Loader2 size={15} className="mold-import-spinner" /> : <Save size={15} />}
                 Salvar
               </button>
+              {onCreateMold ? (
+                <button type="button" className="mold-import-button" onClick={() => void openCreateMoldModal()}>
+                  <Ruler size={15} />
+                  Criar Molde
+                </button>
+              ) : null}
               <button type="button" className="mold-import-button" onClick={() => setClientPreviewOpen(true)}>
                 <Eye size={15} />
                 Ver p/ Cliente
@@ -2646,6 +2784,9 @@ export function BalaoProjetoWorkspace() {
                     gridHeight={gridHeight}
                     gomos={gomos}
                     tacosPorGomo={tacosPorGomo}
+                    tacoSizeCm={tacoSizeCm}
+                    tamanhoBalaoCm={tamanhoBalaoCm}
+                    backgroundColor={backgroundColor}
                     mode={mode}
                     selectedMoldKey={selected3dMoldKey}
                     onChangeMoldKey={setSelected3dMoldKey}
@@ -3056,6 +3197,33 @@ export function BalaoProjetoWorkspace() {
 
             {inspectorTab === 'exportar' ? (
               <>
+                {onCreateMold ? (
+                  <div
+                    className="bp-subcard"
+                    style={{
+                      borderColor: 'rgba(56, 189, 248, 0.42)',
+                      background: 'linear-gradient(145deg, rgba(14, 165, 233, 0.12), rgba(15, 23, 42, 0.88))',
+                    }}
+                  >
+                    <h4 className="bp-subcard-title" style={{ color: '#bae6fd' }}>
+                      0. Criar Molde deste Projeto
+                    </h4>
+                    <p style={{ margin: 0, fontSize: '0.76rem', color: '#cbd5e1', lineHeight: 1.4 }}>
+                      Antes de exportar, escolha o modelo do balão (ex.: <strong>{selected3dMoldKey}</strong>) e gere o
+                      molde oficial já com a quantidade de tacos ({gridHeight} subindo) e a escala do projeto.
+                    </p>
+                    <button
+                      type="button"
+                      className="mold-save-button"
+                      style={{ background: 'linear-gradient(135deg, #0284c7, #2563eb)' }}
+                      onClick={() => void openCreateMoldModal()}
+                    >
+                      <Ruler size={15} />
+                      Escolher Modelo e Criar Molde
+                    </button>
+                  </div>
+                ) : null}
+
                 <label className="auth-field" style={{ margin: 0 }}>
                   <span>Nome do projeto</span>
                   <input type="text" value={nome} onChange={(e) => setNome(e.target.value)} />
@@ -3479,6 +3647,213 @@ export function BalaoProjetoWorkspace() {
               </div>
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {createMoldOpen && colors ? (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 120,
+            background: 'rgba(2, 6, 23, 0.86)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 18,
+          }}
+          onClick={() => setCreateMoldOpen(false)}
+        >
+          <div
+            style={{
+              width: 'min(620px, 100%)',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              background: '#0f172a',
+              border: '1px solid #1e293b',
+              borderRadius: 16,
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <h3 style={{ margin: 0, color: '#f8fafc', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Ruler size={18} color="#38bdf8" />
+                  Criar Molde na Escala do Projeto
+                </h3>
+                <p style={{ margin: '3px 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
+                  Escolha o modelo e confirme a escala. O molde será criado com seus tacos e medidas prontos para o plotter.
+                </p>
+              </div>
+              <button type="button" className="mold-import-button" onClick={() => setCreateMoldOpen(false)}>
+                <X size={14} />
+                Fechar
+              </button>
+            </div>
+
+            {loadingMoldCatalog ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 14, color: '#94a3b8' }}>
+                <Loader2 size={16} className="mold-import-spinner" />
+                Carregando catálogo oficial de moldes...
+              </div>
+            ) : null}
+
+            {moldCatalogError ? <p className="mold-import-error">{moldCatalogError}</p> : null}
+
+            {/* Card do modelo escolhido */}
+            <div className="bp-subcard" style={{ gap: 10 }}>
+              <h4 className="bp-subcard-title">1. Modelo do Molde</h4>
+              <button
+                type="button"
+                className="bp-3d-model-trigger"
+                onClick={() => setCreateMoldPickerOpen(true)}
+                disabled={loadingMoldCatalog || !moldCatalogData}
+              >
+                <div className="bp-3d-model-mini-thumb">
+                  {moldCatalogData?.[selected3dMoldKey] ? (
+                    <BalloonThumbSvg
+                      id={`bp-cm-${selected3dMoldKey}`}
+                      perimeter={moldCatalogData[selected3dMoldKey].perimeter}
+                      heightAcum={moldCatalogData[selected3dMoldKey].heightAcum}
+                    />
+                  ) : (
+                    <Box size={20} color="#64748b" />
+                  )}
+                </div>
+                <div className="bp-3d-model-trigger-info">
+                  <span>Modelo selecionado</span>
+                  <strong>
+                    {moldCatalogList.find((m) => m.key === selected3dMoldKey)?.name || selected3dMoldKey}
+                  </strong>
+                  <small>
+                    {moldCatalogList.find((m) => m.key === selected3dMoldKey)?.category || 'Catálogo Oficial'}
+                  </small>
+                </div>
+                <span className="bp-3d-model-trigger-btn">
+                  <LayoutGrid size={14} />
+                  Escolher Modelo ({moldCatalogList.length})
+                </span>
+              </button>
+            </div>
+
+            {/* Escala e quantidade de tacos */}
+            <div className="bp-subcard" style={{ gap: 10 }}>
+              <h4 className="bp-subcard-title">2. Escala, Gomos e Quantidade de Tacos</h4>
+              <div className="bp-preset-chips">
+                {BALLOON_SIZE_PRESETS_CM.map((cm) => (
+                  <button
+                    key={cm}
+                    type="button"
+                    className={`bp-chip-btn ${moldLengthCm === cm ? 'active' : ''}`}
+                    onClick={() => setMoldLengthCm(cm)}
+                  >
+                    {cm / 100}m
+                  </button>
+                ))}
+              </div>
+              <div className="bp-fields-grid">
+                <label className="auth-field" style={{ margin: 0 }}>
+                  <span>Comprimento do gomo (cm)</span>
+                  <input
+                    type="number"
+                    min={50}
+                    max={5000}
+                    {...numericFieldProps(moldLengthCm, (v) => setMoldLengthCm(v), 50)}
+                  />
+                </label>
+                <label className="auth-field" style={{ margin: 0 }}>
+                  <span>Quantidade de gomos</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={120}
+                    {...numericFieldProps(moldGomos, setMoldGomos, 4)}
+                  />
+                </label>
+                <label className="auth-field" style={{ margin: 0 }}>
+                  <span>Tacos na largura (por gomo)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    {...numericFieldProps(moldColsPerGomo, setMoldColsPerGomo, 1)}
+                  />
+                </label>
+                <label className="auth-field" style={{ margin: 0 }}>
+                  <span>Tacos subindo (do projeto)</span>
+                  <input type="text" value={`${gridHeight} fileiras (taco ${tacoSizeCm} cm)`} readOnly />
+                </label>
+                <label className="auth-field" style={{ margin: 0 }}>
+                  <span>Bainha lateral gomo (cm)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    step={0.1}
+                    {...numericFieldProps(moldSeamCm, (v) => setMoldSeamCm(v), 0)}
+                  />
+                </label>
+                <label className="auth-field" style={{ margin: 0 }}>
+                  <span>Bainha do taco (cm)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={3}
+                    step={0.1}
+                    {...numericFieldProps(moldTacoSeamCm, (v) => setMoldTacoSeamCm(v), 0)}
+                  />
+                </label>
+              </div>
+
+              <div className="bp-preset-chips">
+                <button
+                  type="button"
+                  className={`bp-chip-btn ${moldScaleFitMode === 'fit-rows' ? 'active' : ''}`}
+                  onClick={() => setMoldScaleFitMode('fit-rows')}
+                >
+                  Cobrir 100% ({gridHeight} tacos em {(moldLengthCm / 100).toFixed(2).replace('.', ',')}m)
+                </button>
+                <button
+                  type="button"
+                  className={`bp-chip-btn ${moldScaleFitMode === 'exact-taco' ? 'active' : ''}`}
+                  onClick={() => setMoldScaleFitMode('exact-taco')}
+                >
+                  Taco fixo {tacoSizeCm} cm ({((gridHeight * tacoSizeCm) / 100).toFixed(2).replace('.', ',')}m + folga)
+                </button>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="mold-import-button" onClick={() => setCreateMoldOpen(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="mold-save-button"
+                disabled={loadingMoldCatalog || !moldCatalogData?.[selected3dMoldKey]}
+                onClick={handleConfirmCreateMold}
+              >
+                <Ruler size={15} />
+                Utilizar e Criar Molde
+              </button>
+            </div>
+          </div>
+
+          <MoldCatalogPickerModal
+            open={createMoldPickerOpen}
+            title="Escolha o Modelo para Criar o Molde"
+            subtitle={`Selecione entre ${moldCatalogList.length} modelos oficiais para gerar o molde na escala do projeto.`}
+            modelsData={moldCatalogData}
+            modelsList={moldCatalogList}
+            modelsByCategory={moldCatalogByCategory}
+            selectedMoldKey={selected3dMoldKey}
+            onSelect={setSelected3dMoldKey}
+            onClose={() => setCreateMoldPickerOpen(false)}
+          />
         </div>
       ) : null}
     </div>

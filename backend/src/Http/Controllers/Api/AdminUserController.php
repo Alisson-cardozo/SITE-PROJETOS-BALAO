@@ -123,9 +123,17 @@ final class AdminUserController
             return $target;
         }
 
-        $days = $request->input('days');
-        if (!is_numeric($days) || (int) $days < 1 || (int) $days > 3650) {
-            return Response::json(['error' => 'Informe uma quantidade de dias valida (1 a 3650).'], 422);
+        $unitRaw = strtolower(trim((string) $request->input('unit', 'days')));
+        $isHours = ($unitRaw === 'hours' || $unitRaw === 'hour');
+        $rawDuration = $isHours ? $request->input('hours', $request->input('days')) : $request->input('days');
+        $maxVal = $isHours ? (24 * 365) : 3650;
+
+        if (!is_numeric($rawDuration) || (int) $rawDuration < 1 || (int) $rawDuration > $maxVal) {
+            return Response::json([
+                'error' => $isHours
+                    ? "Informe uma quantidade de horas valida (1 a {$maxVal})."
+                    : 'Informe uma quantidade de dias valida (1 a 3650).'
+            ], 422);
         }
 
         // Se no corpo vier a informacao de plano_id
@@ -137,7 +145,7 @@ final class AdminUserController
             $updatePlano = true;
         }
 
-        $this->users->grantAccess((int) $target['id'], (int) $days, $planoId, $updatePlano);
+        $this->users->grantAccess((int) $target['id'], (int) $rawDuration, $planoId, $updatePlano, $isHours ? 'HOUR' : 'DAY');
         // Liberar acesso tira o e-mail da blocklist (caso estivesse bloqueado).
         $this->users->unblockEmail((string) $target['email']);
 

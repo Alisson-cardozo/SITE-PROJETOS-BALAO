@@ -8698,7 +8698,13 @@ svg {
   letter-spacing: 0.4px;
   font-weight: 700;
 }
-.admin-meta-item strong { font-size: 13.5px; color: #e2e8f0; font-weight: 600; }
+.admin-meta-item strong {
+  font-size: 13.5px;
+  color: #e2e8f0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .admin-own-account { color: #718096; font-size: 13px; font-style: italic; }
 @media (max-width: 640px) {
   .admin-user-card { padding: 14px; }

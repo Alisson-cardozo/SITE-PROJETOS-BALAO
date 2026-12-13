@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Trash2, Users, CheckCircle2, Clock, Search, Filter } from 'lucide-react';
+import { Loader2, Trash2, Users, CheckCircle2, Clock, Search, Filter, Gift, Crown, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { isExpired } from '../lib/access';
 import { useAuth } from '../lib/auth';
@@ -17,18 +17,24 @@ function formatCurrency(value: number): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 }
 
+function formatExpiryPreview(amount: number, unit: 'hours' | 'days'): string {
+  const safe = Math.max(1, Math.round(amount || 1));
+  const ms = unit === 'hours' ? safe * 3600_000 : safe * 86_400_000;
+  const d = new Date(Date.now() + ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} às ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function UserRowActions({
   target,
-  planos,
   onChanged,
+  onOpenAccessModal,
 }: {
   target: User;
-  planos: Plano[];
   onChanged: (updated: User) => void;
+  onOpenAccessModal: (user: User, tab: 'plan' | 'trial') => void;
 }) {
   const { token } = useAuth();
-  const [days, setDays] = useState('30');
-  const [selectedPlanoOption, setSelectedPlanoOption] = useState('keep'); // 'keep' | 'manual' | ID_DO_PLANO
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,18 +70,6 @@ function UserRowActions({
     }
   };
 
-  const handlePlanoChange = (val: string) => {
-    setSelectedPlanoOption(val);
-    if (val === 'keep' || val === 'manual') {
-      setDays('30');
-    } else {
-      const p = planos.find(x => x.id === Number(val));
-      if (p) {
-        setDays(String(p.dias_acesso));
-      }
-    }
-  };
-
   const isBlocked = target.status === 'blocked';
   const handleToggleBlock = async () => {
     if (!token) return;
@@ -103,33 +97,6 @@ function UserRowActions({
       onChanged(response.data);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Nao foi possivel remover o acesso.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleGrantAccess = async () => {
-    if (!token) return;
-    const parsedDays = Number(days);
-    if (!parsedDays || parsedDays < 1) {
-      setError('Informe a quantidade de dias.');
-      return;
-    }
-    setError(null);
-    setBusy(true);
-
-    try {
-      let planoIdToSend: number | null | undefined = undefined;
-      if (selectedPlanoOption === 'manual') {
-        planoIdToSend = null;
-      } else if (selectedPlanoOption !== 'keep') {
-        planoIdToSend = Number(selectedPlanoOption);
-      }
-
-      const response = await api.adminGrantAccess(target.id, parsedDays, token, planoIdToSend);
-      onChanged(response.data);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Nao foi possivel liberar o acesso.');
     } finally {
       setBusy(false);
     }
@@ -278,102 +245,76 @@ function UserRowActions({
   return (
     <div className="admin-user-actions" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
       <div className="admin-user-actions-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-        {locked ? (
-          <>
-            {/* Seletor do Plano para liberar */}
-            <select
-              value={selectedPlanoOption}
-              onChange={(e) => handlePlanoChange(e.target.value)}
-              style={{
-                padding: '6px 8px',
-                borderRadius: '6px',
-                border: '1px solid #2d3748',
-                backgroundColor: '#1a202c',
-                color: '#fff',
-                fontSize: '13px',
-                cursor: 'pointer',
-                outline: 'none',
-                maxWidth: '180px'
-              }}
-            >
-              <option value="keep">Manter Plano Atual</option>
-              <option value="manual">Sem Plano / Manual</option>
-              {planos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nome} ({formatCurrency(p.valor)})
-                </option>
-              ))}
-            </select>
+        <button
+          type="button"
+          onClick={() => onOpenAccessModal(target, 'plan')}
+          disabled={busy}
+          style={{
+            backgroundColor: '#2563eb',
+            color: '#fff',
+            border: 'none',
+            padding: '7px 13px',
+            borderRadius: '7px',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontWeight: 600,
+            fontSize: '13px',
+          }}
+          title="Escolher qual plano liberar e por quantos dias"
+        >
+          <Crown size={14} />
+          {locked ? 'Liberar Plano' : 'Trocar / Renovar Plano'}
+        </button>
 
-            {/* Input de Dias */}
-            <input
-              type="number"
-              min={1}
-              max={3650}
-              value={days}
-              onChange={(e) => setDays(e.target.value)}
-              className="admin-user-days-input"
-              style={{
-                width: '60px',
-                padding: '6px 8px',
-                borderRadius: '6px',
-                border: '1px solid #2d3748',
-                backgroundColor: '#1a202c',
-                color: '#fff',
-                textAlign: 'center',
-                fontSize: '13px'
-              }}
-              title="Quantidade de dias de acesso"
-            />
-            <button
-              type="button"
-              className="mold-secondary-button"
-              onClick={() => void handleGrantAccess()}
-              disabled={busy}
-              style={{
-                backgroundColor: '#3182ce',
-                color: '#fff',
-                border: 'none',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 500,
-                fontSize: '13px'
-              }}
-            >
-              {busy ? <Loader2 size={12} className="mold-import-spinner" /> : null}
-              Liberar
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => void handleRevokeAccess()}
-              disabled={busy}
-              style={{
-                backgroundColor: '#dd6b20',
-                color: '#fff',
-                border: 'none',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 500,
-                fontSize: '13px'
-              }}
-              title="Deixa o cliente sem as abas, como se não tivesse pago (ele ainda consegue logar)"
-            >
-              {busy ? <Loader2 size={12} className="mold-import-spinner" /> : null}
-              Remover acesso
-            </button>
-          </>
-        )}
+        <button
+          type="button"
+          onClick={() => onOpenAccessModal(target, 'trial')}
+          disabled={busy}
+          style={{
+            backgroundColor: '#059669',
+            color: '#fff',
+            border: 'none',
+            padding: '7px 13px',
+            borderRadius: '7px',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+            fontWeight: 600,
+            fontSize: '13px',
+          }}
+          title="Liberar teste grátis escolhendo horas ou dias"
+        >
+          <Gift size={14} />
+          Teste Grátis
+        </button>
+
+        {!locked ? (
+          <button
+            type="button"
+            onClick={() => void handleRevokeAccess()}
+            disabled={busy}
+            style={{
+              backgroundColor: '#dd6b20',
+              color: '#fff',
+              border: 'none',
+              padding: '7px 12px',
+              borderRadius: '7px',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontWeight: 500,
+              fontSize: '13px',
+            }}
+            title="Deixa o cliente sem as abas, como se não tivesse pago (ele ainda consegue logar)"
+          >
+            {busy ? <Loader2 size={12} className="mold-import-spinner" /> : null}
+            Remover acesso
+          </button>
+        ) : null}
 
         {/* Bloquear / Desbloquear (por conta + e-mail) — vale pra qualquer cliente */}
         <button
@@ -499,6 +440,88 @@ export function AdminUsersPage() {
   const [blockInput, setBlockInput] = useState('');
   const [blockBusy, setBlockBusy] = useState(false);
   const [blockErr, setBlockErr] = useState<string | null>(null);
+
+  // Modal tranquilo de Liberar Plano ou Teste Grátis
+  const [accessModal, setAccessModal] = useState<{ user: User; tab: 'plan' | 'trial' } | null>(null);
+  const [modalPlanoChoice, setModalPlanoChoice] = useState<string>('manual'); // 'manual' | 'keep' | String(plano.id)
+  const [planDays, setPlanDays] = useState<number>(30);
+  const [trialAmount, setTrialAmount] = useState<number>(24);
+  const [trialUnit, setTrialUnit] = useState<'hours' | 'days'>('hours');
+  const [trialPlanoChoice, setTrialPlanoChoice] = useState<string>('manual');
+  const [modalBusy, setModalBusy] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const openAccessModal = (targetUser: User, tab: 'plan' | 'trial') => {
+    const activePlans = planos.filter((p) => p.ativo !== false);
+    const defaultPlan =
+      (targetUser.plano_id && planos.find((p) => p.id === targetUser.plano_id)) ||
+      activePlans[0] ||
+      planos[0] ||
+      null;
+
+    setModalPlanoChoice(defaultPlan ? String(defaultPlan.id) : 'manual');
+    setPlanDays(defaultPlan?.dias_acesso || 30);
+    setTrialPlanoChoice(defaultPlan ? String(defaultPlan.id) : 'manual');
+    setTrialAmount(24);
+    setTrialUnit('hours');
+    setModalError(null);
+    setAccessModal({ user: targetUser, tab });
+  };
+
+  const handleConfirmAccessModal = async () => {
+    if (!token || !accessModal) return;
+    const targetUser = accessModal.user;
+    setModalError(null);
+
+    const resolvePlanoId = (choice: string): number | null | undefined => {
+      if (choice === 'keep') return undefined;
+      if (choice === 'manual') return null;
+      const n = Number(choice);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+
+    setModalBusy(true);
+    try {
+      if (accessModal.tab === 'plan') {
+        const safeDays = Math.max(1, Math.min(3650, Math.round(Number(planDays) || 0)));
+        if (!safeDays) {
+          setModalError('Informe a quantidade de dias (1 a 3650).');
+          setModalBusy(false);
+          return;
+        }
+        const res = await api.adminGrantAccess(
+          targetUser.id,
+          safeDays,
+          token,
+          resolvePlanoId(modalPlanoChoice),
+          { unit: 'days' }
+        );
+        handleRowChanged(res.data);
+        setAccessModal(null);
+      } else {
+        const maxVal = trialUnit === 'hours' ? 24 * 365 : 3650;
+        const safeAmount = Math.max(1, Math.min(maxVal, Math.round(Number(trialAmount) || 0)));
+        if (!safeAmount) {
+          setModalError('Informe o tempo do teste grátis.');
+          setModalBusy(false);
+          return;
+        }
+        const res = await api.adminGrantAccess(
+          targetUser.id,
+          safeAmount,
+          token,
+          resolvePlanoId(trialPlanoChoice),
+          trialUnit === 'hours' ? { unit: 'hours', hours: safeAmount } : { unit: 'days' }
+        );
+        handleRowChanged(res.data);
+        setAccessModal(null);
+      }
+    } catch (err) {
+      setModalError(err instanceof ApiError ? err.message : 'Não foi possível liberar o acesso.');
+    } finally {
+      setModalBusy(false);
+    }
+  };
 
   const loadBlocklist = useCallback(async () => {
     if (!token) return;
@@ -938,7 +961,6 @@ export function AdminUsersPage() {
                     }
 
               const emailOk = u.role === 'admin' || u.email_verified;
-              const valorPago = u.valor_pago ?? u.plano_valor;
 
               return (
                 <div key={u.id} className="admin-user-card">
@@ -985,7 +1007,16 @@ export function AdminUsersPage() {
                     <div className="admin-meta-item"><span>Rede (IP)</span><strong style={{ color: u.last_ip ? '#e2e8f0' : '#718096', fontFamily: 'monospace' }}>{u.last_ip || '—'}</strong></div>
                     <div className="admin-meta-item"><span>Papel</span><strong style={{ color: u.role === 'admin' ? '#ecc94b' : '#e2e8f0' }}>{u.role === 'admin' ? 'Administrador' : 'Usuário'}</strong></div>
                     <div className="admin-meta-item"><span>Plano atual</span><strong>{u.plano_nome || 'Nenhum'}</strong></div>
-                    <div className="admin-meta-item"><span>Valor pago</span><strong style={{ color: valorPago != null ? '#48bb78' : '#718096' }}>{valorPago != null ? formatCurrency(valorPago) : '—'}</strong></div>
+                    <div className="admin-meta-item">
+                      <span>Valor pago</span>
+                      <strong style={{ color: u.valor_pago != null ? '#48bb78' : u.status === 'active' && !isExp ? '#38bdf8' : '#718096' }}>
+                        {u.valor_pago != null
+                          ? formatCurrency(u.valor_pago)
+                          : u.status === 'active' && !isExp
+                            ? 'Liberado manual / Teste'
+                            : '—'}
+                      </strong>
+                    </div>
                     <div className="admin-meta-item"><span>Assinou em</span><strong>{u.access_started_at ? formatDataHora(u.access_started_at) : u.data_pagamento ? formatDataHora(u.data_pagamento) : '—'}</strong></div>
                     <div className="admin-meta-item"><span>Acesso até</span><strong>{u.access_expires_at ? formatDataHora(u.access_expires_at) : 'Sem limite'}</strong></div>
                     <div className="admin-meta-item"><span>Cadastrado em</span><strong>{formatDataHora(u.created_at)}</strong></div>
@@ -996,7 +1027,7 @@ export function AdminUsersPage() {
                     {u.id === currentUser?.id ? (
                       <span className="admin-own-account">Sua conta</span>
                     ) : (
-                      <UserRowActions target={u} planos={planos} onChanged={handleRowChanged} />
+                      <UserRowActions target={u} onChanged={handleRowChanged} onOpenAccessModal={openAccessModal} />
                     )}
                   </div>
                 </div>
@@ -1005,6 +1036,388 @@ export function AdminUsersPage() {
           </div>
         )}
       </div>
+
+      {accessModal ? (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 130,
+            background: 'rgba(2, 6, 23, 0.82)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => !modalBusy && setAccessModal(null)}
+        >
+          <div
+            style={{
+              width: 'min(560px, 100%)',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              background: '#0f172a',
+              border: '1px solid #1e293b',
+              borderRadius: 16,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, color: '#f8fafc', fontSize: '1.08rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {accessModal.tab === 'trial' ? <Gift size={18} color="#34d399" /> : <Crown size={18} color="#60a5fa" />}
+                  {accessModal.tab === 'trial' ? 'Liberar Teste Grátis' : 'Liberar Plano para o Cliente'}
+                </h3>
+                <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: '0.82rem' }}>
+                  Cliente: <strong style={{ color: '#e2e8f0' }}>{accessModal.user.name}</strong> ({accessModal.user.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !modalBusy && setAccessModal(null)}
+                style={{
+                  background: '#1e293b',
+                  border: '1px solid #334155',
+                  borderRadius: 8,
+                  color: '#cbd5e1',
+                  padding: '6px 10px',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <X size={15} />
+                Fechar
+              </button>
+            </div>
+
+            {/* Alternador entre Liberar Plano e Teste Grátis */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, background: '#0b1220', padding: 5, borderRadius: 10, border: '1px solid #1e293b' }}>
+              <button
+                type="button"
+                onClick={() => setAccessModal((prev) => (prev ? { ...prev, tab: 'plan' } : null))}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 8,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.84rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  background: accessModal.tab === 'plan' ? '#2563eb' : 'transparent',
+                  color: accessModal.tab === 'plan' ? '#fff' : '#94a3b8',
+                }}
+              >
+                <Crown size={15} />
+                Liberar Plano
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccessModal((prev) => (prev ? { ...prev, tab: 'trial' } : null))}
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 8,
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.84rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  background: accessModal.tab === 'trial' ? '#059669' : 'transparent',
+                  color: accessModal.tab === 'trial' ? '#fff' : '#94a3b8',
+                }}
+              >
+                <Gift size={15} />
+                Teste Grátis
+              </button>
+            </div>
+
+            {accessModal.tab === 'plan' ? (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#cbd5e1', textTransform: 'uppercase' }}>
+                    1. Escolha qual plano liberar
+                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    {planos.map((p) => {
+                      const active = modalPlanoChoice === String(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setModalPlanoChoice(String(p.id));
+                            if (p.dias_acesso > 0) setPlanDays(p.dias_acesso);
+                          }}
+                          style={{
+                            textAlign: 'left',
+                            padding: '11px 14px',
+                            borderRadius: 10,
+                            border: active ? '1.5px solid #3b82f6' : '1px solid #1e293b',
+                            background: active ? 'rgba(37, 99, 235, 0.16)' : '#111827',
+                            color: '#f8fafc',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 10,
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {p.nome}
+                              {p.carla_ia ? (
+                                <span style={{ fontSize: '0.68rem', padding: '2px 7px', borderRadius: 999, background: 'rgba(16, 185, 129, 0.2)', color: '#6ee7b7' }}>
+                                  IA Carla
+                                </span>
+                              ) : null}
+                            </div>
+                            <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: 2 }}>
+                              Duração padrão: {p.dias_acesso} dias · {p.abas.length} ferramenta(s)
+                            </div>
+                          </div>
+                          <strong style={{ color: '#93c5fd', fontSize: '0.92rem', whiteSpace: 'nowrap' }}>
+                            {formatCurrency(p.valor)}
+                          </strong>
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() => setModalPlanoChoice('manual')}
+                      style={{
+                        textAlign: 'left',
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        border: modalPlanoChoice === 'manual' ? '1.5px solid #3b82f6' : '1px solid #1e293b',
+                        background: modalPlanoChoice === 'manual' ? 'rgba(37, 99, 235, 0.16)' : '#111827',
+                        color: '#e2e8f0',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>Acesso Completo (Sem vínculo a plano)</div>
+                      <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: 2 }}>
+                        Libera todas as abas manualmente sem marcar nome/valor de plano pago.
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#cbd5e1', textTransform: 'uppercase' }}>
+                    2. Tempo de acesso (dias)
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {[7, 15, 30, 60, 90, 180, 365].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setPlanDays(d)}
+                        style={{
+                          padding: '6px 11px',
+                          borderRadius: 8,
+                          border: planDays === d ? '1px solid #60a5fa' : '1px solid #334155',
+                          background: planDays === d ? 'rgba(59, 130, 246, 0.25)' : '#111827',
+                          color: planDays === d ? '#dbeafe' : '#cbd5e1',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {d} dias
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={planDays}
+                      onChange={(e) => setPlanDays(Math.max(0, Number(e.target.value) || 0))}
+                      style={{
+                        width: 110,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #334155',
+                        background: '#0b1220',
+                        color: '#fff',
+                        fontSize: '0.9rem',
+                        fontWeight: 600,
+                      }}
+                    />
+                    <span style={{ color: '#94a3b8', fontSize: '0.82rem' }}>
+                      Válido até <strong style={{ color: '#93c5fd' }}>{formatExpiryPreview(planDays, 'days')}</strong>
+                    </span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#cbd5e1', textTransform: 'uppercase' }}>
+                    1. Escolha quanto tempo o teste grátis vai durar
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {[
+                      { label: '2 horas', amount: 2, unit: 'hours' as const },
+                      { label: '6 horas', amount: 6, unit: 'hours' as const },
+                      { label: '12 horas', amount: 12, unit: 'hours' as const },
+                      { label: '24 horas (1 dia)', amount: 24, unit: 'hours' as const },
+                      { label: '3 dias', amount: 3, unit: 'days' as const },
+                      { label: '7 dias', amount: 7, unit: 'days' as const },
+                      { label: '15 dias', amount: 15, unit: 'days' as const },
+                    ].map((preset) => {
+                      const active = trialAmount === preset.amount && trialUnit === preset.unit;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setTrialAmount(preset.amount);
+                            setTrialUnit(preset.unit);
+                          }}
+                          style={{
+                            padding: '7px 12px',
+                            borderRadius: 8,
+                            border: active ? '1px solid #34d399' : '1px solid #334155',
+                            background: active ? 'rgba(16, 185, 129, 0.24)' : '#111827',
+                            color: active ? '#d1fae5' : '#cbd5e1',
+                            fontSize: '0.8rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                    <input
+                      type="number"
+                      min={1}
+                      max={trialUnit === 'hours' ? 8760 : 3650}
+                      value={trialAmount}
+                      onChange={(e) => setTrialAmount(Math.max(0, Number(e.target.value) || 0))}
+                      style={{
+                        width: 100,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #334155',
+                        background: '#0b1220',
+                        color: '#fff',
+                        fontSize: '0.9rem',
+                        fontWeight: 600,
+                      }}
+                    />
+                    <select
+                      value={trialUnit}
+                      onChange={(e) => setTrialUnit(e.target.value === 'days' ? 'days' : 'hours')}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: '1px solid #334155',
+                        background: '#0b1220',
+                        color: '#fff',
+                        fontSize: '0.86rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <option value="hours">Horas</option>
+                      <option value="days">Dias</option>
+                    </select>
+                    <span style={{ color: '#94a3b8', fontSize: '0.82rem' }}>
+                      Expira em <strong style={{ color: '#6ee7b7' }}>{formatExpiryPreview(trialAmount, trialUnit)}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#cbd5e1', textTransform: 'uppercase' }}>
+                    2. Recursos liberados no teste
+                  </span>
+                  <select
+                    value={trialPlanoChoice}
+                    onChange={(e) => setTrialPlanoChoice(e.target.value)}
+                    style={{
+                      padding: '9px 11px',
+                      borderRadius: 8,
+                      border: '1px solid #334155',
+                      background: '#0b1220',
+                      color: '#fff',
+                      fontSize: '0.86rem',
+                    }}
+                  >
+                    {planos.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        Recursos do plano: {p.nome} ({p.abas.length} abas{p.carla_ia ? ' + IA Carla' : ''})
+                      </option>
+                    ))}
+                    <option value="manual">Acesso Completo (Todas as abas do sistema)</option>
+                  </select>
+                </div>
+              </>
+            )}
+
+            {modalError ? <p style={{ margin: 0, color: '#f87171', fontSize: '0.84rem' }}>{modalError}</p> : null}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 6, borderTop: '1px solid #1e293b' }}>
+              <button
+                type="button"
+                onClick={() => setAccessModal(null)}
+                disabled={modalBusy}
+                style={{
+                  background: '#1e293b',
+                  color: '#cbd5e1',
+                  border: '1px solid #334155',
+                  borderRadius: 8,
+                  padding: '9px 15px',
+                  fontSize: '0.86rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={modalBusy}
+                onClick={() => void handleConfirmAccessModal()}
+                style={{
+                  background: accessModal.tab === 'trial' ? '#059669' : '#2563eb',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: 8,
+                  padding: '9px 18px',
+                  fontSize: '0.88rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                {modalBusy ? <Loader2 size={15} className="mold-import-spinner" /> : accessModal.tab === 'trial' ? <Gift size={15} /> : <Crown size={15} />}
+                {accessModal.tab === 'trial' ? 'Liberar Teste Grátis Agora' : 'Confirmar e Liberar Plano'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

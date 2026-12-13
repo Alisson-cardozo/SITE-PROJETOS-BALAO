@@ -265,10 +265,20 @@ export const api = {
     request<{ ok: boolean }>('/admin/blocklist', { method: 'POST', body: { email, motivo }, token }),
   adminUnblockEmail: (email: string, token: string) =>
     request<{ ok: boolean }>('/admin/blocklist', { method: 'DELETE', body: { email }, token }),
-  adminGrantAccess: (id: number, days: number, token: string, planoId?: number | null) =>
+  adminGrantAccess: (
+    id: number,
+    days: number,
+    token: string,
+    planoId?: number | null,
+    options?: { unit?: 'days' | 'hours'; hours?: number }
+  ) =>
     request<{ data: User }>(`/admin/users/${id}/grant-access`, {
       method: 'PUT',
-      body: planoId !== undefined ? { days, plano_id: planoId } : { days },
+      body: {
+        days,
+        ...(options?.unit === 'hours' ? { unit: 'hours', hours: options.hours ?? days } : { unit: 'days' }),
+        ...(planoId !== undefined ? { plano_id: planoId } : {}),
+      },
       token,
     }),
   adminRevokeAccess: (id: number, token: string) =>
