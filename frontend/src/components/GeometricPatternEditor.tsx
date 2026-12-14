@@ -34,6 +34,7 @@ interface GeometricPatternEditorProps {
   open: boolean;
   geom?: GomoGeometry;
   taq?: TaqueamentoResult;
+  bainhaTacoCm?: number;
   currentPattern: TacoPatternId;
   segments: CustomPatternSegment[];
   rotation: 0 | 90 | 180 | 270;
@@ -84,6 +85,7 @@ export function GeometricPatternEditor({
   open,
   geom,
   taq,
+  bainhaTacoCm,
   currentPattern,
   segments,
   rotation,
@@ -95,7 +97,7 @@ export function GeometricPatternEditor({
   onToggleMirrorY,
   onClose,
 }: GeometricPatternEditorProps) {
-  const [drawTool, setDrawTool] = useState<DrawTool>('curve');
+  const [drawTool, setDrawTool] = useState<DrawTool>('line');
   const [activeTone, setActiveTone] = useState<'primary' | 'secondary'>('primary');
   const [halfCircleFlip, setHalfCircleFlip] = useState<boolean>(false);
   const [dotRadius, setDotRadius] = useState<number>(0.14);
@@ -123,6 +125,7 @@ export function GeometricPatternEditor({
 
   const applySymmetryToBatch = (batch: CustomPatternSegment[]): CustomPatternSegment[] => {
     const out: CustomPatternSegment[] = [...segments];
+    const baseId = `g_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const flipTone = (t?: 'primary' | 'secondary'): 'primary' | 'secondary' =>
       t === 'secondary' ? 'primary' : 'secondary';
 
@@ -134,15 +137,36 @@ export function GeometricPatternEditor({
     };
 
     for (const seg of batch) {
-      pushUnique(seg);
+      pushUnique({ ...seg, groupId: seg.groupId ?? baseId });
       if (symH) {
-        pushUnique({ u0: 1 - seg.u0, v0: seg.v0, u1: 1 - seg.u1, v1: seg.v1, tone: flipTone(seg.tone) });
+        pushUnique({
+          u0: 1 - seg.u0,
+          v0: seg.v0,
+          u1: 1 - seg.u1,
+          v1: seg.v1,
+          tone: flipTone(seg.tone),
+          groupId: `${baseId}_h`,
+        });
       }
       if (symV) {
-        pushUnique({ u0: seg.u0, v0: 1 - seg.v0, u1: seg.u1, v1: 1 - seg.v1, tone: flipTone(seg.tone) });
+        pushUnique({
+          u0: seg.u0,
+          v0: 1 - seg.v0,
+          u1: seg.u1,
+          v1: 1 - seg.v1,
+          tone: flipTone(seg.tone),
+          groupId: `${baseId}_v`,
+        });
       }
       if (symH && symV) {
-        pushUnique({ u0: 1 - seg.u0, v0: 1 - seg.v0, u1: 1 - seg.u1, v1: 1 - seg.v1, tone: seg.tone ?? 'primary' });
+        pushUnique({
+          u0: 1 - seg.u0,
+          v0: 1 - seg.v0,
+          u1: 1 - seg.u1,
+          v1: 1 - seg.v1,
+          tone: seg.tone ?? 'primary',
+          groupId: `${baseId}_hv`,
+        });
       }
     }
     return out;
@@ -221,7 +245,17 @@ export function GeometricPatternEditor({
       return;
     }
 
-    // Terceiro clique (C): aproxima controle quadratico para a curva passar exatamente perto de C
+    // Terceiro clique (C): se clicar em cima de A ou B, fecha reta limpa sem passar do ponto
+    if (
+      Math.hypot(u - startPt[0], v - startPt[1]) < 1e-4 ||
+      Math.hypot(u - endPt[0], v - endPt[1]) < 1e-4
+    ) {
+      commitNextSegments(applySymmetryToBatch([{ u0: startPt[0], v0: startPt[1], u1: endPt[0], v1: endPt[1], tone: activeTone }]));
+      setStartPt(null);
+      setEndPt(null);
+      return;
+    }
+
     const ctrlU = 2 * u - 0.5 * (startPt[0] + endPt[0]);
     const ctrlV = 2 * v - 0.5 * (startPt[1] + endPt[1]);
     const batch = buildQuadraticArcSegments(startPt[0], startPt[1], ctrlU, ctrlV, endPt[0], endPt[1], 16, activeTone);
@@ -235,12 +269,65 @@ export function GeometricPatternEditor({
     if (combineStamp) {
       commitNextSegments(applySymmetryToBatch(stampSegs));
     } else {
-      commitNextSegments(stampSegs);
+      const stampId = `s_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      commitNextSegments(stampSegs.map((s) => ({ ...s, groupId: stampId })));
     }
   };
 
   const handleRemoveSegment = (idx: number) => {
-    commitNextSegments(segments.filter((_, i) => i !== idx));
+    const target = segments[idx];
+    if (!target) return;
+
+    // Se pertence a um traco/curva agrupado, apaga o traco completo de ponta a ponta
+    if (target.groupId) {
+      commitNextSegments(segments.filter((s) => s.groupId !== target.groupId));
+      return;
+    }
+
+    // Fallback para curvas antigas sem groupId: segue a cadeia conectada suavemente entre 2 segmentos
+    const ptMatch = (ax: number, ay: number, bx: number, by: number) =>
+      Math.hypot(ax - bx, ay - by) < 1e-3;
+    const toRemove = new Set<number>([idx]);
+    const queue: number[] = [idx];
+
+    while (queue.length > 0) {
+      const curIdx = queue.pop()!;
+      const cur = segments[curIdx];
+      const curLen = Math.hypot(cur.u1 - cur.u0, cur.v1 - cur.v0);
+      if (curLen > 0.24) continue;
+
+      const endpoints: Array<[number, number, number, number]> = [
+        [cur.u0, cur.v0, cur.u1 - cur.u0, cur.v1 - cur.v0],
+        [cur.u1, cur.v1, cur.u0 - cur.u1, cur.v0 - cur.v1],
+      ];
+
+      for (const [vx, vy, backDx, backDy] of endpoints) {
+        const touching: number[] = [];
+        for (let j = 0; j < segments.length; j++) {
+          const sj = segments[j];
+          if (ptMatch(sj.u0, sj.v0, vx, vy) || ptMatch(sj.u1, sj.v1, vx, vy)) {
+            touching.push(j);
+          }
+        }
+        if (touching.length !== 2) continue;
+        const otherIdx = touching[0] === curIdx ? touching[1] : touching[0];
+        if (toRemove.has(otherIdx)) continue;
+        const other = segments[otherIdx];
+        if ((other.tone ?? 'primary') !== (cur.tone ?? 'primary')) continue;
+        const otherLen = Math.hypot(other.u1 - other.u0, other.v1 - other.v0);
+        if (otherLen > 0.24) continue;
+
+        const outDx = ptMatch(other.u0, other.v0, vx, vy) ? other.u1 - other.u0 : other.u0 - other.u1;
+        const outDy = ptMatch(other.u0, other.v0, vx, vy) ? other.v1 - other.v0 : other.v0 - other.v1;
+        const dot = (-(backDx * outDx + backDy * outDy)) / Math.max(1e-6, Math.hypot(backDx, backDy) * Math.hypot(outDx, outDy));
+        if (dot > 0.65) {
+          toRemove.add(otherIdx);
+          queue.push(otherIdx);
+        }
+      }
+    }
+
+    commitNextSegments(segments.filter((_, i) => !toRemove.has(i)));
   };
 
   const handleUndo = () => {
@@ -279,6 +366,12 @@ export function GeometricPatternEditor({
       return [{ u0: startPt[0], v0: startPt[1], u1: hoverPt[0], v1: hoverPt[1], tone: activeTone }];
     }
     if (drawTool === 'curve' && startPt && endPt) {
+      if (
+        Math.hypot(hoverPt[0] - startPt[0], hoverPt[1] - startPt[1]) < 1e-4 ||
+        Math.hypot(hoverPt[0] - endPt[0], hoverPt[1] - endPt[1]) < 1e-4
+      ) {
+        return [{ u0: startPt[0], v0: startPt[1], u1: endPt[0], v1: endPt[1], tone: activeTone }];
+      }
       const ctrlU = 2 * hoverPt[0] - 0.5 * (startPt[0] + endPt[0]);
       const ctrlV = 2 * hoverPt[1] - 0.5 * (startPt[1] + endPt[1]);
       return buildQuadraticArcSegments(startPt[0], startPt[1], ctrlU, ctrlV, endPt[0], endPt[1], 16, activeTone);
@@ -381,8 +474,8 @@ export function GeometricPatternEditor({
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {(
               [
-                { id: 'curve', label: 'Curva / Arco', icon: <Spline size={14} /> },
                 { id: 'line', label: 'Linha Reta', icon: <Minus size={14} /> },
+                { id: 'curve', label: 'Curva / Arco', icon: <Spline size={14} /> },
                 { id: 'circle', label: 'Círculo', icon: <Circle size={14} /> },
                 { id: 'half_circle', label: 'Meio Círculo', icon: <Moon size={14} /> },
                 { id: 'dot', label: 'Bolinha', icon: <CircleDot size={14} /> },
@@ -795,6 +888,7 @@ export function GeometricPatternEditor({
             <GeometricPatternPreviewPane
               geom={geom}
               taq={taq}
+              bainhaTacoCm={bainhaTacoCm}
               segments={segments}
               rotation={rotation}
               mirrorX={mirrorX}

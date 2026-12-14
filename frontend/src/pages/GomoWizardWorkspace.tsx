@@ -4822,7 +4822,7 @@ export function GomoWizardWorkspace({
                                     ).map((seg, sIdx) => {
                                       const len = Math.hypot(seg.x1 - seg.x0, seg.y1 - seg.y0);
                                       if (len < 1e-3) return null;
-                                      if (halfSeamCm > 0.02 && len > seamCm * 2.1) {
+                                      if (halfSeamCm > 0.02 && len > 1e-3) {
                                         const nx = -(seg.y1 - seg.y0) / len;
                                         const ny = (seg.x1 - seg.x0) / len;
                                         const p1 = clipSegmentToConvexQuad(
@@ -5258,6 +5258,7 @@ export function GomoWizardWorkspace({
         open={patternEditorOpen}
         geom={geom}
         taq={taq}
+        bainhaTacoCm={taqSettings.bainhaTacoCm}
         currentPattern={taqSettings.trianglePattern}
         segments={taqSettings.customPatternSegments ?? []}
         rotation={taqSettings.patternRotation ?? 0}

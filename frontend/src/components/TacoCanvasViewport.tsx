@@ -381,7 +381,7 @@ export const TacoCanvasViewport = forwardRef<TacoCanvasViewportHandle, TacoCanva
                   if (s.tone !== toneFilter) continue;
                   const len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
                   if (len < 1e-4) continue;
-                  if (showDouble && len > seamTaco * 2.1) {
+                  if (showDouble && len > 1e-3) {
                     const nx = -(s.y1 - s.y0) / len;
                     const ny = (s.x1 - s.x0) / len;
                     const p1 = clipSegmentToConvexQuad(

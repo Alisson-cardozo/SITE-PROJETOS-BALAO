@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   buildCellPatternSegments,
+  clipSegmentToConvexQuad,
   type CustomPatternSegment,
   type GomoGeometry,
   type TaqueamentoResult,
@@ -12,6 +13,7 @@ import {
 interface GeometricPatternPreviewPaneProps {
   geom: GomoGeometry;
   taq: TaqueamentoResult;
+  bainhaTacoCm?: number;
   segments: CustomPatternSegment[];
   rotation: 0 | 90 | 180 | 270;
   mirrorX: boolean;
@@ -26,6 +28,7 @@ interface GeometricPatternPreviewPaneProps {
 export function GeometricPatternPreviewPane({
   geom,
   taq,
+  bainhaTacoCm = 0.5,
   segments,
   rotation,
   mirrorX,
@@ -182,33 +185,68 @@ export function GeometricPatternPreviewPane({
 
     const rows = taq.rows;
     const rowStep = rows.length > 260 ? Math.ceil(rows.length / 260) : 1;
+    const seamCm = Math.max(0, Number(bainhaTacoCm) || 0);
+    const halfSeam = seamCm / 2;
 
     for (let rIdx = 0; rIdx < rows.length; rIdx += rowStep) {
       const r = rows[rIdx];
       const nextR = rows[Math.min(rows.length - 1, rIdx + rowStep - 1)];
       const ra = r.a;
       const rb = nextR.b;
-      const spanA = geom.netHalfWidthAt(ra) * 2;
-      const spanB = geom.netHalfWidthAt(rb) * 2;
+      const doubleH = halfSeam > 0.02 && rb - ra > seamCm * 1.15;
+      const yA = doubleH ? ra + halfSeam : ra;
+      const yB = doubleH ? rb - halfSeam : rb;
+
+      const spanA = geom.netHalfWidthAt(yA) * 2;
+      const spanB = geom.netHalfWidthAt(yB) * 2;
       const xLA = -spanA / 2;
       const xLB = -spanB / 2;
-      const pyA = L - ra;
-      const pyB = L - rb;
+      const pyA = L - yA;
+      const pyB = L - yB;
 
-      gridParts.push(`M${xLA.toFixed(2)} ${pyA.toFixed(2)}L${(xLA + spanA).toFixed(2)} ${pyA.toFixed(2)}`);
+      // Linhas de corte da fileira (com ou sem bainha)
+      if (doubleH && rIdx > 0) {
+        const hwRow = geom.netHalfWidthAt(ra);
+        const pyLo = L - (ra - halfSeam);
+        const pyHi = L - (ra + halfSeam);
+        gridParts.push(`M${(-hwRow).toFixed(2)} ${pyLo.toFixed(2)}L${hwRow.toFixed(2)} ${pyLo.toFixed(2)}`);
+        gridParts.push(`M${(-hwRow).toFixed(2)} ${pyHi.toFixed(2)}L${hwRow.toFixed(2)} ${pyHi.toFixed(2)}`);
+      } else {
+        gridParts.push(`M${xLA.toFixed(2)} ${pyA.toFixed(2)}L${(xLA + spanA).toFixed(2)} ${pyA.toFixed(2)}`);
+      }
+
+      const minColW = Math.min(spanA, spanB) / Math.max(1, r.cols);
+      const doubleV = halfSeam > 0.02 && r.cols > 1 && minColW > seamCm * 1.25;
+      const totalSeamsW = doubleV ? (r.cols - 1) * seamCm : 0;
+      const wA = doubleV ? (spanA - totalSeamsW) / r.cols : spanA / r.cols;
+      const wB = doubleV ? (spanB - totalSeamsW) / r.cols : spanB / r.cols;
+      const gapW = doubleV ? seamCm : 0;
+
       for (let c = 1; c < r.cols; c++) {
-        const f = c / r.cols;
-        gridParts.push(`M${(xLA + f * spanA).toFixed(2)} ${pyA.toFixed(2)}L${(xLB + f * spanB).toFixed(2)} ${pyB.toFixed(2)}`);
+        if (doubleV) {
+          const xL1 = xLA + c * wA + (c - 1) * seamCm;
+          const xL2 = xL1 + seamCm;
+          const xR1 = xLB + c * wB + (c - 1) * seamCm;
+          const xR2 = xR1 + seamCm;
+          gridParts.push(`M${xL1.toFixed(2)} ${pyA.toFixed(2)}L${xR1.toFixed(2)} ${pyB.toFixed(2)}`);
+          gridParts.push(`M${xL2.toFixed(2)} ${pyA.toFixed(2)}L${xR2.toFixed(2)} ${pyB.toFixed(2)}`);
+        } else {
+          const f = c / r.cols;
+          gridParts.push(`M${(xLA + f * spanA).toFixed(2)} ${pyA.toFixed(2)}L${(xLB + f * spanB).toFixed(2)} ${pyB.toFixed(2)}`);
+        }
       }
 
       if (segments.length > 0) {
         for (let c = 0; c < r.cols; c++) {
-          const f0 = c / r.cols;
-          const f1 = (c + 1) / r.cols;
-          const bl: [number, number] = [xLA + f0 * spanA, pyA];
-          const br: [number, number] = [xLA + f1 * spanA, pyA];
-          const tr: [number, number] = [xLB + f1 * spanB, pyB];
-          const tl: [number, number] = [xLB + f0 * spanB, pyB];
+          const cLA = xLA + c * (wA + gapW);
+          const cRA = cLA + wA;
+          const cLB = xLB + c * (wB + gapW);
+          const cRB = cLB + wB;
+          const bl: [number, number] = [cLA, pyA];
+          const br: [number, number] = [cRA, pyA];
+          const tr: [number, number] = [cRB, pyB];
+          const tl: [number, number] = [cLB, pyB];
+          const quad: [[number, number], [number, number], [number, number], [number, number]] = [bl, br, tr, tl];
           const segs = buildCellPatternSegments('custom', bl, br, tr, tl, rIdx, c, {
             rotation,
             mirrorX,
@@ -216,9 +254,31 @@ export function GeometricPatternPreviewPane({
             customSegments: segments,
           });
           for (const sg of segs) {
-            const cmd = `M${sg.x0.toFixed(2)} ${sg.y0.toFixed(2)}L${sg.x1.toFixed(2)} ${sg.y1.toFixed(2)}`;
-            if (sg.tone === 'secondary') secParts.push(cmd);
-            else priParts.push(cmd);
+            const len = Math.hypot(sg.x1 - sg.x0, sg.y1 - sg.y0);
+            if (len < 1e-4) continue;
+            const targetParts = sg.tone === 'secondary' ? secParts : priParts;
+            if (halfSeam > 0.02) {
+              const nx = -(sg.y1 - sg.y0) / len;
+              const ny = (sg.x1 - sg.x0) / len;
+              const p1 = clipSegmentToConvexQuad(
+                sg.x0 + nx * halfSeam,
+                sg.y0 + ny * halfSeam,
+                sg.x1 + nx * halfSeam,
+                sg.y1 + ny * halfSeam,
+                quad
+              );
+              const p2 = clipSegmentToConvexQuad(
+                sg.x0 - nx * halfSeam,
+                sg.y0 - ny * halfSeam,
+                sg.x1 - nx * halfSeam,
+                sg.y1 - ny * halfSeam,
+                quad
+              );
+              if (p1) targetParts.push(`M${p1[0].toFixed(2)} ${p1[1].toFixed(2)}L${p1[2].toFixed(2)} ${p1[3].toFixed(2)}`);
+              if (p2) targetParts.push(`M${p2[0].toFixed(2)} ${p2[1].toFixed(2)}L${p2[2].toFixed(2)} ${p2[3].toFixed(2)}`);
+            } else {
+              targetParts.push(`M${sg.x0.toFixed(2)} ${sg.y0.toFixed(2)}L${sg.x1.toFixed(2)} ${sg.y1.toFixed(2)}`);
+            }
           }
         }
       }
@@ -240,7 +300,7 @@ export function GeometricPatternPreviewPane({
       priD: priParts.join(''),
       secD: secParts.join(''),
     };
-  }, [geom, taq, segments, rotation, mirrorX, mirrorY]);
+  }, [geom, taq, bainhaTacoCm, segments, rotation, mirrorX, mirrorY]);
 
   const setCameraView3d = (preset: 'full' | 'bojo' | 'boca') => {
     const cam = cameraRef.current;

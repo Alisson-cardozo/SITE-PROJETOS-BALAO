@@ -88,6 +88,7 @@ export interface CustomPatternSegment {
   u1: number;
   v1: number;
   tone?: 'primary' | 'secondary';
+  groupId?: string;
 }
 
 export interface PatternTransformOptions {
@@ -1641,7 +1642,7 @@ function renderPlotPieceVectors(
         for (const s of segs) {
           const len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
           if (len < 1e-3) continue;
-          if (halfSeamMm > 0.2 && len > seamMm * 2.2) {
+          if (halfSeamMm > 0.2 && len > 1e-3) {
             const nx = -(s.y1 - s.y0) / len;
             const ny = (s.x1 - s.x0) / len;
             const p1 = clipSegmentToConvexQuad(
