@@ -933,7 +933,8 @@ export function AdminUsersPage() {
         ) : filteredUsers.length === 0 ? (
           <div className="admin-users-empty">Nenhum cliente encontrado com os filtros aplicados.</div>
         ) : (
-          <div className="admin-users-list">
+          <div className="admin-users-scroll-box">
+            <div className="admin-users-list">
             {filteredUsers.map((u) => {
                     const isExp = isExpired(u);
                     let statusLabel = '';
@@ -1033,6 +1034,7 @@ export function AdminUsersPage() {
                 </div>
               );
             })}
+            </div>
           </div>
         )}
       </div>

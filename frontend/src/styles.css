@@ -8637,6 +8637,43 @@ svg {
 }
 
 /* Lista de clientes em cards (cada cliente = 1 card, em qualquer tela) */
+.admin-users-scroll-box {
+  max-height: min(66vh, 640px);
+  overflow-y: auto;
+  padding-right: 8px;
+  border-radius: 12px;
+  scrollbar-width: thin;
+  scrollbar-color: #38bdf8 #0f172a;
+}
+.admin-users-scroll-box::-webkit-scrollbar,
+.admin-table-scroll-box::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.admin-users-scroll-box::-webkit-scrollbar-track,
+.admin-table-scroll-box::-webkit-scrollbar-track {
+  background: #0b1220;
+  border-radius: 999px;
+}
+.admin-users-scroll-box::-webkit-scrollbar-thumb,
+.admin-table-scroll-box::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #38bdf8, #2563eb);
+  border-radius: 999px;
+  border: 2px solid #0b1220;
+}
+.admin-table-scroll-box {
+  max-height: min(46vh, 420px);
+  overflow: auto;
+  border-radius: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #38bdf8 #0f172a;
+}
+.admin-table-scroll-box table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #141b2b;
+}
 .admin-users-list { display: flex; flex-direction: column; gap: 14px; }
 .admin-users-empty {
   padding: 40px;

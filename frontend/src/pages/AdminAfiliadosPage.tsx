@@ -317,7 +317,7 @@ export function AdminAfiliadosPage() {
           {withdrawals.length === 0 ? (
             <p className="bandeira-size-hint">Nenhuma solicitação de saque enviada ainda.</p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="admin-table-scroll-box">
               <table className="admin-users-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>
@@ -441,7 +441,7 @@ export function AdminAfiliadosPage() {
           {affiliates.length === 0 ? (
             <p className="bandeira-size-hint">Nenhum afiliado ativo ainda.</p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="admin-table-scroll-box">
               <table className="admin-users-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>
@@ -498,7 +498,7 @@ export function AdminAfiliadosPage() {
           {commissions.length === 0 ? (
             <p className="bandeira-size-hint">Nenhuma comissão gerada até o momento.</p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="admin-table-scroll-box">
               <table className="admin-users-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>

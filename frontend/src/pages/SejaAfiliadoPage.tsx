@@ -502,7 +502,7 @@ export function SejaAfiliadoPage() {
               Nenhum cliente cadastrado pelo seu link ainda. Copie seu link acima e compartilhe!
             </p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="admin-table-scroll-box">
               <table className="admin-users-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>
@@ -547,7 +547,7 @@ export function SejaAfiliadoPage() {
           {withdrawals.length === 0 ? (
             <p className="bandeira-size-hint">Você ainda não solicitou nenhuma retirada.</p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="admin-table-scroll-box">
               <table className="admin-users-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>
