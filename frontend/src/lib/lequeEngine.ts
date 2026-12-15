@@ -631,8 +631,11 @@ export function buildLequeLayout(
 
 const cachedLequeWatermarkMap = new Map<string, string | null>();
 
-async function getLequeWatermarkDataUrl(sourceUrl = '/logo-watermark-v3.png'): Promise<string | null> {
-  const src = sourceUrl && sourceUrl.trim() ? sourceUrl : '/logo-watermark-v3.png';
+async function getLequeWatermarkDataUrl(sourceUrl: string | null = '/logo-watermark-v3.png'): Promise<string | null> {
+  if (sourceUrl === null || !sourceUrl.trim()) {
+    return null;
+  }
+  const src = sourceUrl.trim();
   if (cachedLequeWatermarkMap.has(src)) {
     return cachedLequeWatermarkMap.get(src) ?? null;
   }
@@ -1927,7 +1930,7 @@ async function buildLequePdfDoc(
   taq: TaqueamentoResult,
   smooth: boolean,
   sheetPlan: LequeSheetPlan,
-  watermarkUrl = '/logo-watermark-v3.png',
+  watermarkUrl: string | null = '/logo-watermark-v3.png',
   artwork: LequeArtworkConfig | null = null
 ): Promise<{ doc: jsPDF; filename: string }> {
   const watermarkImg = await getLequeWatermarkDataUrl(watermarkUrl);
@@ -2090,7 +2093,7 @@ async function buildLequeReal1to1PdfDoc(
   taq: TaqueamentoResult,
   smooth: boolean,
   plan: LequeReal1to1Plan,
-  watermarkUrl = '/logo-watermark-v3.png',
+  watermarkUrl: string | null = '/logo-watermark-v3.png',
   artwork: LequeArtworkConfig | null = null
 ): Promise<{ doc: jsPDF; filename: string }> {
   const watermarkImg = await getLequeWatermarkDataUrl(watermarkUrl);
@@ -2298,7 +2301,7 @@ export async function exportLequePdf(
   taq: TaqueamentoResult,
   smooth: boolean,
   sheetPlan: LequeSheetPlan,
-  watermarkUrl = '/logo-watermark-v3.png',
+  watermarkUrl: string | null = '/logo-watermark-v3.png',
   artwork: LequeArtworkConfig | null = null
 ): Promise<void> {
   const { doc, filename } = await buildLequePdfDoc(projectName, geom, taq, smooth, sheetPlan, watermarkUrl, artwork);
@@ -2311,7 +2314,7 @@ export async function buildLequePdfBlob(
   taq: TaqueamentoResult,
   smooth: boolean,
   sheetPlan: LequeSheetPlan,
-  watermarkUrl = '/logo-watermark-v3.png',
+  watermarkUrl: string | null = '/logo-watermark-v3.png',
   artwork: LequeArtworkConfig | null = null
 ): Promise<{ blob: Blob; filename: string }> {
   const { doc, filename } = await buildLequePdfDoc(projectName, geom, taq, smooth, sheetPlan, watermarkUrl, artwork);
@@ -2324,7 +2327,7 @@ export async function exportLequeReal1to1Pdf(
   taq: TaqueamentoResult,
   smooth: boolean,
   plan: LequeReal1to1Plan,
-  watermarkUrl = '/logo-watermark-v3.png',
+  watermarkUrl: string | null = '/logo-watermark-v3.png',
   artwork: LequeArtworkConfig | null = null
 ): Promise<void> {
   const { doc, filename } = await buildLequeReal1to1PdfDoc(projectName, geom, taq, smooth, plan, watermarkUrl, artwork);
@@ -2337,7 +2340,7 @@ export async function buildLequeReal1to1PdfBlob(
   taq: TaqueamentoResult,
   smooth: boolean,
   plan: LequeReal1to1Plan,
-  watermarkUrl = '/logo-watermark-v3.png',
+  watermarkUrl: string | null = '/logo-watermark-v3.png',
   artwork: LequeArtworkConfig | null = null
 ): Promise<{ blob: Blob; filename: string }> {
   const { doc, filename } = await buildLequeReal1to1PdfDoc(projectName, geom, taq, smooth, plan, watermarkUrl, artwork);

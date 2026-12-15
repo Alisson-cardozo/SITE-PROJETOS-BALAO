@@ -10,6 +10,7 @@ import {
   Flag,
   Gift,
   Hammer,
+  Hexagon,
   ImageDown,
   KeyRound,
   LayoutGrid,
@@ -110,6 +111,12 @@ export const mainNavItems: NavItem[] = [
     label: 'Biscoito de Golfier',
     icon: Cookie,
     description: 'Molde do biscoito de Golfier.',
+  },
+  {
+    id: 'gaiolas-pratos',
+    label: 'Gaiolas e Pratos',
+    icon: Hexagon,
+    description: 'Desenhe pratos (por dentro e em volta) e gaiolas (lados + chapéu) em escala real e use no 3D.',
   },
   {
     id: 'creditos-logo',
@@ -303,6 +310,7 @@ export const PLANO_ABA_GROUP_BY_NAV_ID: Record<string, string> = {
   'reduzir-imagem': 'reduzir-imagem',
   'acabamento-lanternagem-bojo': 'acabamentos',
   'acabamento-biscoito-golfier': 'acabamentos',
+  'gaiolas-pratos': 'acabamentos',
 };
 
 export function flattenNavItems(items: NavItem[]): NavItem[] {

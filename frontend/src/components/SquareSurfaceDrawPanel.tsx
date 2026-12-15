@@ -1,0 +1,839 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { GaiolaPratoFill, GaiolaPratoState, GaiolaPratoStroke, GaiolaPratoTool } from '../types';
+import {
+  COLOR_PALETTE_SWATCHES,
+  COLORED_POLAR_MODELS,
+  COLORED_SQUARE_MODELS,
+  POLAR_PRESET_ITEMS,
+  SQUARE_PRESET_ITEMS,
+  buildColoredPolarModel,
+  buildColoredSquareModel,
+  buildPolarSnapPoints,
+  buildPratoPresetStrokes,
+  buildSidePresetStrokes,
+  buildSideSnapPoints,
+  canvasPxToPolar,
+  canvasPxToSquare,
+  clampPointToSurface,
+  createDefaultBiscoitoConfig,
+  getEffectiveInnerRatio,
+  isPointInsideSurface,
+  isSquareSurface,
+  polarToCanvasPx,
+  renderGaiolaPratoSurface,
+  squareToCanvasPx,
+  type ColoredPolarModelId,
+  type ColoredSquareModelId,
+  type PolarPresetId,
+  type SquarePresetId,
+} from '../lib/gaiolaPratoEngine';
+
+export type SquareDrawSurface = 'prato' | 'gaiola_side' | 'cesto_cup';
+
+interface SquareSurfaceDrawPanelProps {
+  surface: SquareDrawSurface;
+  state: GaiolaPratoState;
+  onChangeState: (next: GaiolaPratoState) => void;
+  repeats: number;
+  title: string;
+  subtitle?: string;
+}
+
+const CANVAS_SIZE = 500;
+
+export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
+  surface,
+  state,
+  onChangeState,
+  repeats,
+  title,
+  subtitle,
+}) => {
+  const [tool, setTool] = useState<GaiolaPratoTool>('line');
+  const [mirrorH, setMirrorH] = useState<boolean>(false);
+  const [mirrorV, setMirrorV] = useState<boolean>(false);
+  const [radialSymmetry, setRadialSymmetry] = useState<boolean>(true);
+  const [mirrorSector, setMirrorSector] = useState<boolean>(false);
+  const [bucketRepeatSymmetry, setBucketRepeatSymmetry] = useState<boolean>(false);
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
+  const [halfCircleFlip, setHalfCircleFlip] = useState<boolean>(false);
+
+  const [pendingPts, setPendingPts] = useState<Array<[number, number]>>([]);
+  const [hoverPt, setHoverPt] = useState<[number, number] | null>(null);
+  const [freehandPts, setFreehandPts] = useState<Array<[number, number]>>([]);
+  const [history, setHistory] = useState<GaiolaPratoState[]>([]);
+
+  const drawingFreehandRef = useRef(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const isSq = isSquareSurface(surface);
+  const effectiveSides = state.sides >= 24 ? 12 : Math.max(3, state.sides || 12);
+  const cfg = state.biscoitoConfig ?? createDefaultBiscoitoConfig();
+  const baseColor =
+    surface === 'cesto_cup'
+      ? cfg.cestoBaseColor
+      : surface === 'gaiola_side'
+        ? cfg.biscoitoBaseColor
+        : cfg.biscoitoTopBaseColor || state.baseColor;
+
+  const commitState = useCallback(
+    (updater: (prev: GaiolaPratoState) => GaiolaPratoState) => {
+      setHistory((h) => [...h.slice(-24), state]);
+      onChangeState(updater(state));
+    },
+    [state, onChangeState]
+  );
+
+  const handleUndo = () => {
+    setPendingPts([]);
+    setFreehandPts([]);
+    setHistory((h) => {
+      if (h.length === 0) return h;
+      const prev = h[h.length - 1];
+      onChangeState(prev);
+      return h.slice(0, -1);
+    });
+  };
+
+  useEffect(() => {
+    setPendingPts([]);
+    setFreehandPts([]);
+  }, [surface, tool]);
+
+  const innerRatio = getEffectiveInnerRatio(state);
+  const snapPoints = useMemo(() => {
+    if (!isSq) {
+      return buildPolarSnapPoints(effectiveSides, innerRatio);
+    }
+    return buildSideSnapPoints(Math.max(4, Math.min(8, state.gaiolaDivisoes || 5)));
+  }, [isSq, effectiveSides, innerRatio, state.gaiolaDivisoes]);
+
+  const toCanvasPx = useCallback(
+    (pt: [number, number]) => (isSq ? squareToCanvasPx(pt, CANVAS_SIZE) : polarToCanvasPx(pt, CANVAS_SIZE)),
+    [isSq]
+  );
+
+  const getRawNormalizedPoint = useCallback(
+    (clientX: number, clientY: number): [number, number] => {
+      const canvas = canvasRef.current;
+      if (!canvas) return isSq ? [0.5, 0.5] : [0, 0];
+      const rect = canvas.getBoundingClientRect();
+      const px = ((clientX - rect.left) / rect.width) * CANVAS_SIZE;
+      const py = ((clientY - rect.top) / rect.height) * CANVAS_SIZE;
+      return isSq ? canvasPxToSquare(px, py, CANVAS_SIZE) : canvasPxToPolar(px, py, CANVAS_SIZE);
+    },
+    [isSq]
+  );
+
+  const resolveNormalizedPoint = useCallback(
+    (clientX: number, clientY: number, forceSnap?: boolean): [number, number] => {
+      const raw = getRawNormalizedPoint(clientX, clientY);
+      const clamped = clampPointToSurface(raw, surface, state.sides);
+
+      const useSnap = forceSnap ?? (snapEnabled && tool !== 'freehand' && tool !== 'bucket');
+      if (!useSnap) return clamped;
+
+      let best: [number, number] | null = null;
+      let bestDist = 0.085;
+      for (const sp of snapPoints) {
+        const d = Math.hypot(sp[0] - clamped[0], sp[1] - clamped[1]);
+        if (d < bestDist) {
+          bestDist = d;
+          best = sp;
+        }
+      }
+      return best ?? clamped;
+    },
+    [getRawNormalizedPoint, surface, state.sides, snapEnabled, tool, snapPoints]
+  );
+
+  // Redesenha canvas principal + snap + preview ao vivo + tira de repeticao
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    renderGaiolaPratoSurface(canvas, surface, state, CANVAS_SIZE);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    if (snapEnabled && tool !== 'bucket') {
+      ctx.save();
+      for (const sp of snapPoints) {
+        const [sx, sy] = toCanvasPx(sp);
+        const isHovered = hoverPt && Math.hypot(sp[0] - hoverPt[0], sp[1] - hoverPt[1]) < 0.025;
+        ctx.beginPath();
+        ctx.arc(sx, sy, isHovered ? 6 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = isHovered ? '#38bdf8' : 'rgba(56, 189, 248, 0.55)';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (pendingPts.length > 0 && hoverPt) {
+      ctx.save();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      const p0 = toCanvasPx(pendingPts[0]);
+      const ph = toCanvasPx(hoverPt);
+      if (tool === 'line' || tool === 'half_circle' || (tool === 'curve' && pendingPts.length === 1)) {
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.lineTo(ph[0], ph[1]);
+        ctx.stroke();
+      } else if (tool === 'rect') {
+        ctx.strokeRect(
+          Math.min(p0[0], ph[0]),
+          Math.min(p0[1], ph[1]),
+          Math.abs(ph[0] - p0[0]),
+          Math.abs(ph[1] - p0[1])
+        );
+      } else if (tool === 'circle') {
+        const rad = Math.hypot(ph[0] - p0[0], ph[1] - p0[1]);
+        ctx.beginPath();
+        ctx.arc(p0[0], p0[1], rad, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (tool === 'curve' && pendingPts.length === 2) {
+        const p1 = toCanvasPx(pendingPts[1]);
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.quadraticCurveTo(2 * ph[0] - 0.5 * (p0[0] + p1[0]), 2 * ph[1] - 0.5 * (p0[1] + p1[1]), p1[0], p1[1]);
+        ctx.stroke();
+      }
+      for (const pp of pendingPts) {
+        const [x, y] = toCanvasPx(pp);
+        ctx.beginPath();
+        ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (freehandPts.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = state.vectorOnly ? '#000000' : state.strokeColor;
+      ctx.lineWidth = Math.max(2, state.strokeWidth * (CANVAS_SIZE / 420));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const f0 = toCanvasPx(freehandPts[0]);
+      ctx.moveTo(f0[0], f0[1]);
+      for (let i = 1; i < freehandPts.length; i += 1) {
+        const fi = toCanvasPx(freehandPts[i]);
+        ctx.lineTo(fi[0], fi[1]);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (isSq && stripCanvasRef.current) {
+      const n = Math.max(2, Math.min(24, Math.round(repeats || 8)));
+      const tileCanvas = document.createElement('canvas');
+      renderGaiolaPratoSurface(tileCanvas, surface, state, 140, { omitGridHelpers: true });
+      const strip = stripCanvasRef.current;
+      const tileW = Math.max(46, Math.round(620 / n));
+      const tileH = 82;
+      strip.width = n * tileW;
+      strip.height = tileH;
+      const sctx = strip.getContext('2d');
+      if (sctx) {
+        sctx.clearRect(0, 0, strip.width, strip.height);
+        for (let i = 0; i < n; i += 1) {
+          sctx.drawImage(tileCanvas, i * tileW, 0, tileW, tileH);
+          sctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+          sctx.lineWidth = 1;
+          sctx.strokeRect(i * tileW + 0.5, 0.5, tileW - 1, tileH - 1);
+        }
+      }
+    }
+  }, [surface, isSq, state, repeats, snapEnabled, snapPoints, toCanvasPx, tool, hoverPt, pendingPts, freehandPts]);
+
+  const updateSurfaceStrokesAndFills = (
+    prev: GaiolaPratoState,
+    updater: (strokes: GaiolaPratoStroke[], fills: GaiolaPratoFill[]) => {
+      strokes?: GaiolaPratoStroke[];
+      fills?: GaiolaPratoFill[];
+    },
+    extraPatch?: Partial<GaiolaPratoState>
+  ): GaiolaPratoState => {
+    if (surface === 'prato') {
+      const res = updater(prev.pratoStrokes, prev.pratoFills);
+      return {
+        ...prev,
+        ...extraPatch,
+        pratoStrokes: res.strokes ?? prev.pratoStrokes,
+        pratoFills: res.fills ?? prev.pratoFills,
+      };
+    }
+    if (surface === 'gaiola_side') {
+      const res = updater(prev.sideStrokes, prev.sideFills);
+      return {
+        ...prev,
+        ...extraPatch,
+        sideStrokes: res.strokes ?? prev.sideStrokes,
+        sideFills: res.fills ?? prev.sideFills,
+      };
+    }
+    const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+    const mergedCfg = extraPatch?.biscoitoConfig ? { ...prevCfg, ...extraPatch.biscoitoConfig } : prevCfg;
+    const res = updater(mergedCfg.cestoStrokes, mergedCfg.cestoFills);
+    return {
+      ...prev,
+      ...extraPatch,
+      biscoitoConfig: {
+        ...mergedCfg,
+        cestoStrokes: res.strokes ?? mergedCfg.cestoStrokes,
+        cestoFills: res.fills ?? mergedCfg.cestoFills,
+      },
+    };
+  };
+
+  const addStroke = (stroke: GaiolaPratoStroke) => {
+    commitState((prev) =>
+      updateSurfaceStrokesAndFills(prev, (strokes) => ({
+        strokes: [...strokes, stroke],
+      }))
+    );
+  };
+
+  const eraseNearestStroke = (pt: [number, number]) => {
+    const pickList =
+      surface === 'prato'
+        ? state.pratoStrokes
+        : surface === 'gaiola_side'
+          ? state.sideStrokes
+          : cfg.cestoStrokes;
+    let bestId: string | null = null;
+    let bestDist = 0.12;
+    for (const s of pickList) {
+      for (const p of s.points) {
+        const d = Math.hypot(p[0] - pt[0], p[1] - pt[1]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = s.id;
+        }
+      }
+      if (s.points.length >= 2) {
+        const mx = (s.points[0][0] + s.points[1][0]) * 0.5;
+        const my = (s.points[0][1] + s.points[1][1]) * 0.5;
+        const dm = Math.hypot(mx - pt[0], my - pt[1]);
+        if (dm < bestDist) {
+          bestDist = dm;
+          bestId = s.id;
+        }
+      }
+    }
+    if (!bestId) return;
+    commitState((prev) =>
+      updateSurfaceStrokesAndFills(prev, (strokes) => ({
+        strokes: strokes.filter((x) => x.id !== bestId),
+      }))
+    );
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    const raw = getRawNormalizedPoint(e.clientX, e.clientY);
+    if ((tool === 'bucket' || tool === 'freehand' || tool === 'dot') && !isPointInsideSurface(raw, surface, state.sides)) {
+      return;
+    }
+    const clamped = clampPointToSurface(raw, surface, state.sides);
+
+    if (tool === 'freehand') {
+      drawingFreehandRef.current = true;
+      setFreehandPts([clamped]);
+      return;
+    }
+
+    const pt = resolveNormalizedPoint(e.clientX, e.clientY);
+
+    if (tool === 'erase') {
+      eraseNearestStroke(clamped);
+      return;
+    }
+
+    const symProps = isSq
+      ? { radialSymmetry: false, mirrorSector: false, mirrorH, mirrorV }
+      : { radialSymmetry, mirrorSector, mirrorH: false, mirrorV: false };
+
+    if (tool === 'bucket') {
+      const nextFill: GaiolaPratoFill = {
+        id: `fill_${Date.now()}`,
+        point: clamped,
+        color: state.strokeColor,
+        radialSymmetry: !isSq ? bucketRepeatSymmetry : false,
+        mirrorSector: !isSq && bucketRepeatSymmetry ? mirrorSector : false,
+        mirrorH: isSq && bucketRepeatSymmetry ? mirrorH : false,
+        mirrorV: isSq && bucketRepeatSymmetry ? mirrorV : false,
+      };
+      commitState((prev) =>
+        updateSurfaceStrokesAndFills(
+          prev,
+          (_s, fills) => ({ fills: [...fills, nextFill] }),
+          prev.vectorOnly ? { vectorOnly: false } : undefined
+        )
+      );
+      return;
+    }
+
+    if (tool === 'dot') {
+      addStroke({
+        id: `dot_${Date.now()}`,
+        tool: 'dot',
+        points: [pt],
+        radius: 0.085,
+        color: state.strokeColor,
+        width: state.strokeWidth,
+        ...symProps,
+      });
+      return;
+    }
+
+    if (pendingPts.length === 0) {
+      setPendingPts([pt]);
+      return;
+    }
+
+    if (tool === 'line' || tool === 'rect' || tool === 'circle' || tool === 'half_circle') {
+      const p0 = pendingPts[0];
+      if (Math.hypot(pt[0] - p0[0], pt[1] - p0[1]) < 0.025) {
+        setPendingPts([]);
+        return;
+      }
+      addStroke({
+        id: `${tool}_${Date.now()}`,
+        tool,
+        points: [p0, pt],
+        color: state.strokeColor,
+        width: state.strokeWidth,
+        flip: halfCircleFlip,
+        ...symProps,
+      });
+      setPendingPts([]);
+      return;
+    }
+
+    if (pendingPts.length === 1) {
+      setPendingPts([pendingPts[0], pt]);
+      return;
+    }
+
+    addStroke({
+      id: `curve_${Date.now()}`,
+      tool: 'curve',
+      points: [pendingPts[0], pendingPts[1], pt],
+      color: state.strokeColor,
+      width: state.strokeWidth,
+      ...symProps,
+    });
+    setPendingPts([]);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = resolveNormalizedPoint(e.clientX, e.clientY);
+    setHoverPt(pt);
+
+    if (drawingFreehandRef.current && tool === 'freehand') {
+      const clamped = clampPointToSurface(getRawNormalizedPoint(e.clientX, e.clientY), surface, state.sides);
+      setFreehandPts((prev) => {
+        if (prev.length === 0) return [clamped];
+        const last = prev[prev.length - 1];
+        if (Math.hypot(clamped[0] - last[0], clamped[1] - last[1]) < 0.014) return prev;
+        return [...prev, clamped];
+      });
+    }
+  };
+
+  const finishFreehand = () => {
+    if (!drawingFreehandRef.current) return;
+    drawingFreehandRef.current = false;
+    if (freehandPts.length >= 2) {
+      addStroke({
+        id: `free_${Date.now()}`,
+        tool: 'freehand',
+        points: freehandPts,
+        color: state.strokeColor,
+        width: state.strokeWidth,
+        radialSymmetry: !isSq ? radialSymmetry : false,
+        mirrorSector: !isSq ? mirrorSector : false,
+        mirrorH: isSq ? mirrorH : false,
+        mirrorV: isSq ? mirrorV : false,
+      });
+    }
+    setFreehandPts([]);
+  };
+
+  const applySquarePreset = (preset: SquarePresetId) => {
+    const strokes = buildSidePresetStrokes(preset, state.strokeColor, state.strokeWidth).map((s) => ({
+      ...s,
+      mirrorH,
+      mirrorV,
+    }));
+    commitState((prev) =>
+      updateSurfaceStrokesAndFills(prev, (old) => ({
+        strokes: [...old, ...strokes],
+      }))
+    );
+  };
+
+  const applyPolarPreset = (preset: PolarPresetId) => {
+    const strokes = buildPratoPresetStrokes(
+      preset,
+      state.sides,
+      innerRatio,
+      state.strokeColor,
+      state.strokeWidth
+    );
+    commitState((prev) =>
+      updateSurfaceStrokesAndFills(prev, (old) => ({
+        strokes: [...old, ...strokes],
+      }))
+    );
+  };
+
+  const applyColoredModel = (modelId: ColoredPolarModelId | ColoredSquareModelId) => {
+    if (isSq) {
+      const built = buildColoredSquareModel(modelId as ColoredSquareModelId, state.strokeWidth);
+      commitState((prev) => {
+        const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+        const cfgPatch =
+          surface === 'cesto_cup'
+            ? { ...prevCfg, cestoBaseColor: built.baseColor }
+            : { ...prevCfg, biscoitoBaseColor: built.baseColor };
+        return updateSurfaceStrokesAndFills(
+          prev,
+          () => ({ strokes: built.strokes, fills: built.fills }),
+          { vectorOnly: false, biscoitoConfig: cfgPatch }
+        );
+      });
+      return;
+    }
+    const built = buildColoredPolarModel(modelId as ColoredPolarModelId, state.sides, innerRatio, state.strokeWidth);
+    commitState((prev) => {
+      const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+      return updateSurfaceStrokesAndFills(
+        prev,
+        () => ({ strokes: built.strokes, fills: built.fills }),
+        { vectorOnly: false, biscoitoConfig: { ...prevCfg, biscoitoTopBaseColor: built.baseColor } }
+      );
+    });
+  };
+
+  const handleClearSurface = () => {
+    setPendingPts([]);
+    commitState((prev) =>
+      updateSurfaceStrokesAndFills(prev, () => ({
+        strokes: [],
+        fills: [],
+      }))
+    );
+  };
+
+  const setBaseColor = (hex: string) => {
+    commitState((prev) => {
+      const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+      if (surface === 'cesto_cup') {
+        return { ...prev, biscoitoConfig: { ...prevCfg, cestoBaseColor: hex } };
+      }
+      if (surface === 'gaiola_side') {
+        return { ...prev, biscoitoConfig: { ...prevCfg, biscoitoBaseColor: hex } };
+      }
+      return { ...prev, biscoitoConfig: { ...prevCfg, biscoitoTopBaseColor: hex } };
+    });
+  };
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 1.15fr) minmax(240px, 0.85fr)', gap: '16px', alignItems: 'start', width: '100%' }}>
+      {/* Esquerda: Barra de ferramentas + Canvas */}
+      <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px' }}>
+        <div style={{ marginBottom: '10px' }}>
+          <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#f8fafc' }}>{title}</div>
+          {subtitle && <div style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '2px' }}>{subtitle}</div>}
+        </div>
+
+        {/* Ferramentas */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+          {(
+            [
+              ['line', 'Linha Reta'],
+              ['rect', 'Quadrado'],
+              ['curve', 'Curva / Arco'],
+              ['circle', 'Círculo'],
+              ['half_circle', 'Meio Círculo'],
+              ['dot', 'Bolinha'],
+              ['freehand', 'Rabisco Livre'],
+              ['bucket', 'Colorir (Balde)'],
+              ['erase', 'Apagar Traço'],
+            ] as Array<[GaiolaPratoTool, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTool(id)}
+              style={{
+                padding: '6px 10px',
+                borderRadius: '7px',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                border: tool === id ? '1px solid #38bdf8' : '1px solid #334155',
+                background: tool === id ? '#0284c7' : '#1e293b',
+                color: '#f8fafc',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={history.length === 0}
+            style={{
+              padding: '6px 10px',
+              borderRadius: '7px',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              cursor: history.length ? 'pointer' : 'not-allowed',
+              border: '1px solid #334155',
+              background: '#1e293b',
+              color: history.length ? '#f8fafc' : '#64748b',
+            }}
+          >
+            Desfazer
+          </button>
+          <button
+            type="button"
+            onClick={handleClearSurface}
+            style={{
+              padding: '6px 10px',
+              borderRadius: '7px',
+              fontSize: '0.78rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              border: '1px solid #7f1d1d',
+              background: '#450a0a',
+              color: '#fecaca',
+            }}
+          >
+            Limpar
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'center', background: '#020617', padding: '10px', borderRadius: '10px', border: '1px solid #1e293b' }}>
+          <canvas
+            ref={canvasRef}
+            width={CANVAS_SIZE}
+            height={CANVAS_SIZE}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishFreehand}
+            onPointerLeave={() => {
+              setHoverPt(null);
+              finishFreehand();
+            }}
+            style={{
+              width: '100%',
+              maxWidth: '460px',
+              aspectRatio: '1 / 1',
+              borderRadius: '8px',
+              cursor: tool === 'bucket' ? 'cell' : tool === 'erase' ? 'not-allowed' : 'crosshair',
+              touchAction: 'none',
+            }}
+          />
+        </div>
+
+        <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '8px', textAlign: 'center' }}>
+          {tool === 'line' && 'Clique no ponto inicial e no ponto final (encaixe automático nos pontos azuis).'}
+          {tool === 'rect' && 'Clique em 1 canto e depois no canto oposto para desenhar um quadrado/retângulo.'}
+          {tool === 'curve' && 'Clique início → fim → ponto do arco para fazer a curva.'}
+          {tool === 'circle' && 'Clique no centro e depois arraste até o raio desejado.'}
+          {tool === 'half_circle' && 'Clique nos dois extremos para desenhar o meio círculo.'}
+          {tool === 'dot' && 'Clique para adicionar uma bolinha.'}
+          {tool === 'freehand' && 'Segure e arraste para riscar livremente.'}
+          {tool === 'bucket' && 'Clique dentro de qualquer espaço fechado para colorir somente aquela área.'}
+          {tool === 'erase' && 'Clique perto de um traço para removê-lo.'}
+        </div>
+
+        {isSq && (
+          <div style={{ marginTop: '12px', background: '#020617', padding: '8px', borderRadius: '8px', border: '1px solid #1e293b' }}>
+            <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginBottom: '6px' }}>
+              Tira Contínua ({repeats}× repetido em volta)
+            </div>
+            <canvas
+              ref={stripCanvasRef}
+              style={{ width: '100%', height: '64px', objectFit: 'contain', borderRadius: '6px', display: 'block' }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Direita: Cores, Formas prontas, Espelho e Vetorizacao */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px' }}>
+          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
+            Cor do Traço / Balde e Fundo
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+            {COLOR_PALETTE_SWATCHES.map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                aria-label={`Cor ${hex}`}
+                onClick={() => onChangeState({ ...state, strokeColor: hex })}
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  borderRadius: '6px',
+                  background: hex,
+                  border: state.strokeColor.toLowerCase() === hex.toLowerCase() ? '2px solid #38bdf8' : '1px solid #475569',
+                  cursor: 'pointer',
+                }}
+              />
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' }}>
+            <label style={{ fontSize: '0.76rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              Personalizada:
+              <input
+                type="color"
+                value={state.strokeColor}
+                onChange={(e) => onChangeState({ ...state, strokeColor: e.target.value })}
+              />
+            </label>
+            <label style={{ fontSize: '0.76rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              Fundo da peça:
+              <input type="color" value={baseColor} onChange={(e) => setBaseColor(e.target.value)} />
+            </label>
+          </div>
+          <label style={{ fontSize: '0.76rem', color: '#cbd5e1', display: 'block' }}>
+            Espessura do traço ({state.strokeWidth}px)
+            <input
+              type="range"
+              min={1}
+              max={10}
+              step={0.5}
+              value={state.strokeWidth}
+              onChange={(e) => onChangeState({ ...state, strokeWidth: Number(e.target.value) })}
+              style={{ width: '100%' }}
+            />
+          </label>
+        </div>
+
+        <div style={{ background: '#0f172a', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '12px', padding: '14px' }}>
+          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#38bdf8', marginBottom: '8px' }}>
+            Desenhos Coloridos e Geométricos Prontos (1 clique)
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+            {(isSq ? COLORED_SQUARE_MODELS : COLORED_POLAR_MODELS).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="btn-secondary"
+                style={{ fontSize: '0.73rem', padding: '5px 9px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                onClick={() => applyColoredModel(item.id)}
+              >
+                <span style={{ display: 'inline-flex', gap: '2px' }}>
+                  {item.palette.map((c, idx) => (
+                    <span
+                      key={idx}
+                      style={{ width: '8px', height: '8px', borderRadius: '50%', background: c, border: '1px solid rgba(255,255,255,0.4)' }}
+                    />
+                  ))}
+                </span>
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px' }}>
+          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
+            Modelos Geométricos Prontos (Só risco / Estilo Balão)
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '175px', overflowY: 'auto' }}>
+            {isSq
+              ? SQUARE_PRESET_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="btn-secondary"
+                    style={{ fontSize: '0.74rem', padding: '5px 9px' }}
+                    onClick={() => applySquarePreset(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))
+              : POLAR_PRESET_ITEMS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="btn-secondary"
+                    style={{ fontSize: '0.74rem', padding: '5px 9px' }}
+                    onClick={() => applyPolarPreset(item.id)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+          </div>
+        </div>
+
+        <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <input type="checkbox" checked={snapEnabled} onChange={(e) => setSnapEnabled(e.target.checked)} />
+            Encaixe magnético nos pontos da grade
+          </label>
+          {isSq ? (
+            <>
+              <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={mirrorH} onChange={(e) => setMirrorH(e.target.checked)} />
+                Espelhar horizontal (Esq/Dir)
+              </label>
+              <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={mirrorV} onChange={(e) => setMirrorV(e.target.checked)} />
+                Espelhar vertical (Cima/Baixo)
+              </label>
+            </>
+          ) : (
+            <>
+              <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={radialSymmetry} onChange={(e) => setRadialSymmetry(e.target.checked)} />
+                Repetir em volta ({effectiveSides} gomos)
+              </label>
+              <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input type="checkbox" checked={mirrorSector} onChange={(e) => setMirrorSector(e.target.checked)} />
+                Espelhar dentro do setor (efeito leque)
+              </label>
+            </>
+          )}
+          <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <input type="checkbox" checked={bucketRepeatSymmetry} onChange={(e) => setBucketRepeatSymmetry(e.target.checked)} />
+            Balde espelha junto (senão pinta só onde clicou)
+          </label>
+          {tool === 'half_circle' && (
+            <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <input type="checkbox" checked={halfCircleFlip} onChange={(e) => setHalfCircleFlip(e.target.checked)} />
+              Inverter sentido do meio círculo
+            </label>
+          )}
+          <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <input
+              type="checkbox"
+              checked={state.showStructuralGrid}
+              onChange={(e) => onChangeState({ ...state, showStructuralGrid: e.target.checked })}
+            />
+            Mostrar grade estrutural
+          </label>
+          <label style={{ fontSize: '0.78rem', color: '#fde047', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px solid #1e293b', paddingTop: '8px' }}>
+            <input
+              type="checkbox"
+              checked={state.vectorOnly}
+              onChange={(e) => onChangeState({ ...state, vectorOnly: e.target.checked })}
+            />
+            Vetorizar (Só o Rabisco em P&amp;B)
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+};

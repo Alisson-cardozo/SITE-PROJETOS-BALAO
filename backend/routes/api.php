@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\MoldController;
 use App\Http\Controllers\Api\Modelo3DController;
 use App\Http\Controllers\Api\MoldImportController;
 use App\Http\Controllers\Api\MoldProjectController;
+use App\Http\Controllers\Api\GaiolaPratoController;
 use App\Http\Controllers\Api\LanternaProjectController;
 use App\Http\Controllers\Api\LogoCreditController;
 use App\Http\Controllers\Api\RiscadoProjectController;
@@ -205,6 +206,13 @@ $router->add('POST', '/api/lanterna-projects', [LanternaProjectController::class
 $router->add('GET', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'show'], $paidAcabamentos);
 $router->add('PUT', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'update'], $paidAcabamentos);
 $router->add('DELETE', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'destroy'], $paidAcabamentos);
+
+// Gaiolas e Pratos (desenhos geométricos + escala real -> 3D e Fotos).
+$router->add('GET', '/api/gaiola-prato-projects', [GaiolaPratoController::class, 'index'], $paid);
+$router->add('POST', '/api/gaiola-prato-projects', [GaiolaPratoController::class, 'store'], $paidAcabamentos);
+$router->add('GET', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'show'], $paid);
+$router->add('PUT', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'update'], $paidAcabamentos);
+$router->add('DELETE', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'destroy'], $paidAcabamentos);
 
 // Bandeiras: imagem taqueada (pixelada) numa grade com tamanho real fisico.
 $router->add('GET', '/api/bandeiras', [BandeiraController::class, 'index'], $paidBandeiras);

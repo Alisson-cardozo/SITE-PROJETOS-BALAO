@@ -1,14 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
-import { Box, Cookie, Download, FileImage, Layers, Printer, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Box, Cookie, Download, FileImage, Layers, Paintbrush, Play, Plus, Printer, RefreshCw, Save, Trash2 } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { SquareSurfaceDrawPanel, type SquareDrawSurface } from '../components/SquareSurfaceDrawPanel';
+import { useAuth } from '../lib/auth';
+import { api } from '../lib/api';
 import { buildBiscoitoPdf, buildBiscoitoPlotterPdf } from '../lib/biscoitoPdf';
+import { buildBiscoitoAndCesto3DGroup, disposeThreeObjectTree } from '../lib/gaiolaPrato3D';
+import { createDefaultBiscoitoConfig, createInitialGaiolaPratoState } from '../lib/gaiolaPratoEngine';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
+import type { BiscoitoCestoConfig, GaiolaPratoProject, GaiolaPratoState } from '../types';
 
-export function BiscoitoGolfierWorkspace() {
+interface BiscoitoGolfierWorkspaceProps {
+  onUseIn3D?: (project: GaiolaPratoProject) => void;
+}
+
+export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspaceProps) {
+  const { token } = useAuth();
   // Entradas de medidas (em cm)
   const [nome, setNome] = useState('Biscoito de Golfier');
+  const [projectId, setProjectId] = useState<number | null>(null);
+  const [savedModels, setSavedModels] = useState<GaiolaPratoProject[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   
   // Opcao de como informar a boca do balao: por Arco ou por Diametro
   const [modoBoca, setModoBoca] = useState<'arco' | 'diametro'>('arco');
@@ -23,8 +38,10 @@ export function BiscoitoGolfierWorkspace() {
   const [tacoCm, setTacoCm] = useState<number>(5);
   const [bainhaCm, setBainhaCm] = useState<number>(1);
 
-  // Aba de visualizacao: 2D (Moldes Plano) ou 3D (Modelo Tridimensional)
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+  // Aba de visualizacao: 2D (Moldes Plano), Desenho (Biscoito + Cesto) ou 3D (Modelo Tridimensional)
+  const [viewMode, setViewMode] = useState<'2d' | 'draw' | '3d'>('2d');
+  const [drawSurface, setDrawSurface] = useState<SquareDrawSurface>('gaiola_side');
+  const [designState, setDesignState] = useState<GaiolaPratoState>(() => createInitialGaiolaPratoState('biscoito'));
 
   // Referencias para os canvas
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
@@ -47,6 +64,154 @@ export function BiscoitoGolfierWorkspace() {
 
   // Perimetro/Circunferencia da Faixa Lateral = Math.PI * DiametroBiscoito
   const perimetroBiscoito = Math.PI * diametroBiscoitoEffective;
+
+  const bCfg = designState.biscoitoConfig ?? createDefaultBiscoitoConfig();
+  const cestoEnabled = bCfg.cestoEnabled;
+  const cestoTopEffective = Math.max(8, bCfg.cestoTopDiametroCm || 42);
+  const cestoBottomEffective = Math.max(5, Math.min(cestoTopEffective, bCfg.cestoBottomDiametroCm || 28));
+  const cestoAlturaEffective = Math.max(8, bCfg.cestoAlturaCm || 38);
+  const cestoGapEffective = Math.max(4, bCfg.cestoGapCm || 22);
+
+  const updateBiscoitoCfg = useCallback((patch: Partial<BiscoitoCestoConfig>) => {
+    setDesignState((prev) => {
+      const cur = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+      return { ...prev, biscoitoConfig: { ...cur, ...patch } };
+    });
+  }, []);
+
+  const cfgNumField = (
+    key: 'biscoitoRepeats' | 'cestoTopDiametroCm' | 'cestoBottomDiametroCm' | 'cestoAlturaCm' | 'cestoGapCm' | 'cestoRepeats',
+    min: number,
+    max = 999,
+    integer = false
+  ) =>
+    numericFieldProps(
+      bCfg[key],
+      (action) => {
+        setDesignState((prev) => {
+          const cur = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+          const rawVal = typeof action === 'function' ? action(cur[key]) : action;
+          const nextVal = rawVal === 0 ? 0 : Math.min(max, integer ? Math.round(rawVal) : rawVal);
+          return { ...prev, biscoitoConfig: { ...cur, [key]: nextVal } };
+        });
+      },
+      min
+    );
+
+  const syncedDesignState = useMemo<GaiolaPratoState>(() => {
+    const cur = designState.biscoitoConfig ?? createDefaultBiscoitoConfig();
+    return {
+      ...designState,
+      tipo: 'biscoito',
+      biscoitoConfig: {
+        ...cur,
+        diametroBocaCm: diametroBocaEffective,
+        diametroBiscoitoCm: diametroBiscoitoEffective,
+        alturaBiscoitoCm: alturaBiscoitoEffective,
+        cestoTopDiametroCm: cestoTopEffective,
+        cestoBottomDiametroCm: cestoBottomEffective,
+        cestoAlturaCm: cestoAlturaEffective,
+        cestoGapCm: cestoGapEffective,
+      },
+    };
+  }, [
+    designState,
+    diametroBocaEffective,
+    diametroBiscoitoEffective,
+    alturaBiscoitoEffective,
+    cestoTopEffective,
+    cestoBottomEffective,
+    cestoAlturaEffective,
+    cestoGapEffective,
+  ]);
+
+  const loadSavedModels = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await api.listGaiolaPratoProjects(token);
+      setSavedModels(res.data.filter((p) => p.tipo === 'biscoito'));
+    } catch {
+      // ignora silenciosamente se offline
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadSavedModels();
+  }, [loadSavedModels]);
+
+  async function saveBiscoitoModel(andUse3d = false) {
+    if (!token) {
+      setStatusMsg({ kind: 'err', text: 'Faça login para salvar seu modelo na nuvem.' });
+      return;
+    }
+    setSaving(true);
+    setStatusMsg(null);
+    try {
+      const payload = {
+        nome: nome.trim() || 'Biscoito de Golfier',
+        tipo: 'biscoito' as const,
+        lados: syncedDesignState.sides || 32,
+        largura_cm: diametroBiscoitoEffective,
+        altura_cm: alturaBiscoitoEffective,
+        state: syncedDesignState,
+      };
+      const res = projectId
+        ? await api.updateGaiolaPratoProject(projectId, payload, token)
+        : await api.createGaiolaPratoProject(payload, token);
+      const saved = res.data;
+      setProjectId(saved.id);
+      await loadSavedModels();
+      setStatusMsg({ kind: 'ok', text: `Modelo "${saved.nome}" salvo com sucesso!` });
+      if (andUse3d && onUseIn3D) {
+        onUseIn3D(saved);
+      }
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao salvar modelo.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleLoadSavedProject(proj: GaiolaPratoProject) {
+    setProjectId(proj.id);
+    setNome(proj.nome);
+    const loadedCfg = proj.state?.biscoitoConfig ?? createDefaultBiscoitoConfig();
+    setModoBoca('diametro');
+    setDiametroBocaDirectCm(loadedCfg.diametroBocaCm);
+    setDiametroBiscoitoCm(loadedCfg.diametroBiscoitoCm);
+    setAlturaBiscoitoCm(loadedCfg.alturaBiscoitoCm);
+    setDesignState({
+      ...createInitialGaiolaPratoState('biscoito'),
+      ...proj.state,
+      tipo: 'biscoito',
+      biscoitoConfig: loadedCfg,
+    });
+    setStatusMsg({ kind: 'ok', text: `Modelo "${proj.nome}" carregado.` });
+  }
+
+  async function handleDeleteSavedProject(id: number) {
+    if (!token) return;
+    try {
+      await api.deleteGaiolaPratoProject(id, token);
+      if (projectId === id) setProjectId(null);
+      await loadSavedModels();
+    } catch (err) {
+      setStatusMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Erro ao excluir modelo.',
+      });
+    }
+  }
+
+  function handleNewModel() {
+    setProjectId(null);
+    setNome('Biscoito de Golfier');
+    setDesignState(createInitialGaiolaPratoState('biscoito'));
+    setStatusMsg(null);
+  }
 
   // Calculo dos Tacos Quadriculados das 3 Partes
   const tacosTampo = Math.ceil(diametroBiscoitoEffective / tacoCmEffective) * Math.ceil(diametroBiscoitoEffective / tacoCmEffective);
@@ -96,14 +261,15 @@ export function BiscoitoGolfierWorkspace() {
     }
 
     // Escala dinamica para couber com folga total no canvas
-    const maxCircleRadius = Math.min(width * 0.17, height * 0.19);
+    const baseHeight = cestoEnabled ? 500 : height;
+    const maxCircleRadius = Math.min(width * 0.17, baseHeight * 0.185);
     const scale = (maxCircleRadius * 2) / (diametroBiscoitoEffective || 1);
 
     // Centro das figuras no Canvas 2D
     const c1x = width * 0.26;
     const c2x = width * 0.74;
-    const c1y = height * 0.28;
-    const c2y = height * 0.28;
+    const c1y = baseHeight * 0.28;
+    const c2y = baseHeight * 0.28;
 
     const rExt = (diametroBiscoitoEffective / 2) * scale;
     const rInt = (diametroBocaEffective / 2) * scale;
@@ -288,8 +454,8 @@ export function BiscoitoGolfierWorkspace() {
     ctx.restore();
 
     // 3. Parte 3: Faixa Lateral (Retangulo da Parede)
-    const rectY = height * 0.71;
-    const rectH = Math.max(36, Math.min(50, alturaBiscoitoEffective * (scale * 0.35)));
+    const rectY = baseHeight * 0.69;
+    const rectH = Math.max(36, Math.min(48, alturaBiscoitoEffective * (scale * 0.35)));
     const rectW = Math.min(width - 120, perimetroBiscoito * (scale * 0.35));
     const rectX = (width - rectW) / 2;
 
@@ -346,9 +512,61 @@ export function BiscoitoGolfierWorkspace() {
     ctx.font = '12px Inter, sans-serif';
     ctx.fillText(`Altura da Parede: ${alturaBiscoitoEffective.toFixed(1)} cm (${Math.ceil(alturaBiscoitoEffective / tacoCmEffective)} Tacos de ${tacoCmEffective}cm)`, width / 2, rectY + rectH + 34);
 
-  }, [viewMode, diametroBiscoitoEffective, diametroBocaEffective, alturaBiscoitoEffective, perimetroBiscoito, tacoCmEffective, bainhaCmEffective, tacosTampo, tacosFundo, tacosLateral]);
+    // 4. Parte 4 (quando Cesto de Golfier Copo estiver ativo): Planificacao Trapezoidal do Cesto
+    if (cestoEnabled) {
+      const topPerim = Math.PI * cestoTopEffective;
+      const botPerim = Math.PI * cestoBottomEffective;
+      const cestoScale = Math.min(1.6, (width - 160) / Math.max(20, topPerim));
+      const topW = Math.max(90, topPerim * cestoScale);
+      const botW = Math.max(55, botPerim * cestoScale);
+      const cestoH = Math.max(44, Math.min(72, cestoAlturaEffective * 1.4));
+      const cestoY = rectY + rectH + 74;
+      const cxMid = width / 2;
 
-  // Renderizacao da Visualizacao 3D do Biscoito Montado em Three.js
+      ctx.save();
+      ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cxMid - topW / 2, cestoY);
+      ctx.lineTo(cxMid + topW / 2, cestoY);
+      ctx.lineTo(cxMid + botW / 2, cestoY + cestoH);
+      ctx.lineTo(cxMid - botW / 2, cestoY + cestoH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Divisoes verticais das repeticoes do cesto
+      const reps = Math.max(2, bCfg.cestoRepeats || 8);
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.45)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i < reps; i += 1) {
+        const t = i / reps;
+        const tx = cxMid - topW / 2 + topW * t;
+        const bx = cxMid - botW / 2 + botW * t;
+        ctx.beginPath();
+        ctx.moveTo(tx, cestoY);
+        ctx.lineTo(bx, cestoY + cestoH);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#fdba74';
+      ctx.font = 'bold 13px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`4. Cesto de Golfier (Copo Cônico — ${reps} partes)`, cxMid, cestoY - 12);
+
+      ctx.font = '12px Inter, sans-serif';
+      ctx.fillText(
+        `Boca Superior: Ø ${cestoTopEffective.toFixed(1)} cm (Perím. ${topPerim.toFixed(1)} cm) | Fundo: Ø ${cestoBottomEffective.toFixed(1)} cm (Perím. ${botPerim.toFixed(1)} cm) | Alt: ${cestoAlturaEffective.toFixed(1)} cm`,
+        cxMid,
+        cestoY + cestoH + 18
+      );
+      ctx.restore();
+    }
+
+  }, [viewMode, diametroBiscoitoEffective, diametroBocaEffective, alturaBiscoitoEffective, perimetroBiscoito, tacoCmEffective, bainhaCmEffective, tacosTampo, tacosFundo, tacosLateral, cestoEnabled, cestoTopEffective, cestoBottomEffective, cestoAlturaEffective, bCfg.cestoRepeats]);
+
+  // Renderizacao da Visualizacao 3D do Biscoito + Cesto Montado em Three.js
   useEffect(() => {
     if (viewMode !== '3d') return;
     const container = mount3dRef.current;
@@ -357,13 +575,12 @@ export function BiscoitoGolfierWorkspace() {
     container.innerHTML = '';
 
     const width = container.clientWidth || 600;
-    const height = container.clientHeight || 450;
+    const height = container.clientHeight || 480;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0b0f19');
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
-    camera.position.set(40, 35, 50);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(width, height);
@@ -375,68 +592,40 @@ export function BiscoitoGolfierWorkspace() {
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
     scene.add(ambientLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
     dirLight.position.set(30, 50, 40);
     dirLight.castShadow = true;
     scene.add(dirLight);
 
-    const pointLight = new THREE.PointLight(0x3b82f6, 1.5, 100);
-    pointLight.position.set(-20, 20, -20);
-    scene.add(pointLight);
+    const backLight = new THREE.DirectionalLight(0x60a5fa, 0.45);
+    backLight.position.set(-30, -20, -30);
+    scene.add(backLight);
 
-    const biscoitoGroup = new THREE.Group();
-
-    const scale3d = 0.3;
-    const rExt3d = (diametroBiscoitoEffective / 2) * scale3d;
-    const rInt3d = (diametroBocaEffective / 2) * scale3d;
-    const h3d = alturaBiscoitoEffective * scale3d;
-
-    const biscoitoMaterial = new THREE.MeshStandardMaterial({
-      color: 0x2563eb,
-      roughness: 0.3,
-      metalness: 0.2,
-      side: THREE.DoubleSide,
+    const cmToWorld = 0.3;
+    const biscoitoGroup = buildBiscoitoAndCesto3DGroup({
+      tipWorldY: 0,
+      mouthRadius: (diametroBocaEffective / 2) * cmToWorld,
+      diameterCm: diametroBiscoitoEffective,
+      heightCm: alturaBiscoitoEffective,
+      cmToWorld,
+      designState: syncedDesignState,
     });
 
-    // 1. Fundo Inferior (Circulo macico)
-    const fundoShape = new THREE.Shape();
-    fundoShape.absarc(0, 0, rExt3d, 0, Math.PI * 2, false);
-    const fundoGeo = new THREE.ShapeGeometry(fundoShape);
-    const fundoMesh = new THREE.Mesh(fundoGeo, biscoitoMaterial);
-    fundoMesh.rotation.x = Math.PI / 2;
-    fundoMesh.position.y = -h3d / 2;
-    biscoitoGroup.add(fundoMesh);
+    // Centraliza o conjunto Biscoito + Cesto no enquadramento 3D
+    const box = new THREE.Box3().setFromObject(biscoitoGroup);
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    biscoitoGroup.position.sub(center);
 
-    // 2. Tampo Superior (Anel com furo no meio)
-    const tampoShape = new THREE.Shape();
-    tampoShape.absarc(0, 0, rExt3d, 0, Math.PI * 2, false);
-    const holePath = new THREE.Path();
-    holePath.absarc(0, 0, rInt3d, 0, Math.PI * 2, true);
-    tampoShape.holes.push(holePath);
-
-    const tampoGeo = new THREE.ShapeGeometry(tampoShape);
-    const tampoMesh = new THREE.Mesh(tampoGeo, biscoitoMaterial);
-    tampoMesh.rotation.x = Math.PI / 2;
-    tampoMesh.position.y = h3d / 2;
-    biscoitoGroup.add(tampoMesh);
-
-    // 3. Faixa Lateral (Cilindro da parede)
-    const paredeGeo = new THREE.CylinderGeometry(rExt3d, rExt3d, h3d, 64, 1, true);
-    const paredeMesh = new THREE.Mesh(paredeGeo, biscoitoMaterial);
-    biscoitoGroup.add(paredeMesh);
-
-    // Borda destacada do Furo da Boca
-    const furoRingGeo = new THREE.TorusGeometry(rInt3d, 0.2, 16, 64);
-    const furoRingMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    const furoRingMesh = new THREE.Mesh(furoRingGeo, furoRingMat);
-    furoRingMesh.rotation.x = Math.PI / 2;
-    furoRingMesh.position.y = h3d / 2 + 0.05;
-    biscoitoGroup.add(furoRingMesh);
-
-
+    const maxDim = Math.max(size.x, size.y, size.z, 15);
+    camera.position.set(maxDim * 1.15, maxDim * 0.45, maxDim * 1.45);
+    controls.target.set(0, 0, 0);
+    controls.update();
 
     scene.add(biscoitoGroup);
 
@@ -451,8 +640,8 @@ export function BiscoitoGolfierWorkspace() {
 
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth;
-      const h = container.clientHeight;
+      const w = container.clientWidth || 600;
+      const h = container.clientHeight || 480;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -462,9 +651,10 @@ export function BiscoitoGolfierWorkspace() {
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', handleResize);
+      disposeThreeObjectTree(biscoitoGroup);
       renderer.dispose();
     };
-  }, [viewMode, diametroBiscoitoEffective, diametroBocaEffective, alturaBiscoitoEffective]);
+  }, [viewMode, diametroBiscoitoEffective, diametroBocaEffective, alturaBiscoitoEffective, syncedDesignState]);
 
   // Plotar Molde em Tamanho Real 1:1
   async function handlePlotarMolde() {
@@ -478,6 +668,12 @@ export function BiscoitoGolfierWorkspace() {
       areaTotalCm2,
       tacoCm: tacoCmEffective,
       bainhaCm: bainhaCmEffective,
+      designState: syncedDesignState,
+      cestoEnabled,
+      cestoTopDiametroCm: cestoTopEffective,
+      cestoBottomDiametroCm: cestoBottomEffective,
+      cestoAlturaCm: cestoAlturaEffective,
+      cestoRepeats: bCfg.cestoRepeats,
     });
     downloadBlob(blob, `plotter-${slugifyFilename(nome || 'biscoito-golfier')}-escala-1-1.pdf`);
   }
@@ -494,6 +690,12 @@ export function BiscoitoGolfierWorkspace() {
       areaTotalCm2,
       tacoCm: tacoCmEffective,
       bainhaCm: bainhaCmEffective,
+      designState: syncedDesignState,
+      cestoEnabled,
+      cestoTopDiametroCm: cestoTopEffective,
+      cestoBottomDiametroCm: cestoBottomEffective,
+      cestoAlturaCm: cestoAlturaEffective,
+      cestoRepeats: bCfg.cestoRepeats,
     });
     downloadBlob(blob, `${slugifyFilename(nome || 'biscoito-golfier')}.pdf`);
   }
@@ -511,20 +713,28 @@ export function BiscoitoGolfierWorkspace() {
         <div className="bandeira-panel-header">
           <h2>
             <Cookie size={22} style={{ color: '#eab308', verticalAlign: 'middle', marginRight: '8px' }} />
-            Acabamentos — Molde do Biscoito de Golfier
+            Biscoito &amp; Cesto de Golfier — Molde, Desenho e 3D
           </h2>
-          <p>Informe as medidas do seu balão para gerar automaticamente os moldes das 3 partes do biscoito de Golfier.</p>
+          <p>Gere os moldes 2D, desenhe o padrão geométrico do Biscoito e do Cesto (Copo) e visualize tudo montado em 3D.</p>
         </div>
 
-        {/* Alternador 2D / 3D */}
-        <div className="bandeira-sidebar-tabs" style={{ marginBottom: '16px', background: '#0f172a', padding: '6px', borderRadius: '8px' }}>
+        {/* Alternador 2D / Desenho / 3D */}
+        <div className="bandeira-sidebar-tabs" style={{ marginBottom: '16px', background: '#0f172a', padding: '6px', borderRadius: '8px', flexWrap: 'wrap' }}>
           <button
             type="button"
             className={viewMode === '2d' ? 'active' : ''}
             onClick={() => setViewMode('2d')}
           >
             <Layers size={16} />
-            Moldes 2D (Desenho Técnico)
+            Moldes 2D (Técnico)
+          </button>
+          <button
+            type="button"
+            className={viewMode === 'draw' ? 'active' : ''}
+            onClick={() => setViewMode('draw')}
+          >
+            <Paintbrush size={16} />
+            Desenhar Biscoito e Cesto
           </button>
           <button
             type="button"
@@ -536,28 +746,93 @@ export function BiscoitoGolfierWorkspace() {
           </button>
         </div>
 
-        {/* Palco de Desenho 2D ou 3D */}
-        <div
-          className="bandeira-canvas-container"
-          style={{
-            position: 'relative',
-            width: '100%',
-            height: '520px',
-            background: '#090d16',
-            borderRadius: '12px',
-            overflow: 'hidden',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {viewMode === '2d' ? (
-            <canvas ref={canvas2dRef} width={850} height={520} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-          ) : (
-            <div ref={mount3dRef} style={{ width: '100%', height: '100%' }} />
-          )}
-        </div>
+        {viewMode === 'draw' ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', background: '#0f172a', padding: '8px', borderRadius: '10px', border: '1px solid #1e293b' }}>
+              <button
+                type="button"
+                className={drawSurface === 'prato' ? 'btn-primary' : 'btn-secondary'}
+                onClick={() => setDrawSurface('prato')}
+                style={{ fontSize: '0.84rem', padding: '8px 14px' }}
+              >
+                Biscoito (Tampo / Disco)
+              </button>
+              <button
+                type="button"
+                className={drawSurface === 'gaiola_side' ? 'btn-primary' : 'btn-secondary'}
+                onClick={() => setDrawSurface('gaiola_side')}
+                style={{ fontSize: '0.84rem', padding: '8px 14px' }}
+              >
+                Lateral do Biscoito ({bCfg.biscoitoRepeats}× em volta)
+              </button>
+              <button
+                type="button"
+                className={drawSurface === 'cesto_cup' ? 'btn-primary' : 'btn-secondary'}
+                onClick={() => setDrawSurface('cesto_cup')}
+                style={{ fontSize: '0.84rem', padding: '8px 14px' }}
+              >
+                Cesto de Golfier — Copo ({bCfg.cestoRepeats}× em volta) {!cestoEnabled ? '(Desativado)' : ''}
+              </button>
+            </div>
+
+            {drawSurface === 'cesto_cup' && !cestoEnabled && (
+              <div style={{ background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.45)', borderRadius: '8px', padding: '10px 12px', color: '#fde047', fontSize: '0.82rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+                <span>O Cesto de Golfier (Copo) está desativado no momento. Ative para exibi-lo abaixo do Biscoito no 3D.</span>
+                <button type="button" className="btn-primary" style={{ padding: '6px 12px', fontSize: '0.78rem' }} onClick={() => updateBiscoitoCfg({ cestoEnabled: true })}>
+                  Ativar Cesto
+                </button>
+              </div>
+            )}
+
+            <SquareSurfaceDrawPanel
+              surface={drawSurface}
+              state={syncedDesignState}
+              onChangeState={setDesignState}
+              repeats={drawSurface === 'gaiola_side' ? bCfg.biscoitoRepeats : bCfg.cestoRepeats}
+              title={
+                drawSurface === 'prato'
+                  ? 'Desenho Geométrico — Biscoito (Tampo / Disco)'
+                  : drawSurface === 'gaiola_side'
+                    ? 'Desenho Geométrico — Lateral do Biscoito'
+                    : 'Desenho Geométrico — Cesto de Golfier (Copo)'
+              }
+              subtitle={
+                drawSurface === 'prato'
+                  ? `Tampo Ø ${diametroBiscoitoEffective.toFixed(1)} cm com furo da boca Ø ${diametroBocaEffective.toFixed(1)} cm (desenhos aplicados também no 3D e PDF 1:1).`
+                  : drawSurface === 'gaiola_side'
+                    ? `Cada quadrado desenhado se repete ${bCfg.biscoitoRepeats}× em volta da Lateral do Biscoito (Ø ${diametroBiscoitoEffective.toFixed(1)} cm × ${alturaBiscoitoEffective.toFixed(1)} cm).`
+                    : `Cada quadrado desenhado se repete ${bCfg.cestoRepeats}× em volta do Copo (Ø topo ${cestoTopEffective.toFixed(1)} cm → Ø fundo ${cestoBottomEffective.toFixed(1)} cm × ${cestoAlturaEffective.toFixed(1)} cm).`
+              }
+            />
+          </div>
+        ) : (
+          <div
+            className="bandeira-canvas-container"
+            style={{
+              position: 'relative',
+              width: '100%',
+              height: viewMode === '2d' && cestoEnabled ? '640px' : '520px',
+              background: '#090d16',
+              borderRadius: '12px',
+              overflow: 'hidden',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            {viewMode === '2d' ? (
+              <canvas
+                ref={canvas2dRef}
+                width={850}
+                height={cestoEnabled ? 640 : 520}
+                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
+            ) : (
+              <div ref={mount3dRef} style={{ width: '100%', height: '100%' }} />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Painel Lateral de Entrada de Medidas e Opcoes */}
@@ -639,6 +914,159 @@ export function BiscoitoGolfierWorkspace() {
             />
           </label>
 
+          <label className="auth-field">
+            <span>Repetições do desenho no Biscoito</span>
+            <input
+              type="number"
+              min={2}
+              max={24}
+              step={1}
+              {...cfgNumField('biscoitoRepeats', 2, 24, true)}
+            />
+          </label>
+
+          {/* Configuracao do Cesto de Golfier (Copo embaixo do biscoito) */}
+          <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+              <span style={{ fontSize: '13px', fontWeight: 700, color: '#fdba74' }}>Cesto de Golfier (Copo embaixo)</span>
+              <label style={{ fontSize: '12px', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={cestoEnabled}
+                  onChange={(e) => updateBiscoitoCfg({ cestoEnabled: e.target.checked })}
+                />
+                Ativar Cesto
+              </label>
+            </div>
+
+            {cestoEnabled && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px' }}>
+                <label className="auth-field" style={{ marginTop: 0 }}>
+                  <span>Ø Boca Superior (cm)</span>
+                  <input type="number" min={8} step={0.5} {...cfgNumField('cestoTopDiametroCm', 8)} />
+                </label>
+                <label className="auth-field" style={{ marginTop: 0 }}>
+                  <span>Ø Base Inferior (cm)</span>
+                  <input type="number" min={5} step={0.5} {...cfgNumField('cestoBottomDiametroCm', 5)} />
+                </label>
+                <label className="auth-field" style={{ marginTop: 0 }}>
+                  <span>Altura do Cesto (cm)</span>
+                  <input type="number" min={8} step={0.5} {...cfgNumField('cestoAlturaCm', 8)} />
+                </label>
+                <label className="auth-field" style={{ marginTop: 0 }}>
+                  <span>Distância abaixo (cm)</span>
+                  <input type="number" min={4} step={0.5} {...cfgNumField('cestoGapCm', 4)} />
+                </label>
+                <label className="auth-field" style={{ marginTop: 0, gridColumn: '1 / -1' }}>
+                  <span>Repetições do desenho no Cesto</span>
+                  <input type="number" min={2} max={24} step={1} {...cfgNumField('cestoRepeats', 2, 24, true)} />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Salvar e Usar no 3D + Modelos Salvos */}
+          <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#93c5fd' }}>Salvar Desenho &amp; Usar no Balão 3D</span>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="mold-save-button"
+                disabled={saving}
+                style={{ flex: 1, background: '#0284c7' }}
+                onClick={() => void saveBiscoitoModel(false)}
+              >
+                <Save size={15} />
+                {saving ? 'Salvando...' : projectId ? 'Atualizar Modelo' : 'Salvar Modelo'}
+              </button>
+              <button
+                type="button"
+                className="mold-secondary-button"
+                style={{ padding: '8px 10px' }}
+                onClick={handleNewModel}
+                title="Criar um modelo novo"
+              >
+                <Plus size={15} />
+                Novo
+              </button>
+            </div>
+            {onUseIn3D && (
+              <button
+                type="button"
+                className="mold-save-button"
+                disabled={saving}
+                style={{ background: '#16a34a' }}
+                onClick={() => void saveBiscoitoModel(true)}
+              >
+                <Play size={15} />
+                Salvar e Usar no 3D
+              </button>
+            )}
+            {statusMsg && (
+              <div
+                style={{
+                  fontSize: '12px',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  background: statusMsg.kind === 'ok' ? 'rgba(22, 163, 74, 0.18)' : 'rgba(220, 38, 38, 0.18)',
+                  color: statusMsg.kind === 'ok' ? '#86efac' : '#fca5a5',
+                  border: `1px solid ${statusMsg.kind === 'ok' ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+                }}
+              >
+                {statusMsg.text}
+              </div>
+            )}
+
+            {savedModels.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '150px', overflowY: 'auto', marginTop: '4px' }}>
+                <span style={{ fontSize: '11px', color: '#94a3b8' }}>Modelos salvos ({savedModels.length})</span>
+                {savedModels.map((proj) => (
+                  <div
+                    key={proj.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                      background: projectId === proj.id ? 'rgba(56, 189, 248, 0.14)' : '#0f172a',
+                      border: `1px solid ${projectId === proj.id ? '#38bdf8' : '#1e293b'}`,
+                      borderRadius: '8px',
+                      padding: '6px 8px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSavedProject(proj)}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#e2e8f0',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        flex: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {proj.nome}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteSavedProject(proj.id)}
+                      title="Excluir modelo"
+                      style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', padding: '2px' }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid rgba(255, 255, 255, 0.1)' }}>
             <span style={{ fontSize: '13px', fontWeight: 600, color: '#94a3b8' }}>Configuração de Plotagem no Taco (Quadriculado)</span>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px', marginTop: '8px' }}>
@@ -683,7 +1111,7 @@ export function BiscoitoGolfierWorkspace() {
           <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <button type="button" className="mold-save-button" style={{ background: '#2563eb' }} onClick={() => void handlePlotarMolde()}>
               <Printer size={16} />
-              Plotar Molde em Tamanho Real (1:1)
+              Baixar Projeto Completo 1:1 c/ Bainha (PDF)
             </button>
 
             <button type="button" className="mold-secondary-button" onClick={() => void handleDownloadPdf()}>

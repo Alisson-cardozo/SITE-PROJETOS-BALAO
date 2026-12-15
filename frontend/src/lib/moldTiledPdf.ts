@@ -371,11 +371,6 @@ function renderAssemblyMapPage(
 
     colX += thumbW + 1.0;
   });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...TEXT_MUTED);
-  doc.text('Alisson Projetos', PAGE_MARGIN_CM, doc.internal.pageSize.getHeight() - 0.5);
 }
 
 /** Grade booleana (linha x coluna) de quais folhas realmente tem desenho —
@@ -445,7 +440,7 @@ export function buildMoldTiledPdf(options: MoldTiledPdfOptions, paperSize: Tiled
   const totalSheets = running;
 
   const doc = new jsPDF({ unit: 'cm', format: [paper.w, paper.h], orientation: paperOrientation(paper.w, paper.h) });
-  doc.setProperties({ title: `${options.nome} - Alisson Projetos (${paper.label})` });
+  doc.setProperties({ title: `${options.nome} (${paper.label})` });
   renderAssemblyMapPage(doc, paper.w, options, paper.label, pieces, grids, sheetStartIndex, contentGrids);
 
   pieces.forEach((piece, pieceIndex) => {

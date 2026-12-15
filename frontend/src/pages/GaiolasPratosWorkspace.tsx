@@ -1,0 +1,1476 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Circle,
+  CircleDot,
+  Download,
+  Eraser,
+  FileCode2,
+  FlipHorizontal2,
+  FlipVertical2,
+  FolderOpen,
+  Hexagon,
+  Loader2,
+  Minus,
+  PaintBucket,
+  Pencil,
+  Plus,
+  Save,
+  Sparkles,
+  Spline,
+  Square,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
+import { api, ApiError } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import {
+  buildColoredPolarModel,
+  buildColoredSquareModel,
+  buildGaiolaPratoSvg,
+  buildPolarSnapPoints,
+  buildPratoPresetStrokes,
+  buildSidePresetStrokes,
+  buildSideSnapPoints,
+  canvasPxToPolar,
+  canvasPxToSquare,
+  clampPointToSurface,
+  COLOR_PALETTE_SWATCHES,
+  COLORED_POLAR_MODELS,
+  COLORED_SQUARE_MODELS,
+  createInitialGaiolaPratoState,
+  isPointInsideSurface,
+  POLAR_PRESET_ITEMS,
+  polarToCanvasPx,
+  renderGaiolaPratoSurface,
+  SHAPE_OPTIONS,
+  SQUARE_PRESET_ITEMS,
+  squareToCanvasPx,
+  type ColoredPolarModelId,
+  type ColoredSquareModelId,
+  type EditorSurface,
+  type PolarPresetId,
+  type SquarePresetId,
+} from '../lib/gaiolaPratoEngine';
+import { buildGaiolaPratoPdf } from '../lib/gaiolaPratoPdf';
+import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
+import { numericFieldProps } from '../lib/numericInput';
+import { GaiolaPratoPreview3D } from '../components/GaiolaPratoPreview3D';
+import type {
+  GaiolaPratoFill,
+  GaiolaPratoProject,
+  GaiolaPratoState,
+  GaiolaPratoStroke,
+  GaiolaPratoTipo,
+  GaiolaPratoTool,
+} from '../types';
+
+interface GaiolasPratosWorkspaceProps {
+  onUseIn3D?: (project: GaiolaPratoProject) => void;
+}
+
+const CANVAS_SIZE = 520;
+
+export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProps) {
+  const { token } = useAuth();
+  const [viewMode, setViewMode] = useState<'chooser' | 'editor' | 'saved'>('chooser');
+  const [projectId, setProjectId] = useState<number | null>(null);
+  const [nome, setNome] = useState('Meu Modelo');
+  const [state, setState] = useState<GaiolaPratoState>(() => createInitialGaiolaPratoState('prato'));
+  const [undoStack, setUndoStack] = useState<GaiolaPratoState[]>([]);
+
+  // Superficie ativa dentro do editor ('prato' | 'gaiola_side' | 'gaiola_hat')
+  const [gaiolaTab, setGaiolaTab] = useState<'gaiola_side' | 'gaiola_hat'>('gaiola_side');
+  const activeSurface: EditorSurface = state.tipo === 'prato' ? 'prato' : gaiolaTab;
+
+  // Ferramenta ativa e auxiliares de desenho
+  const [tool, setTool] = useState<GaiolaPratoTool>('line');
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [radialSymmetry, setRadialSymmetry] = useState(true);
+  const [bucketRepeatSymmetry, setBucketRepeatSymmetry] = useState(false);
+  const [mirrorSector, setMirrorSector] = useState(false);
+  const [mirrorH, setMirrorH] = useState(false);
+  const [mirrorV, setMirrorV] = useState(false);
+  const [halfCircleFlip, setHalfCircleFlip] = useState(false);
+
+  // Pontos pendentes durante clique (linha / curva / circulo / meio-circulo) e mao livre
+  const [pendingPts, setPendingPts] = useState<Array<[number, number]>>([]);
+  const [hoverPt, setHoverPt] = useState<[number, number] | null>(null);
+  const [freehandPts, setFreehandPts] = useState<Array<[number, number]>>([]);
+  const drawingFreehandRef = useRef(false);
+
+  // Lista de projetos salvos
+  const [savedProjects, setSavedProjects] = useState<GaiolaPratoProject[]>([]);
+  const [loadingSaved, setLoadingSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const sideStripCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const fetchSavedProjects = useCallback(async () => {
+    if (!token) return;
+    setLoadingSaved(true);
+    try {
+      const res = await api.listGaiolaPratoProjects(token);
+      setSavedProjects(res.data.filter((p) => p.tipo === 'prato' || p.tipo === 'gaiola'));
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Nao foi possivel carregar modelos salvos.');
+    } finally {
+      setLoadingSaved(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void fetchSavedProjects();
+  }, [fetchSavedProjects]);
+
+  const commitState = useCallback((updater: (prev: GaiolaPratoState) => GaiolaPratoState) => {
+    setState((prev) => {
+      setUndoStack((hist) => [...hist.slice(-24), prev]);
+      return updater(prev);
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((hist) => {
+      if (hist.length === 0) return hist;
+      const previous = hist[hist.length - 1];
+      setState(previous);
+      return hist.slice(0, -1);
+    });
+    setPendingPts([]);
+  }, []);
+
+  const startNewModel = (tipo: GaiolaPratoTipo) => {
+    setProjectId(null);
+    setNome(tipo === 'prato' ? 'Meu Prato Sextavado' : 'Minha Gaiola Sextavada');
+    setState(createInitialGaiolaPratoState(tipo));
+    setUndoStack([]);
+    setPendingPts([]);
+    setGaiolaTab('gaiola_side');
+    setFeedback(null);
+    setErrorMsg(null);
+    setViewMode('editor');
+  };
+
+  const openSavedProject = (proj: GaiolaPratoProject) => {
+    setProjectId(proj.id);
+    setNome(proj.nome);
+    const merged: GaiolaPratoState = {
+      ...createInitialGaiolaPratoState(proj.tipo),
+      ...proj.state,
+      tipo: proj.tipo,
+      sides: proj.lados || proj.state?.sides || 6,
+    };
+    setState(merged);
+    setUndoStack([]);
+    setPendingPts([]);
+    setGaiolaTab('gaiola_side');
+    setFeedback(null);
+    setErrorMsg(null);
+    setViewMode('editor');
+  };
+
+  const snapPoints = useMemo(() => {
+    if (activeSurface === 'gaiola_side') {
+      return buildSideSnapPoints(state.gaiolaDivisoes);
+    }
+    const innerR = activeSurface === 'prato' ? 1 - state.pratoBordaRatio : 0.52;
+    return buildPolarSnapPoints(state.sides, innerR);
+  }, [activeSurface, state.gaiolaDivisoes, state.sides, state.pratoBordaRatio]);
+
+  const getRawNormalizedPoint = useCallback(
+    (clientX: number, clientY: number): [number, number] => {
+      const canvas = canvasRef.current;
+      if (!canvas) return [0, 0];
+      const rect = canvas.getBoundingClientRect();
+      const px = ((clientX - rect.left) / rect.width) * CANVAS_SIZE;
+      const py = ((clientY - rect.top) / rect.height) * CANVAS_SIZE;
+      return activeSurface === 'gaiola_side'
+        ? canvasPxToSquare(px, py, CANVAS_SIZE)
+        : canvasPxToPolar(px, py, CANVAS_SIZE);
+    },
+    [activeSurface]
+  );
+
+  const resolveNormalizedPoint = useCallback(
+    (clientX: number, clientY: number, forceSnap?: boolean): [number, number] => {
+      const raw = getRawNormalizedPoint(clientX, clientY);
+      const clamped = clampPointToSurface(raw, activeSurface, state.sides);
+
+      const useSnap = forceSnap ?? (snapEnabled && tool !== 'freehand' && tool !== 'bucket');
+      if (!useSnap) return clamped;
+
+      let best: [number, number] | null = null;
+      let bestDist = 0.085;
+      for (const sp of snapPoints) {
+        const d = Math.hypot(sp[0] - clamped[0], sp[1] - clamped[1]);
+        if (d < bestDist) {
+          bestDist = d;
+          best = sp;
+        }
+      }
+      return best ?? clamped;
+    },
+    [getRawNormalizedPoint, activeSurface, state.sides, snapEnabled, tool, snapPoints]
+  );
+
+  // Redesenha canvas principal + overlay de snap/preview e tira de faces da gaiola
+  useEffect(() => {
+    if (viewMode !== 'editor') return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    renderGaiolaPratoSurface(canvas, activeSurface, state, CANVAS_SIZE);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Pontos guia de encaixe (snap)
+    if (snapEnabled && tool !== 'bucket') {
+      ctx.save();
+      for (const sp of snapPoints) {
+        const [sx, sy] =
+          activeSurface === 'gaiola_side'
+            ? squareToCanvasPx(sp, CANVAS_SIZE)
+            : polarToCanvasPx(sp, CANVAS_SIZE);
+        const isHovered = hoverPt && Math.hypot(sp[0] - hoverPt[0], sp[1] - hoverPt[1]) < 0.025;
+        ctx.beginPath();
+        ctx.arc(sx, sy, isHovered ? 6 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = isHovered ? '#38bdf8' : 'rgba(56, 189, 248, 0.55)';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Indicador de pre-visualizacao da ferramenta em andamento
+    if (pendingPts.length > 0 && hoverPt) {
+      ctx.save();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      const toPx = (pt: [number, number]) =>
+        activeSurface === 'gaiola_side'
+          ? squareToCanvasPx(pt, CANVAS_SIZE)
+          : polarToCanvasPx(pt, CANVAS_SIZE);
+      const p0 = toPx(pendingPts[0]);
+      const ph = toPx(hoverPt);
+      if (tool === 'line' || tool === 'half_circle' || (tool === 'curve' && pendingPts.length === 1)) {
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.lineTo(ph[0], ph[1]);
+        ctx.stroke();
+      } else if (tool === 'rect') {
+        ctx.strokeRect(Math.min(p0[0], ph[0]), Math.min(p0[1], ph[1]), Math.abs(ph[0] - p0[0]), Math.abs(ph[1] - p0[1]));
+      } else if (tool === 'circle') {
+        const rad = Math.hypot(ph[0] - p0[0], ph[1] - p0[1]);
+        ctx.beginPath();
+        ctx.arc(p0[0], p0[1], rad, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (tool === 'curve' && pendingPts.length === 2) {
+        const p1 = toPx(pendingPts[1]);
+        ctx.beginPath();
+        ctx.moveTo(p0[0], p0[1]);
+        ctx.quadraticCurveTo(2 * ph[0] - 0.5 * (p0[0] + p1[0]), 2 * ph[1] - 0.5 * (p0[1] + p1[1]), p1[0], p1[1]);
+        ctx.stroke();
+      }
+      for (const pp of pendingPts) {
+        const [x, y] = toPx(pp);
+        ctx.beginPath();
+        ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Mão livre ao vivo
+    if (freehandPts.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = state.vectorOnly ? '#000000' : state.strokeColor;
+      ctx.lineWidth = Math.max(2, state.strokeWidth * (CANVAS_SIZE / 420));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const f0 =
+        activeSurface === 'gaiola_side'
+          ? squareToCanvasPx(freehandPts[0], CANVAS_SIZE)
+          : polarToCanvasPx(freehandPts[0], CANVAS_SIZE);
+      ctx.moveTo(f0[0], f0[1]);
+      for (let i = 1; i < freehandPts.length; i += 1) {
+        const fi =
+          activeSurface === 'gaiola_side'
+            ? squareToCanvasPx(freehandPts[i], CANVAS_SIZE)
+            : polarToCanvasPx(freehandPts[i], CANVAS_SIZE);
+        ctx.lineTo(fi[0], fi[1]);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Tira de N faces lado a lado (Gaiola)
+    if (state.tipo === 'gaiola' && sideStripCanvasRef.current) {
+      const n = state.sides >= 24 ? 8 : Math.max(3, state.sides);
+      const tileCanvas = document.createElement('canvas');
+      renderGaiolaPratoSurface(tileCanvas, 'gaiola_side', state, 140);
+      const strip = sideStripCanvasRef.current;
+      strip.width = n * 96;
+      strip.height = 96;
+      const sctx = strip.getContext('2d');
+      if (sctx) {
+        sctx.clearRect(0, 0, strip.width, strip.height);
+        for (let i = 0; i < n; i += 1) {
+          sctx.drawImage(tileCanvas, i * 96, 0, 96, 96);
+          sctx.strokeStyle = '#38bdf8';
+          sctx.lineWidth = 1.5;
+          sctx.strokeRect(i * 96 + 0.5, 0.5, 95, 95);
+        }
+      }
+    }
+  }, [viewMode, state, activeSurface, snapEnabled, snapPoints, tool, hoverPt, pendingPts, freehandPts]);
+
+  const addStrokeToSurface = (stroke: GaiolaPratoStroke) => {
+    commitState((prev) => {
+      if (activeSurface === 'prato') {
+        return { ...prev, pratoStrokes: [...prev.pratoStrokes, stroke] };
+      }
+      if (activeSurface === 'gaiola_side') {
+        return { ...prev, sideStrokes: [...prev.sideStrokes, stroke] };
+      }
+      return { ...prev, hatStrokes: [...prev.hatStrokes, stroke] };
+    });
+  };
+
+  const eraseNearestStroke = (pt: [number, number]) => {
+    const pickList =
+      activeSurface === 'prato'
+        ? state.pratoStrokes
+        : activeSurface === 'gaiola_side'
+          ? state.sideStrokes
+          : state.hatStrokes;
+    let bestId: string | null = null;
+    let bestDist = 0.12;
+    for (const s of pickList) {
+      for (const p of s.points) {
+        const d = Math.hypot(p[0] - pt[0], p[1] - pt[1]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestId = s.id;
+        }
+      }
+      if (s.points.length >= 2) {
+        const mx = (s.points[0][0] + s.points[1][0]) * 0.5;
+        const my = (s.points[0][1] + s.points[1][1]) * 0.5;
+        const dm = Math.hypot(mx - pt[0], my - pt[1]);
+        if (dm < bestDist) {
+          bestDist = dm;
+          bestId = s.id;
+        }
+      }
+    }
+    if (!bestId) return;
+    commitState((prev) => {
+      if (activeSurface === 'prato') {
+        return { ...prev, pratoStrokes: prev.pratoStrokes.filter((x) => x.id !== bestId) };
+      }
+      if (activeSurface === 'gaiola_side') {
+        return { ...prev, sideStrokes: prev.sideStrokes.filter((x) => x.id !== bestId) };
+      }
+      return { ...prev, hatStrokes: prev.hatStrokes.filter((x) => x.id !== bestId) };
+    });
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    const rawUnclamped = getRawNormalizedPoint(e.clientX, e.clientY);
+    // Bloqueia qualquer clique/pintura FORA do prato ou do chapeu
+    if ((tool === 'bucket' || tool === 'freehand' || tool === 'dot') && !isPointInsideSurface(rawUnclamped, activeSurface, state.sides)) {
+      return;
+    }
+
+    if (tool === 'freehand') {
+      drawingFreehandRef.current = true;
+      const pt = clampPointToSurface(rawUnclamped, activeSurface, state.sides);
+      setFreehandPts([pt]);
+      return;
+    }
+
+    const pt = resolveNormalizedPoint(e.clientX, e.clientY);
+
+    if (tool === 'erase') {
+      eraseNearestStroke(clampPointToSurface(rawUnclamped, activeSurface, state.sides));
+      return;
+    }
+
+    if (tool === 'bucket') {
+      const clickPt = clampPointToSurface(rawUnclamped, activeSurface, state.sides);
+      commitState((prev) => {
+        const nextFill: GaiolaPratoFill = {
+          id: `fill_${Date.now()}`,
+          point: clickPt,
+          color: prev.strokeColor,
+          radialSymmetry: activeSurface !== 'gaiola_side' ? bucketRepeatSymmetry : false,
+          mirrorSector: activeSurface !== 'gaiola_side' && bucketRepeatSymmetry ? mirrorSector : false,
+          mirrorH: activeSurface === 'gaiola_side' && bucketRepeatSymmetry ? mirrorH : false,
+          mirrorV: activeSurface === 'gaiola_side' && bucketRepeatSymmetry ? mirrorV : false,
+        };
+        const base = prev.vectorOnly ? { ...prev, vectorOnly: false } : prev;
+        if (activeSurface === 'prato') return { ...base, pratoFills: [...base.pratoFills, nextFill] };
+        if (activeSurface === 'gaiola_side') return { ...base, sideFills: [...base.sideFills, nextFill] };
+        return { ...base, hatFills: [...base.hatFills, nextFill] };
+      });
+      return;
+    }
+
+    if (tool === 'dot') {
+      addStrokeToSurface({
+        id: `dot_${Date.now()}`,
+        tool: 'dot',
+        points: [pt],
+        radius: 0.085,
+        color: state.strokeColor,
+        width: state.strokeWidth,
+        radialSymmetry: activeSurface !== 'gaiola_side' ? radialSymmetry : false,
+        mirrorSector: activeSurface !== 'gaiola_side' ? mirrorSector : false,
+        mirrorH: activeSurface === 'gaiola_side' ? mirrorH : false,
+        mirrorV: activeSurface === 'gaiola_side' ? mirrorV : false,
+      });
+      return;
+    }
+
+    // Ferramentas multi-clique (line, rect, circle, half_circle, curve)
+    if (pendingPts.length === 0) {
+      setPendingPts([pt]);
+      return;
+    }
+
+    if (tool === 'line' || tool === 'rect' || tool === 'circle' || tool === 'half_circle') {
+      const p0 = pendingPts[0];
+      if (Math.hypot(pt[0] - p0[0], pt[1] - p0[1]) < 0.025) {
+        setPendingPts([]);
+        return;
+      }
+      addStrokeToSurface({
+        id: `${tool}_${Date.now()}`,
+        tool,
+        points: [p0, pt],
+        color: state.strokeColor,
+        width: state.strokeWidth,
+        flip: halfCircleFlip,
+        radialSymmetry: activeSurface !== 'gaiola_side' ? radialSymmetry : false,
+        mirrorSector: activeSurface !== 'gaiola_side' ? mirrorSector : false,
+        mirrorH: activeSurface === 'gaiola_side' ? mirrorH : false,
+        mirrorV: activeSurface === 'gaiola_side' ? mirrorV : false,
+      });
+      setPendingPts([]);
+      return;
+    }
+
+    // Curva 3 pontos
+    if (pendingPts.length === 1) {
+      if (Math.hypot(pt[0] - pendingPts[0][0], pt[1] - pendingPts[0][1]) < 0.025) {
+        setPendingPts([]);
+        return;
+      }
+      setPendingPts([pendingPts[0], pt]);
+      return;
+    }
+
+    addStrokeToSurface({
+      id: `curve_${Date.now()}`,
+      tool: 'curve',
+      points: [pendingPts[0], pendingPts[1], pt],
+      color: state.strokeColor,
+      width: state.strokeWidth,
+      radialSymmetry: activeSurface !== 'gaiola_side' ? radialSymmetry : false,
+      mirrorSector: activeSurface !== 'gaiola_side' ? mirrorSector : false,
+      mirrorH: activeSurface === 'gaiola_side' ? mirrorH : false,
+      mirrorV: activeSurface === 'gaiola_side' ? mirrorV : false,
+    });
+    setPendingPts([]);
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = resolveNormalizedPoint(e.clientX, e.clientY);
+    setHoverPt(pt);
+    if (drawingFreehandRef.current && tool === 'freehand') {
+      const rawPt = clampPointToSurface(getRawNormalizedPoint(e.clientX, e.clientY), activeSurface, state.sides);
+      setFreehandPts((prev) => {
+        const last = prev[prev.length - 1];
+        if (!last || Math.hypot(rawPt[0] - last[0], rawPt[1] - last[1]) > 0.015) {
+          return [...prev, rawPt];
+        }
+        return prev;
+      });
+    }
+  };
+
+  const finishFreehand = () => {
+    if (!drawingFreehandRef.current) return;
+    drawingFreehandRef.current = false;
+    if (freehandPts.length >= 2) {
+      addStrokeToSurface({
+        id: `free_${Date.now()}`,
+        tool: 'freehand',
+        points: freehandPts,
+        color: state.strokeColor,
+        width: state.strokeWidth,
+        radialSymmetry: activeSurface !== 'gaiola_side' ? radialSymmetry : false,
+        mirrorSector: activeSurface !== 'gaiola_side' ? mirrorSector : false,
+        mirrorH: activeSurface === 'gaiola_side' ? mirrorH : false,
+        mirrorV: activeSurface === 'gaiola_side' ? mirrorV : false,
+      });
+    }
+    setFreehandPts([]);
+  };
+
+  const handleApplyPreset = (preset: PolarPresetId | SquarePresetId) => {
+    const batch =
+      activeSurface === 'gaiola_side'
+        ? buildSidePresetStrokes(preset as SquarePresetId, state.strokeColor, state.strokeWidth)
+        : buildPratoPresetStrokes(
+            preset as PolarPresetId,
+            state.sides,
+            activeSurface === 'prato' ? 1 - state.pratoBordaRatio : 0.52,
+            state.strokeColor,
+            state.strokeWidth
+          );
+    commitState((prev) => {
+      if (activeSurface === 'prato') return { ...prev, pratoStrokes: [...prev.pratoStrokes, ...batch] };
+      if (activeSurface === 'gaiola_side') return { ...prev, sideStrokes: [...prev.sideStrokes, ...batch] };
+      return { ...prev, hatStrokes: [...prev.hatStrokes, ...batch] };
+    });
+  };
+
+  const handleApplyColoredModel = (modelId: ColoredPolarModelId | ColoredSquareModelId) => {
+    if (activeSurface === 'gaiola_side') {
+      const built = buildColoredSquareModel(modelId as ColoredSquareModelId, state.strokeWidth);
+      commitState((prev) => ({
+        ...prev,
+        vectorOnly: false,
+        baseColor: built.baseColor,
+        sideStrokes: built.strokes,
+        sideFills: built.fills,
+      }));
+      return;
+    }
+    const innerR = activeSurface === 'prato' ? 1 - state.pratoBordaRatio : 0.52;
+    const built = buildColoredPolarModel(modelId as ColoredPolarModelId, state.sides, innerR, state.strokeWidth);
+    commitState((prev) => {
+      if (activeSurface === 'prato') {
+        return {
+          ...prev,
+          vectorOnly: false,
+          baseColor: built.baseColor,
+          pratoStrokes: built.strokes,
+          pratoFills: built.fills,
+        };
+      }
+      return {
+        ...prev,
+        vectorOnly: false,
+        baseColor: built.baseColor,
+        hatStrokes: built.strokes,
+        hatFills: built.fills,
+      };
+    });
+  };
+
+  const handleClearSurface = () => {
+    commitState((prev) => {
+      if (activeSurface === 'prato') return { ...prev, pratoStrokes: [], pratoFills: [] };
+      if (activeSurface === 'gaiola_side') return { ...prev, sideStrokes: [], sideFills: [] };
+      return { ...prev, hatStrokes: [], hatFills: [] };
+    });
+    setPendingPts([]);
+  };
+
+  const handleSave = async (): Promise<GaiolaPratoProject | null> => {
+    if (!token) return null;
+    setSaving(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const payload = {
+        nome: nome.trim() || (state.tipo === 'gaiola' ? 'Gaiola Personalizada' : 'Prato Personalizado'),
+        tipo: state.tipo,
+        lados: state.sides,
+        largura_cm: state.tipo === 'prato' ? state.pratoDiametroCm : state.gaiolaLarguraCm,
+        altura_cm: state.tipo === 'prato' ? state.pratoAlturaCm : state.gaiolaAlturaCm,
+        state,
+      };
+      const res = projectId
+        ? await api.updateGaiolaPratoProject(projectId, payload, token)
+        : await api.createGaiolaPratoProject(payload, token);
+      setProjectId(res.data.id);
+      setFeedback('Modelo salvo com sucesso! Já está disponível em Modelos Salvos e na aba 3D e Fotos.');
+      void fetchSavedProjects();
+      return res.data;
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Erro ao salvar modelo.');
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDownloadSvg = () => {
+    const svg = buildGaiolaPratoSvg(state, nome);
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    downloadBlob(blob, `${slugifyFilename(nome || state.tipo)}-vetor.svg`);
+  };
+
+  const handleDownloadPdf = (targetState = state, targetName = nome) => {
+    const blob = buildGaiolaPratoPdf(targetState, targetName);
+    downloadBlob(blob, `${slugifyFilename(targetName || targetState.tipo)}-escala-real.pdf`);
+  };
+
+  const handleDownloadPng = () => {
+    const exportCanvas = document.createElement('canvas');
+    renderGaiolaPratoSurface(exportCanvas, activeSurface, state, 900, { omitGridHelpers: activeSurface === 'prato' });
+    downloadCanvasAsPng(exportCanvas, `${slugifyFilename(nome || activeSurface)}.png`);
+  };
+
+  const handleDeleteSaved = async (proj: GaiolaPratoProject) => {
+    if (!token) return;
+    if (!window.confirm(`Apagar o modelo "${proj.nome}"?`)) return;
+    try {
+      await api.deleteGaiolaPratoProject(proj.id, token);
+      if (projectId === proj.id) setProjectId(null);
+      void fetchSavedProjects();
+    } catch (err) {
+      setErrorMsg(err instanceof ApiError ? err.message : 'Nao foi possivel apagar.');
+    }
+  };
+
+  const effectiveSides = state.sides >= 24 ? 12 : Math.max(3, state.sides);
+  const faceWidthCm =
+    state.tipo === 'gaiola' ? state.gaiolaLarguraCm * Math.sin(Math.PI / effectiveSides) : 0;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
+      {/* Cabecalho */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          padding: '14px 18px',
+          borderRadius: 12,
+          background: 'rgba(15, 23, 42, 0.78)',
+          border: '1px solid #1e293b',
+        }}
+      >
+        <div>
+          <h2 style={{ margin: 0, fontSize: '1.22rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Hexagon size={20} color="#38bdf8" />
+            Gaiolas e Pratos — Desenho Geométrico, Vetor e 3D
+          </h2>
+          <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#94a3b8' }}>
+            Crie modelos de Prato (redondo, sextavado, etc.) ou Gaiola (lados + chapéu da 1ª gaiola), pinte, vetorize em só rabisco e use no 3D em escala real.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`gomo-wiz-btn ${viewMode === 'chooser' ? 'primary' : ''}`}
+            onClick={() => setViewMode('chooser')}
+          >
+            <Plus size={15} /> Novo Modelo
+          </button>
+          {viewMode === 'editor' || projectId ? (
+            <button
+              type="button"
+              className={`gomo-wiz-btn ${viewMode === 'editor' ? 'primary' : ''}`}
+              onClick={() => setViewMode('editor')}
+            >
+              <Pencil size={15} /> Editor
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`gomo-wiz-btn ${viewMode === 'saved' ? 'primary' : ''}`}
+            onClick={() => {
+              void fetchSavedProjects();
+              setViewMode('saved');
+            }}
+          >
+            <FolderOpen size={15} /> Modelos Salvos ({savedProjects.length})
+          </button>
+        </div>
+      </div>
+
+      {/* Tela Inicial: Escolha Prato vs Gaiola */}
+      {viewMode === 'chooser' ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 16 }}>
+          <button
+            type="button"
+            onClick={() => startNewModel('prato')}
+            style={{
+              textAlign: 'left',
+              padding: 24,
+              borderRadius: 14,
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              background: 'linear-gradient(155deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.85))',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              color: '#f8fafc',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ padding: 10, borderRadius: 10, background: 'rgba(56, 189, 248, 0.18)', color: '#38bdf8' }}>
+                <Hexagon size={26} />
+              </div>
+              <div>
+                <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>Modelos de Prato</div>
+                <div style={{ fontSize: '0.8rem', color: '#38bdf8' }}>Sextavado, Redondo, Quadrado, Octógono</div>
+              </div>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+              Desenhe padrões geométricos <strong>por dentro</strong> e <strong>por fora (em volta)</strong> do prato, pinte com balde de cores, ative o modo <strong>Vetorizar (Só o Rabisco do Leque)</strong> e empilhe os pratos juntinhos no 3D em escala real.
+            </p>
+            <span className="gomo-wiz-btn primary" style={{ alignSelf: 'flex-start' }}>
+              Criar Modelo de Prato →
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => startNewModel('gaiola')}
+            style={{
+              textAlign: 'left',
+              padding: 24,
+              borderRadius: 14,
+              border: '1px solid rgba(250, 204, 21, 0.35)',
+              background: 'linear-gradient(155deg, rgba(15, 23, 42, 0.96), rgba(30, 41, 59, 0.85))',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+              color: '#f8fafc',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ padding: 10, borderRadius: 10, background: 'rgba(250, 204, 21, 0.16)', color: '#facc15' }}>
+                <Box size={26} />
+              </div>
+              <div>
+                <div style={{ fontSize: '1.1rem', fontWeight: 700 }}>Modelos de Gaiola</div>
+                <div style={{ fontSize: '0.8rem', color: '#facc15' }}>Lados (N partes) + Chapéu da 1ª Gaiola</div>
+              </div>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+              Desenhe no quadrado geométrico o <strong>lado de cada gaiola</strong> (ex.: 6 partes na sextavada) e no círculo o <strong>chapéu triangular/cônico</strong> da 1ª gaiola que vai logo abaixo do balão no 3D.
+            </p>
+            <span className="gomo-wiz-btn primary" style={{ alignSelf: 'flex-start' }}>
+              Criar Modelo de Gaiola →
+            </span>
+          </button>
+        </div>
+      ) : null}
+
+      {/* Modelos Salvos */}
+      {viewMode === 'saved' ? (
+        <div
+          style={{
+            padding: 18,
+            borderRadius: 12,
+            background: 'rgba(15, 23, 42, 0.78)',
+            border: '1px solid #1e293b',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ margin: 0, fontSize: '1rem', color: '#f8fafc' }}>Modelos Salvos de Gaiolas e Pratos</h3>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="gomo-wiz-btn primary" onClick={() => startNewModel('prato')}>
+                + Novo Prato
+              </button>
+              <button type="button" className="gomo-wiz-btn primary" onClick={() => startNewModel('gaiola')}>
+                + Nova Gaiola
+              </button>
+            </div>
+          </div>
+
+          {loadingSaved ? (
+            <p style={{ color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Loader2 size={16} className="mold-import-spinner" /> Carregando modelos...
+            </p>
+          ) : savedProjects.length === 0 ? (
+            <p style={{ color: '#94a3b8' }}>
+              Nenhum modelo salvo ainda. Crie um Prato ou Gaiola e clique em <strong>Salvar Modelo</strong>.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+              {savedProjects.map((proj) => (
+                <div
+                  key={proj.id}
+                  style={{
+                    padding: 14,
+                    borderRadius: 10,
+                    background: '#0b1220',
+                    border: '1px solid #1e293b',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                    <strong style={{ color: '#f8fafc', fontSize: '0.95rem' }}>{proj.nome}</strong>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: 99,
+                        background: proj.tipo === 'gaiola' ? 'rgba(250, 204, 21, 0.16)' : 'rgba(56, 189, 248, 0.16)',
+                        color: proj.tipo === 'gaiola' ? '#facc15' : '#38bdf8',
+                      }}
+                    >
+                      {proj.tipo === 'gaiola' ? 'Gaiola' : 'Prato'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+                    {proj.lados >= 24 ? 'Redondo' : `${proj.lados} lados`} · {proj.largura_cm} cm × {proj.altura_cm} cm
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                    <button type="button" className="gomo-wiz-btn primary" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => openSavedProject(proj)}>
+                      Editar
+                    </button>
+                    <button type="button" className="gomo-wiz-btn" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => handleDownloadPdf(proj.state, proj.nome)}>
+                      <Download size={13} /> PDF
+                    </button>
+                    {onUseIn3D ? (
+                      <button type="button" className="gomo-wiz-btn" style={{ padding: '5px 10px', fontSize: '0.76rem' }} onClick={() => onUseIn3D(proj)}>
+                        <Box size={13} /> Usar no 3D
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="gomo-wiz-btn"
+                      style={{ padding: '5px 8px', fontSize: '0.76rem', color: '#fca5a5' }}
+                      onClick={() => void handleDeleteSaved(proj)}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* Estúdio de Desenho + Colorir + Vetorizar + 3D */}
+      {viewMode === 'editor' ? (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
+            gap: 16,
+            alignItems: 'start',
+          }}
+        >
+          {/* Coluna Esquerda: Canvas Interativo */}
+          <div
+            style={{
+              padding: 16,
+              borderRadius: 12,
+              background: 'rgba(15, 23, 42, 0.85)',
+              border: '1px solid #1e293b',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            {/* Alternador Lado vs Chapeu na Gaiola */}
+            {state.tipo === 'gaiola' ? (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`gomo-wiz-btn ${gaiolaTab === 'gaiola_side' ? 'primary' : ''}`}
+                    onClick={() => {
+                      setGaiolaTab('gaiola_side');
+                      setPendingPts([]);
+                    }}
+                  >
+                    1. Lado da Gaiola ({effectiveSides} partes)
+                  </button>
+                  <button
+                    type="button"
+                    className={`gomo-wiz-btn ${gaiolaTab === 'gaiola_hat' ? 'primary' : ''}`}
+                    onClick={() => {
+                      setGaiolaTab('gaiola_hat');
+                      setPendingPts([]);
+                    }}
+                  >
+                    2. Chapéu da 1ª Gaiola (Círculo)
+                  </button>
+                </div>
+                <span style={{ fontSize: '0.76rem', color: '#facc15' }}>
+                  {gaiolaTab === 'gaiola_side'
+                    ? `1 face = ${faceWidthCm.toFixed(1)} × ${state.gaiolaAlturaCm} cm`
+                    : `Topo piramidal de ${effectiveSides} gomos`}
+                </span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#38bdf8' }}>
+                  Desenho do Prato — Dentro (miolo) e Borda do Prato (sem pintar fora)
+                </span>
+                <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                  {state.sides >= 24 ? 'Redondo' : `${state.sides} lados`} · Ø {state.pratoDiametroCm} cm
+                </span>
+              </div>
+            )}
+
+            {/* Barra de Ferramentas de Desenho */}
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {(
+                [
+                  { id: 'line', label: 'Linha Reta', icon: Minus },
+                  { id: 'rect', label: 'Quadrado', icon: Square },
+                  { id: 'curve', label: 'Curva / Arco', icon: Spline },
+                  { id: 'circle', label: 'Círculo', icon: Circle },
+                  { id: 'half_circle', label: 'Meio Círculo', icon: Circle },
+                  { id: 'dot', label: 'Bolinha', icon: CircleDot },
+                  { id: 'freehand', label: 'Rabisco Livre', icon: Pencil },
+                  { id: 'bucket', label: 'Colorir (Balde)', icon: PaintBucket },
+                  { id: 'erase', label: 'Apagar Traço', icon: Eraser },
+                ] as const
+              ).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`gomo-wiz-btn ${tool === item.id ? 'primary' : ''}`}
+                    style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                    onClick={() => {
+                      setTool(item.id);
+                      setPendingPts([]);
+                    }}
+                  >
+                    <Icon size={14} /> {item.label}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                className="gomo-wiz-btn"
+                style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                disabled={undoStack.length === 0}
+                onClick={handleUndo}
+              >
+                <Undo2 size={14} /> Desfazer
+              </button>
+              <button
+                type="button"
+                className="gomo-wiz-btn"
+                style={{ padding: '6px 10px', fontSize: '0.78rem', color: '#fca5a5' }}
+                onClick={handleClearSurface}
+              >
+                <Trash2 size={14} /> Limpar
+              </button>
+            </div>
+
+            {/* Canvas */}
+            <div style={{ display: 'flex', justifyContent: 'center', position: 'relative' }}>
+              <canvas
+                ref={canvasRef}
+                width={CANVAS_SIZE}
+                height={CANVAS_SIZE}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={finishFreehand}
+                onPointerLeave={() => {
+                  setHoverPt(null);
+                  finishFreehand();
+                }}
+                style={{
+                  width: '100%',
+                  maxWidth: 520,
+                  aspectRatio: '1 / 1',
+                  borderRadius: 10,
+                  border: '1px solid #334155',
+                  cursor: tool === 'bucket' ? 'crosshair' : 'pointer',
+                  touchAction: 'none',
+                  background: '#0b1220',
+                }}
+              />
+            </div>
+
+            {/* Dica da ferramenta */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: '0.78rem', color: '#94a3b8' }}>
+              <span>
+                {tool === 'line' && 'Clique no ponto inicial e no ponto final (encaixe automático nos pontos azuis).'}
+                {tool === 'rect' && (pendingPts.length === 0 ? '1º clique: canto inicial do quadrado/retângulo.' : '2º clique: canto oposto (depois use o Balde para colorir dentro dele!).')}
+                {tool === 'curve' && `Curva em 3 cliques: ${pendingPts.length === 0 ? '1º início' : pendingPts.length === 1 ? '2º fim' : '3º curvatura'}.`}
+                {tool === 'circle' && (pendingPts.length === 0 ? '1º clique: centro do círculo.' : '2º clique: defina o raio.')}
+                {tool === 'half_circle' && 'Clique nas 2 pontas do meio-círculo.'}
+                {tool === 'dot' && 'Clique em qualquer ponto para carimbar uma bolinha.'}
+                {tool === 'freehand' && 'Segure e arraste para desenhar traço livre.'}
+                {tool === 'bucket' && 'Clique dentro de qualquer quadrado, rabisco ou área fechada para preencher só aquele espaço com a cor ativa.'}
+                {tool === 'erase' && 'Clique perto de qualquer traço para apagar o segmento inteiro.'}
+              </span>
+              {tool === 'bucket' ? (
+                <label className="gomo-wiz-check" style={{ margin: 0, color: '#38bdf8' }}>
+                  <input
+                    type="checkbox"
+                    checked={bucketRepeatSymmetry}
+                    onChange={(e) => setBucketRepeatSymmetry(e.target.checked)}
+                  />
+                  Repetir tinta do balde em todos os lados
+                </label>
+              ) : null}
+              {tool === 'half_circle' ? (
+                <label className="gomo-wiz-check" style={{ margin: 0 }}>
+                  <input type="checkbox" checked={halfCircleFlip} onChange={(e) => setHalfCircleFlip(e.target.checked)} />
+                  Inverter lado do arco
+                </label>
+              ) : null}
+            </div>
+
+            {/* Tira com N partes da Gaiola fechada em volta */}
+            {state.tipo === 'gaiola' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#cbd5e1' }}>
+                  Prévia das {effectiveSides} partes lado a lado (volta completa da gaiola):
+                </span>
+                <canvas
+                  ref={sideStripCanvasRef}
+                  style={{
+                    width: '100%',
+                    height: 82,
+                    objectFit: 'contain',
+                    borderRadius: 8,
+                    border: '1px solid #334155',
+                    background: '#0b1220',
+                  }}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {/* Coluna Direita: Escala Real, Cores, Simetria, Vetorizacao, 3D e Exportacao */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {/* Card 1: Nome, Formato e Escala Real */}
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                background: 'rgba(15, 23, 42, 0.85)',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.78rem', color: '#cbd5e1' }}>
+                <span>Nome do modelo</span>
+                <input
+                  type="text"
+                  value={nome}
+                  onChange={(e) => setNome(e.target.value)}
+                  placeholder="Ex: Prato Sextavado Ouro"
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #334155',
+                    background: '#0b1220',
+                    color: '#f8fafc',
+                  }}
+                />
+              </label>
+
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.78rem', color: '#cbd5e1' }}>
+                <span>Formato ({state.tipo === 'prato' ? 'geometria do prato' : 'lados da gaiola'})</span>
+                <select
+                  value={state.sides}
+                  onChange={(e) => {
+                    const nextSides = Number(e.target.value);
+                    commitState((prev) => ({ ...prev, sides: nextSides }));
+                  }}
+                  style={{
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #334155',
+                    background: '#0b1220',
+                    color: '#f8fafc',
+                  }}
+                >
+                  {SHAPE_OPTIONS.filter((opt) => state.tipo === 'prato' || opt.sides < 24).map((opt) => (
+                    <option key={opt.sides} value={opt.sides}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {state.tipo === 'prato' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Diâmetro real (cm)</span>
+                    <input
+                      {...numericFieldProps}
+                      min={10}
+                      max={500}
+                      value={state.pratoDiametroCm || ''}
+                      onChange={(e) =>
+                        setState((p) => ({ ...p, pratoDiametroCm: Math.max(5, Number(e.target.value) || 5) }))
+                      }
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Espessura / Alt. (cm)</span>
+                    <input
+                      {...numericFieldProps}
+                      min={1}
+                      max={100}
+                      step={0.5}
+                      value={state.pratoAlturaCm || ''}
+                      onChange={(e) =>
+                        setState((p) => ({ ...p, pratoAlturaCm: Math.max(0.5, Number(e.target.value) || 1) }))
+                      }
+                    />
+                  </label>
+                  <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Largura da borda externa ({Math.round(state.pratoBordaRatio * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={10}
+                      max={45}
+                      value={Math.round(state.pratoBordaRatio * 100)}
+                      onChange={(e) => setState((p) => ({ ...p, pratoBordaRatio: Number(e.target.value) / 100 }))}
+                    />
+                  </label>
+                  <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Bainha de corte / colagem (cm) — Molde 1:1</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={0.5}
+                      value={state.bainhaCm ?? 1}
+                      onChange={(e) => setState((p) => ({ ...p, bainhaCm: Math.max(0, Math.min(5, Number(e.target.value) || 0)) }))}
+                    />
+                  </label>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Largura total (cm)</span>
+                    <input
+                      {...numericFieldProps}
+                      min={10}
+                      max={500}
+                      value={state.gaiolaLarguraCm || ''}
+                      onChange={(e) =>
+                        setState((p) => ({ ...p, gaiolaLarguraCm: Math.max(10, Number(e.target.value) || 10) }))
+                      }
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Altura corpo (cm)</span>
+                    <input
+                      {...numericFieldProps}
+                      min={10}
+                      max={500}
+                      value={state.gaiolaAlturaCm || ''}
+                      onChange={(e) =>
+                        setState((p) => ({ ...p, gaiolaAlturaCm: Math.max(10, Number(e.target.value) || 10) }))
+                      }
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Altura chapéu (cm)</span>
+                    <input
+                      {...numericFieldProps}
+                      min={5}
+                      max={300}
+                      value={state.chapeuAlturaCm || ''}
+                      onChange={(e) =>
+                        setState((p) => ({ ...p, chapeuAlturaCm: Math.max(5, Number(e.target.value) || 5) }))
+                      }
+                    />
+                  </label>
+                  <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Divisões horizontais</span>
+                    <input
+                      {...numericFieldProps}
+                      min={1}
+                      max={12}
+                      value={state.gaiolaDivisoes || ''}
+                      onChange={(e) =>
+                        setState((p) => ({
+                          ...p,
+                          gaiolaDivisoes: Math.max(1, Math.min(12, Number(e.target.value) || 1)),
+                        }))
+                      }
+                    />
+                  </label>
+                  <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                    <span>Bainha de corte / colagem (cm) — Molde 1:1</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={0.5}
+                      value={state.bainhaCm ?? 1}
+                      onChange={(e) => setState((p) => ({ ...p, bainhaCm: Math.max(0, Math.min(5, Number(e.target.value) || 0)) }))}
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* Card 2: Cores, Simetria, Formas Prontas e Vetorizacao */}
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                background: 'rgba(15, 23, 42, 0.85)',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#cbd5e1' }}>Cor do traço / Balde:</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <input
+                    type="color"
+                    value={state.strokeColor}
+                    onChange={(e) => setState((p) => ({ ...p, strokeColor: e.target.value }))}
+                    style={{ width: 32, height: 26, border: 'none', background: 'none', cursor: 'pointer' }}
+                  />
+                  <span style={{ fontSize: '0.74rem', color: '#94a3b8' }}>Fundo:</span>
+                  <input
+                    type="color"
+                    value={state.baseColor}
+                    onChange={(e) => setState((p) => ({ ...p, baseColor: e.target.value }))}
+                    style={{ width: 28, height: 24, border: 'none', background: 'none', cursor: 'pointer' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {COLOR_PALETTE_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-label={`Cor ${hex}`}
+                    onClick={() => setState((p) => ({ ...p, strokeColor: hex }))}
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 6,
+                      background: hex,
+                      border: state.strokeColor === hex ? '2px solid #38bdf8' : '1px solid #475569',
+                      cursor: 'pointer',
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Modelos Coloridos Prontos (1 clique) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 10px', borderRadius: 10, background: 'rgba(30, 41, 59, 0.55)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#38bdf8' }}>
+                  Desenhos Coloridos e Geométricos Prontos (1 clique):
+                </span>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                  {(activeSurface === 'gaiola_side' ? COLORED_SQUARE_MODELS : COLORED_POLAR_MODELS).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="gomo-wiz-btn"
+                      style={{ padding: '4px 8px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                      onClick={() => handleApplyColoredModel(item.id)}
+                    >
+                      <span style={{ display: 'inline-flex', gap: 2 }}>
+                        {item.palette.map((c, idx) => (
+                          <span
+                            key={idx}
+                            style={{ width: 8, height: 8, borderRadius: '50%', background: c, border: '1px solid rgba(255,255,255,0.4)' }}
+                          />
+                        ))}
+                      </span>
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Presets geometricos (so linhas) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#cbd5e1' }}>Modelos geométricos prontos (Só risco / Estilo Balão):</span>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', maxHeight: 165, overflowY: 'auto' }}>
+                  {activeSurface === 'gaiola_side'
+                    ? SQUARE_PRESET_ITEMS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="gomo-wiz-btn"
+                          style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                          onClick={() => handleApplyPreset(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))
+                    : POLAR_PRESET_ITEMS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="gomo-wiz-btn"
+                          style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                          onClick={() => handleApplyPreset(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                </div>
+              </div>
+
+              {/* Simetria + Vetorizar */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.76rem', color: '#cbd5e1' }}>
+                <label className="gomo-wiz-check" style={{ margin: 0 }}>
+                  <input type="checkbox" checked={snapEnabled} onChange={(e) => setSnapEnabled(e.target.checked)} />
+                  Encaixe magnético nos pontos da grade
+                </label>
+                {activeSurface === 'gaiola_side' ? (
+                  <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                    <label className="gomo-wiz-check" style={{ margin: 0 }}>
+                      <input type="checkbox" checked={mirrorH} onChange={(e) => setMirrorH(e.target.checked)} />
+                      <FlipHorizontal2 size={13} /> Espelhar H
+                    </label>
+                    <label className="gomo-wiz-check" style={{ margin: 0 }}>
+                      <input type="checkbox" checked={mirrorV} onChange={(e) => setMirrorV(e.target.checked)} />
+                      <FlipVertical2 size={13} /> Espelhar V
+                    </label>
+                  </div>
+                ) : (
+                  <>
+                    <label className="gomo-wiz-check" style={{ margin: 0 }}>
+                      <input type="checkbox" checked={radialSymmetry} onChange={(e) => setRadialSymmetry(e.target.checked)} />
+                      Repetir em volta nos {state.sides >= 24 ? 12 : state.sides} lados
+                    </label>
+                    <label className="gomo-wiz-check" style={{ margin: 0 }}>
+                      <input type="checkbox" checked={mirrorSector} onChange={(e) => setMirrorSector(e.target.checked)} />
+                      Espelhar dentro do setor (efeito leque)
+                    </label>
+                  </>
+                )}
+                <label className="gomo-wiz-check" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={state.showStructuralGrid}
+                    onChange={(e) => setState((p) => ({ ...p, showStructuralGrid: e.target.checked }))}
+                  />
+                  Mostrar divisões estruturais no desenho
+                </label>
+                <label
+                  className="gomo-wiz-check"
+                  style={{
+                    margin: '4px 0 0',
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    background: state.vectorOnly ? 'rgba(56, 189, 248, 0.18)' : 'rgba(30, 41, 59, 0.6)',
+                    border: state.vectorOnly ? '1px solid #38bdf8' : '1px solid #334155',
+                    color: '#f8fafc',
+                    fontWeight: 700,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={state.vectorOnly}
+                    onChange={(e) => setState((p) => ({ ...p, vectorOnly: e.target.checked }))}
+                  />
+                  <Sparkles size={14} color="#38bdf8" />
+                  Vetorizar (Só o Rabisco do Leque / Molde)
+                </label>
+              </div>
+            </div>
+
+            {/* Card 3: Previa 3D em Tempo Real */}
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                background: 'rgba(15, 23, 42, 0.85)',
+                border: '1px solid #1e293b',
+              }}
+            >
+              <GaiolaPratoPreview3D state={state} height={240} />
+            </div>
+
+            {/* Card 4: Salvar, Usar no 3D e Exportar */}
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                background: 'rgba(15, 23, 42, 0.85)',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              {feedback ? (
+                <div style={{ padding: '7px 10px', borderRadius: 8, background: 'rgba(16, 185, 129, 0.18)', color: '#6ee7b7', fontSize: '0.8rem' }}>
+                  {feedback}
+                </div>
+              ) : null}
+              {errorMsg ? (
+                <div style={{ padding: '7px 10px', borderRadius: 8, background: 'rgba(239, 68, 68, 0.18)', color: '#fca5a5', fontSize: '0.8rem' }}>
+                  {errorMsg}
+                </div>
+              ) : null}
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="gomo-wiz-btn primary" disabled={saving} onClick={() => void handleSave()}>
+                  {saving ? <Loader2 size={15} className="mold-import-spinner" /> : <Save size={15} />}
+                  {projectId ? 'Atualizar Modelo' : 'Salvar Modelo'}
+                </button>
+                {onUseIn3D ? (
+                  <button
+                    type="button"
+                    className="gomo-wiz-btn"
+                    disabled={saving}
+                    onClick={async () => {
+                      const saved = await handleSave();
+                      if (saved) onUseIn3D(saved);
+                    }}
+                  >
+                    <Box size={15} /> Salvar e Usar no 3D
+                  </button>
+                ) : null}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="gomo-wiz-btn" onClick={() => handleDownloadPdf()}>
+                  <Download size={14} /> PDF Escala Real (1:1 c/ Bainha)
+                </button>
+                <button type="button" className="gomo-wiz-btn" onClick={handleDownloadSvg}>
+                  <FileCode2 size={14} /> SVG Vetor
+                </button>
+                <button type="button" className="gomo-wiz-btn" onClick={handleDownloadPng}>
+                  <Download size={14} /> PNG
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

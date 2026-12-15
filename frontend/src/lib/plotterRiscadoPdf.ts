@@ -136,7 +136,7 @@ function renderInfoPage(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(...TEXT_MUTED);
-  doc.text('CARDOZO PROJETOS', contentX, y + ptToCm(9));
+  doc.text('RISCO DO BALÃO', contentX, y + ptToCm(9));
   doc.setFont('helvetica', 'normal');
   doc.text(new Date().toLocaleDateString('pt-BR'), contentX + contentW, y + ptToCm(9), { align: 'right' });
   y += ptToCm(9) + 0.25;
@@ -265,7 +265,7 @@ export function buildRiscadoPdf(options: RiscadoPdfOptions): Blob {
     format: [MIN_WIDTH_CM, infoHeightCm],
     orientation: orientationFor(MIN_WIDTH_CM, infoHeightCm),
   });
-  doc.setProperties({ title: `${options.nome} - Risco - Alisson Projetos` });
+  doc.setProperties({ title: `${options.nome} - Risco` });
   renderInfoPage(doc, options, MIN_WIDTH_CM, model.larguraNoEncontroCm, alturaTotalLeqCm);
 
   // Coordenada global ao longo da altura combinada: 0 = ponta do bico, ate

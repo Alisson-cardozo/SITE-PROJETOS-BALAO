@@ -692,3 +692,24 @@ CREATE TABLE IF NOT EXISTS cupom_usos (
   UNIQUE KEY uq_cupom_uso_mes (cupom_id, user_id, ym),
   KEY idx_cupom_usos_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Modelos de Gaiolas e Pratos desenhados pelo usuario (para PDF/SVG e 3D em Fotos)
+CREATE TABLE IF NOT EXISTS gaiola_prato_projects (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  nome VARCHAR(180) NOT NULL,
+  tipo ENUM('prato', 'gaiola', 'biscoito') NOT NULL DEFAULT 'prato',
+  lados INT NOT NULL DEFAULT 6,
+  largura_cm DECIMAL(8, 2) NOT NULL DEFAULT 60.00,
+  altura_cm DECIMAL(8, 2) NOT NULL DEFAULT 15.00,
+  state_json MEDIUMTEXT NOT NULL,
+  created_by BIGINT UNSIGNED NOT NULL,
+  updated_by BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_gaiola_prato_created_by (created_by),
+  KEY idx_gaiola_prato_tipo (tipo),
+  KEY idx_gaiola_prato_updated_at (updated_at),
+  CONSTRAINT fk_gaiola_prato_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_gaiola_prato_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

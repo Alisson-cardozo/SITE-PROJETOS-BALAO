@@ -1439,8 +1439,11 @@ export function planPlotterLayout(
 
 const cachedWatermarkMap = new Map<string, string | null>();
 
-async function getWatermarkLogoDataUrl(sourceUrl = '/logo-watermark-v3.png'): Promise<string | null> {
-  const src = sourceUrl && sourceUrl.trim() ? sourceUrl : '/logo-watermark-v3.png';
+async function getWatermarkLogoDataUrl(sourceUrl: string | null = '/logo-watermark-v3.png'): Promise<string | null> {
+  if (sourceUrl === null || !sourceUrl.trim()) {
+    return null;
+  }
+  const src = sourceUrl.trim();
   if (cachedWatermarkMap.has(src)) {
     return cachedWatermarkMap.get(src) ?? null;
   }
@@ -1689,7 +1692,7 @@ async function buildPlotterPdfDoc(
   taq: TaqueamentoResult,
   layout: PlotterLayout,
   bainhaTacoCm = 0,
-  watermarkUrl = '/logo-watermark-v3.png'
+  watermarkUrl: string | null = '/logo-watermark-v3.png'
 ): Promise<{ doc: jsPDF; filename: string }> {
   const watermarkImg = await getWatermarkLogoDataUrl(watermarkUrl);
   const pageWmm = layout.rollWidthCm * 10;
@@ -1895,7 +1898,7 @@ export async function buildPlotterTiledPdfBlob(
   layout: PlotterLayout,
   paperSize: 'a4' | 'a3',
   bainhaTacoCm = 0,
-  watermarkUrl = '/logo-watermark-v3.png'
+  watermarkUrl: string | null = '/logo-watermark-v3.png'
 ): Promise<Blob> {
   const watermarkImg = await getWatermarkLogoDataUrl(watermarkUrl);
   const { plans, totalSheets, basePaper } = planPlotterTiledSheets(geom, layout, paperSize);
@@ -1910,7 +1913,7 @@ export async function buildPlotterTiledPdfBlob(
     unit: 'mm',
     format: [firstPaper.wMm, firstPaper.hMm],
   });
-  doc.setProperties({ title: `${projectName} - Alisson Projetos (${basePaper.label} 1:1)` });
+  doc.setProperties({ title: `${projectName} (${basePaper.label} 1:1)` });
 
   let sheetCursor = 0;
   let hasFirstPage = false;
@@ -2022,7 +2025,7 @@ export async function exportPlotterPdf(
   taq: TaqueamentoResult,
   layout: PlotterLayout,
   bainhaTacoCm = 0,
-  watermarkUrl = '/logo-watermark-v3.png'
+  watermarkUrl: string | null = '/logo-watermark-v3.png'
 ): Promise<void> {
   const { doc, filename } = await buildPlotterPdfDoc(projectName, geom, taq, layout, bainhaTacoCm, watermarkUrl);
   doc.save(filename);
@@ -2037,7 +2040,7 @@ export async function buildPlotterPdfBlob(
   taq: TaqueamentoResult,
   layout: PlotterLayout,
   bainhaTacoCm = 0,
-  watermarkUrl = '/logo-watermark-v3.png'
+  watermarkUrl: string | null = '/logo-watermark-v3.png'
 ): Promise<{ blob: Blob; filename: string }> {
   const { doc, filename } = await buildPlotterPdfDoc(projectName, geom, taq, layout, bainhaTacoCm, watermarkUrl);
   const blob = doc.output('blob');

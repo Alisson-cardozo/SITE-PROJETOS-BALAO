@@ -26,6 +26,8 @@ import type {
   ImportedMoldData,
   LanternaProject,
   LanternaProjectPayload,
+  GaiolaPratoProject,
+  GaiolaPratoProjectPayload,
   LojaPagamento,
   LojaProdutoAdmin,
   LojaProdutoPayload,
@@ -425,6 +427,21 @@ export const api = {
     request<{ data: LanternaProject }>(`/lanterna-projects/${id}`, { method: 'PUT', body: payload, token }),
   deleteLanternaProject: (id: number, token: string) =>
     request<{ ok: boolean }>(`/lanterna-projects/${id}`, { method: 'DELETE', token }),
+
+  listGaiolaPratoProjects: (token: string) =>
+    request<{ data: GaiolaPratoProject[] }>('/gaiola-prato-projects', { token }),
+  getGaiolaPratoProject: (id: number, token: string) =>
+    request<{ data: GaiolaPratoProject }>(`/gaiola-prato-projects/${id}`, { token }),
+  createGaiolaPratoProject: (payload: GaiolaPratoProjectPayload, token: string) =>
+    request<{ data: GaiolaPratoProject }>('/gaiola-prato-projects', { method: 'POST', body: payload, token }),
+  updateGaiolaPratoProject: (
+    id: number,
+    payload: Partial<GaiolaPratoProjectPayload> & { state: GaiolaPratoProject['state'] },
+    token: string
+  ) =>
+    request<{ data: GaiolaPratoProject }>(`/gaiola-prato-projects/${id}`, { method: 'PUT', body: payload, token }),
+  deleteGaiolaPratoProject: (id: number, token: string) =>
+    request<{ ok: boolean }>(`/gaiola-prato-projects/${id}`, { method: 'DELETE', token }),
   listBandeiras: (token: string) => request<{ data: BandeiraSummary[] }>('/bandeiras', { token }),
   getBandeira: (id: number, token: string) => request<{ data: BandeiraSummary }>(`/bandeiras/${id}`, { token }),
   createBandeira: (payload: BandeiraPayload, token: string) =>

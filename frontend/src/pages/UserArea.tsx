@@ -32,6 +32,7 @@ const BalaoProjetoWorkspace = lazy(() => import('./BalaoProjetoWorkspace').then(
 const BandeiraWorkspace = lazy(() => import('./BandeiraWorkspace').then((m) => ({ default: m.BandeiraWorkspace })));
 const BiscoitoGolfierWorkspace = lazy(() => import('./BiscoitoGolfierWorkspace').then((m) => ({ default: m.BiscoitoGolfierWorkspace })));
 const GomoWizardWorkspace = lazy(() => import('./GomoWizardWorkspace').then((m) => ({ default: m.GomoWizardWorkspace })));
+const GaiolasPratosWorkspace = lazy(() => import('./GaiolasPratosWorkspace').then((m) => ({ default: m.GaiolasPratosWorkspace })));
 const LanternagemBojoWorkspace = lazy(() => import('./LanternagemBojoWorkspace').then((m) => ({ default: m.LanternagemBojoWorkspace })));
 const LanternagemProjectGallery = lazy(() => import('./LanternagemProjectGallery').then((m) => ({ default: m.LanternagemProjectGallery })));
 const LogoCreditsPage = lazy(() => import('./LogoCreditsPage').then((m) => ({ default: m.LogoCreditsPage })));
@@ -286,6 +287,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
 
   const [gomoWizardConfig, setGomoWizardConfig] = useState<GomoWizardInitialConfig | null>(null);
   const [initial3dMoldKey, setInitial3dMoldKey] = useState<string | null>(null);
+  const [initialFogosSelection, setInitialFogosSelection] = useState<{ id: number; tipo: 'prato' | 'gaiola' | 'biscoito' } | null>(null);
 
   useEffect(() => {
     try {
@@ -440,7 +442,19 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       ) : activeId === 'acabamento-lanternagem-bojo' ? (
         <LanternagemBojoWorkspace projectId={lanternaProjectId} />
       ) : activeId === 'acabamento-biscoito-golfier' ? (
-        <BiscoitoGolfierWorkspace />
+        <BiscoitoGolfierWorkspace
+          onUseIn3D={(proj) => {
+            setInitialFogosSelection({ id: proj.id, tipo: proj.tipo });
+            setActiveId('3d-fotos');
+          }}
+        />
+      ) : activeId === 'gaiolas-pratos' ? (
+        <GaiolasPratosWorkspace
+          onUseIn3D={(proj) => {
+            setInitialFogosSelection({ id: proj.id, tipo: proj.tipo });
+            setActiveId('3d-fotos');
+          }}
+        />
       ) : activeId === 'projetos-lanternagem-bojo' ? (
         <LanternagemProjectGallery onOpen={handleOpenLanternaProject} />
       ) : activeId === 'painel-letreiros' ? (
@@ -449,6 +463,8 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         <Modelo3DWorkspace
           initialMoldKey={initial3dMoldKey}
           onInitialMoldKeyConsumed={() => setInitial3dMoldKey(null)}
+          initialFogosSelection={initialFogosSelection}
+          onInitialFogosSelectionConsumed={() => setInitialFogosSelection(null)}
         />
       ) : activeId === 'reduzir-imagem' ? (
         <ReduzirImagemPage onUseIn={handleUseReducedImage} />

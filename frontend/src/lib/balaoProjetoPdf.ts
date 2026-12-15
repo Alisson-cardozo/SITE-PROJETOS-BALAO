@@ -225,7 +225,7 @@ function renderCoverPage(doc: jsPDF, options: BalaoProjetoPdfOptions): void {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(...TEXT_MUTED);
-  doc.text('ALISSON PROJETOS — PROJETO DE BALÃO', contentX, y + ptToCm(9));
+  doc.text('PROJETO DE BALÃO', contentX, y + ptToCm(9));
   doc.setFont('helvetica', 'normal');
   doc.text(new Date().toLocaleDateString('pt-BR'), contentX + contentW, y + ptToCm(9), { align: 'right' });
   y += ptToCm(9) + 0.25;
@@ -233,8 +233,9 @@ function renderCoverPage(doc: jsPDF, options: BalaoProjetoPdfOptions): void {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
   doc.setTextColor(...TEXT_DARK);
-  doc.text(nome || 'Projeto de Balão', contentX, y + ptToCm(18));
-  y += ptToCm(18) + 0.45;
+  const titleLines = doc.splitTextToSize(nome || 'Projeto de Balão', contentW) as string[];
+  doc.text(titleLines, contentX, y + ptToCm(18));
+  y += Math.max(1, titleLines.length) * (ptToCm(18) * 1.15) + 0.35;
 
   const totalTacos = colorSummary.reduce((sum, entry) => sum + entry.count, 0);
   const realWcm = gridWidth * tacoSizeCm;

@@ -276,7 +276,7 @@ function renderInfoPage(doc: jsPDF, options: BandeiraPdfOptions, pageWidthCm: nu
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(...TEXT_MUTED);
-  doc.text('CARDOZO PROJETOS', contentX, y + ptToCm(9));
+  doc.text('BANDEIRA — MAPA DE MONTAGEM', contentX, y + ptToCm(9));
   doc.setFont('helvetica', 'normal');
   doc.text(new Date().toLocaleDateString('pt-BR'), contentX + contentW, y + ptToCm(9), { align: 'right' });
   y += ptToCm(9) + 0.25;
@@ -402,7 +402,7 @@ export function buildBandeiraPdf(options: BandeiraPdfOptions): Blob {
     format: [infoWidthCm, infoHeightCm],
     orientation: infoWidthCm >= infoHeightCm ? 'l' : 'p',
   });
-  doc.setProperties({ title: `${options.nome} - Alisson Projetos` });
+  doc.setProperties({ title: options.nome || 'Bandeira' });
   renderInfoPage(doc, options, infoWidthCm);
   drawPdfWatermark(doc, options.watermarkDataUrl, infoWidthCm / 2, infoHeightCm / 2, Math.min(infoWidthCm, infoHeightCm) * 0.42, 0.11);
 

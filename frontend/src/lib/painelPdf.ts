@@ -267,7 +267,7 @@ function renderInfoPage(doc: jsPDF, options: PainelPdfOptions, pageWidthCm: numb
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(...TEXT_MUTED);
-  doc.text('CARDOZO PROJETOS', contentX, y + ptToCm(9));
+  doc.text('PAINEL — MAPA DE MONTAGEM', contentX, y + ptToCm(9));
   doc.setFont('helvetica', 'normal');
   doc.text(new Date().toLocaleDateString('pt-BR'), contentX + contentW, y + ptToCm(9), { align: 'right' });
   y += ptToCm(9) + 0.25;
@@ -386,7 +386,7 @@ export function buildPainelPdf(rawOptions: PainelPdfOptions): Blob {
     format: [infoWidthCm, infoHeightCm],
     orientation: infoWidthCm >= infoHeightCm ? 'l' : 'p',
   });
-  doc.setProperties({ title: `${options.nome} - Alisson Projetos` });
+  doc.setProperties({ title: options.nome || 'Painel' });
   renderInfoPage(doc, options, infoWidthCm);
   drawPdfWatermark(doc, options.watermarkDataUrl, infoWidthCm / 2, infoHeightCm / 2, Math.min(infoWidthCm, infoHeightCm) * 0.42, 0.11);
 

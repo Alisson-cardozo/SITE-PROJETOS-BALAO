@@ -680,4 +680,30 @@ try {
 } catch (Throwable $e) {
 }
 
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS gaiola_prato_projects (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        nome VARCHAR(180) NOT NULL,
+        tipo ENUM('prato', 'gaiola', 'biscoito') NOT NULL DEFAULT 'prato',
+        lados INT NOT NULL DEFAULT 6,
+        largura_cm DECIMAL(8, 2) NOT NULL DEFAULT 60.00,
+        altura_cm DECIMAL(8, 2) NOT NULL DEFAULT 15.00,
+        state_json MEDIUMTEXT NOT NULL,
+        created_by BIGINT UNSIGNED NOT NULL,
+        updated_by BIGINT UNSIGNED NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_gaiola_prato_created_by (created_by),
+        KEY idx_gaiola_prato_tipo (tipo),
+        KEY idx_gaiola_prato_updated_at (updated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $colTipoGp = $pdo->query("SHOW COLUMNS FROM gaiola_prato_projects LIKE 'tipo'")->fetch();
+    if ($colTipoGp && isset($colTipoGp['Type']) && !str_contains((string) $colTipoGp['Type'], 'biscoito')) {
+        $pdo->exec("ALTER TABLE gaiola_prato_projects MODIFY COLUMN tipo ENUM('prato', 'gaiola', 'biscoito') NOT NULL DEFAULT 'prato'");
+    }
+    echo "Tabela gaiola_prato_projects aplicada.\n";
+} catch (Throwable $e) {
+}
+
 echo "Schema aplicado com sucesso.\n";

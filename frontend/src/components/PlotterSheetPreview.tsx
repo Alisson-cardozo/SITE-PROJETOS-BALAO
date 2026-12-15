@@ -16,7 +16,7 @@ interface PlotterSheetPreviewProps {
   taq: TaqueamentoResult;
   taqSettings: TaqueamentoSettings;
   plotLayout: PlotterLayout;
-  watermarkUrl?: string;
+  watermarkUrl?: string | null;
 }
 
 const fmt = (n: number, d = 1) =>
@@ -213,10 +213,10 @@ export function PlotterSheetPreview({
                 />
               )}
 
-              {wmSize >= 4 && midHalfW >= 2.5 && piece.lengthCm >= 10 && (
+              {watermarkUrl && wmSize >= 4 && midHalfW >= 2.5 && piece.lengthCm >= 10 && (
                 <g clipPath={`url(#${clipId})`} opacity={0.11} style={{ pointerEvents: 'none' }}>
                   <image
-                    href={watermarkUrl || '/logo-watermark-v3.png'}
+                    href={watermarkUrl}
                     x={piece.xCenterCm - wmSize / 2}
                     y={midYPiece - wmSize / 2}
                     width={wmSize}

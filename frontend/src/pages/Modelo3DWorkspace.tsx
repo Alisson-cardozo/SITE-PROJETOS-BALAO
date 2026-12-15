@@ -7,7 +7,14 @@ import { LekWarpEditor, type WarpGrid } from '../components/LekWarpEditor';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { hexToRgb } from '../lib/colorMath';
-import type { LanternaProject } from '../types';
+import type { GaiolaPratoProject, LanternaProject } from '../types';
+import {
+  buildBiscoitoAndCesto3DGroup,
+  buildGaiolaMesh3D,
+  buildPratoMesh3D,
+  buildSavedProjectTextures,
+  disposeThreeObjectTree,
+} from '../lib/gaiolaPrato3D';
 import './Modelo3DWorkspace.css';
 
 interface MoldData {
@@ -189,38 +196,122 @@ function buildFogosChainGroup(
   pratos: number,
   tipWorldY: number,
   totalHeight: number,
-  lineColor: number
+  mouthRadius: number,
+  balloonHeightM: number,
+  pratoGapCm: number,
+  lineColor: number,
+  customModels?: {
+    pratoProject?: GaiolaPratoProject | null;
+    gaiolaProject?: GaiolaPratoProject | null;
+  }
 ): { group: THREE.Group; bottomWorldY: number } {
   const group = new THREE.Group();
-  const unitSize = totalHeight * 0.085;
-  const pratoGap = unitSize * 0.04;
-  const gaiolaGap = unitSize * 0.95;
-  const stringLength = totalHeight * 0.3;
+  const pratoProject = customModels?.pratoProject ?? null;
+  const gaiolaProject = customModels?.gaiolaProject ?? null;
+
+  // Escala real 1:1 proporcional a altura do balao em cm
+  const balloonTotalCm = Math.max(100, balloonHeightM * 100);
+  const cmToWorld = totalHeight / balloonTotalCm;
+
+  const gaiolaDiamCm = gaiolaProject ? Math.max(10, gaiolaProject.largura_cm) : 50;
+  const gaiolaHeightCm = gaiolaProject ? Math.max(10, gaiolaProject.altura_cm) : 40;
+  const chapeuHeightCm = gaiolaProject ? Math.max(5, gaiolaProject.state.chapeuAlturaCm || 22) : 22;
+
+  const pratoDiamCm = pratoProject ? Math.max(5, pratoProject.largura_cm) : 60;
+  const pratoHeightCm = pratoProject ? Math.max(1, pratoProject.altura_cm) : 3.5;
+
+  const gaiolaWorldDiam = gaiolaDiamCm * cmToWorld;
+  const gaiolaBodyH = gaiolaHeightCm * cmToWorld;
+  const hatWorldH = chapeuHeightCm * cmToWorld;
+
+  const pratoWorldDiam = pratoDiamCm * cmToWorld;
+  const pratoHeight = pratoHeightCm * cmToWorld;
+  // Espacamento real entre os pratos (padrao 12 cm) para enxergar o desenho de cada prato na coluna
+  const pratoGap = Math.max(pratoHeight * 1.4, Math.max(2, pratoGapCm) * cmToWorld);
+  const gaiolaGap = 24 * cmToWorld;
+  const stringLength = 85 * cmToWorld;
   const topY = -stringLength;
   let cursorY = topY;
 
   const gaiolaMaterial = new THREE.MeshPhongMaterial({ color: 0x262626, shininess: 15 });
   const gaiolaCount = Math.max(0, Math.min(FOGOS_MAX_GAIOLAS, Math.round(gaiolas)));
   const pratoCount = Math.max(0, Math.min(FOGOS_MAX_PRATOS, Math.round(pratos)));
-  const pratoHeight = unitSize * 0.2; // prato = disco fino (mais baixo que a gaiola)
+  const textures = buildSavedProjectTextures(pratoProject, gaiolaProject);
+
+  const gaiolaSegs = gaiolaProject
+    ? (gaiolaProject.lados >= 24 ? 8 : Math.max(3, gaiolaProject.lados))
+    : FOGOS_PRISM_SEGMENTS;
+  const pratoSegs = pratoProject
+    ? (pratoProject.lados >= 24 ? 12 : Math.max(3, pratoProject.lados))
+    : FOGOS_PRISM_SEGMENTS;
+  const cordSegs = gaiolaCount > 0 ? gaiolaSegs : pratoSegs;
+  const gaiolaRadius = gaiolaWorldDiam * 0.5;
+  const pratoRadius = pratoWorldDiam * 0.5;
+  let topHatRadius = gaiolaRadius * 1.16;
+  let firstHatEaveY = cursorY;
+  let firstBodyTopY = cursorY;
 
   const sequence = buildFogosSequence(gaiolaCount, pratoCount);
+  let gaiolaIndex = 0;
   sequence.forEach((unit, index) => {
     if (unit === 'gaiola') {
-      const cube = new THREE.Mesh(
-        new THREE.CylinderGeometry(unitSize * 0.5, unitSize * 0.5, unitSize * 0.7, FOGOS_PRISM_SEGMENTS),
-        gaiolaMaterial
-      );
-      cube.position.y = cursorY - (unitSize * 0.7) / 2;
-      group.add(cube);
-      cursorY -= unitSize * 0.7;
+      const isFirstGaiola = gaiolaIndex === 0;
+      gaiolaIndex += 1;
+
+      if (gaiolaProject) {
+        const built = buildGaiolaMesh3D(
+          gaiolaProject.state,
+          gaiolaWorldDiam,
+          gaiolaBodyH,
+          isFirstGaiola,
+          { sideTex: textures.gaiolaSideTex, hatTex: textures.gaiolaHatTex },
+          hatWorldH
+        );
+        const centerOffsetY = cursorY - gaiolaBodyH * 0.5;
+        built.group.position.y = centerOffsetY;
+        group.add(built.group);
+        if (isFirstGaiola) {
+          topHatRadius = built.hatRadius;
+          firstHatEaveY = centerOffsetY + built.hatEaveY;
+          firstBodyTopY = centerOffsetY + built.bodyTopY;
+        }
+        cursorY -= gaiolaBodyH;
+      } else {
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(gaiolaRadius, gaiolaRadius, gaiolaBodyH, FOGOS_PRISM_SEGMENTS),
+          gaiolaMaterial
+        );
+        body.position.y = cursorY - gaiolaBodyH * 0.5;
+        group.add(body);
+        if (isFirstGaiola) {
+          const hatR = gaiolaRadius * 1.16;
+          const hatGap = gaiolaBodyH * 0.28;
+          const hatEaveY = cursorY + hatGap;
+          const hat = new THREE.Mesh(
+            new THREE.ConeGeometry(hatR, hatWorldH, FOGOS_PRISM_SEGMENTS, 1, false),
+            new THREE.MeshPhongMaterial({ color: 0x3b82f6, shininess: 35 })
+          );
+          hat.position.y = hatEaveY + hatWorldH * 0.5;
+          group.add(hat);
+          topHatRadius = hatR;
+          firstHatEaveY = hatEaveY;
+          firstBodyTopY = cursorY;
+        }
+        cursorY -= gaiolaBodyH;
+      }
     } else {
-      const disc = new THREE.Mesh(
-        new THREE.CylinderGeometry(unitSize * 0.5, unitSize * 0.5, pratoHeight, FOGOS_PRISM_SEGMENTS),
-        new THREE.MeshPhongMaterial({ color: PRATO_COLOR, shininess: 60 })
-      );
-      disc.position.y = cursorY - pratoHeight / 2;
-      group.add(disc);
+      if (pratoProject) {
+        const disc = buildPratoMesh3D(pratoProject.state, pratoWorldDiam, pratoHeight, textures.pratoTex);
+        disc.position.y = cursorY - pratoHeight / 2;
+        group.add(disc);
+      } else {
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(pratoRadius, pratoRadius * 0.88, pratoHeight, FOGOS_PRISM_SEGMENTS),
+          new THREE.MeshPhongMaterial({ color: PRATO_COLOR, shininess: 60 })
+        );
+        disc.position.y = cursorY - pratoHeight / 2;
+        group.add(disc);
+      }
       cursorY -= pratoHeight;
     }
 
@@ -230,28 +321,34 @@ function buildFogosChainGroup(
     }
   });
 
-  // Cordinhas correm o comprimento INTEIRO da corrente (balao ate o fundo do
-  // ultimo prato/gaiola), nao so ate o primeiro elemento -- igual a foto de
-  // referencia, onde o fio fica visivel nos vaos entre os elementos a
-  // corrente toda (fica "escondido" atras dos elementos solidos, mas
-  // reaparece em cada vao).
-  // Uma cordinha em CADA PONTA (canto) do hexagono dos pratos/gaiolas — corre
-  // reta do topo (boca do balao) ate o fundo da corrente, no raio dos
-  // pratos. Angulo casado com os vertices da CylinderGeometry (x = r·senθ,
-  // z = r·cosθ, thetaStart = 0) pra a linha cair exatamente na quina.
+  // Cordinhas saem da circunferencia real da boca do balao (conforme diametro da boca, nunca em bico no centro!)
   const lineMaterial = new THREE.LineBasicMaterial({ color: lineColor });
-  const cordaRadius = unitSize * 0.5;
-  for (let k = 0; k < FOGOS_PRISM_SEGMENTS; k += 1) {
-    const theta = (k / FOGOS_PRISM_SEGMENTS) * Math.PI * 2;
-    const x = cordaRadius * Math.sin(theta);
-    const z = cordaRadius * Math.cos(theta);
-    group.add(new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(x, 0, z),
-        new THREE.Vector3(x, cursorY, z),
-      ]),
-      lineMaterial
-    ));
+  const safeMouthR = Math.max(0.01, mouthRadius);
+  const bottomChainR = pratoCount > 0 ? pratoRadius : gaiolaRadius;
+  for (let k = 0; k < cordSegs; k += 1) {
+    const theta = (k / cordSegs) * Math.PI * 2;
+    const mx = safeMouthR * Math.sin(theta);
+    const mz = safeMouthR * Math.cos(theta);
+    const hx = topHatRadius * Math.sin(theta);
+    const hz = topHatRadius * Math.cos(theta);
+    const gx = gaiolaRadius * Math.sin(theta);
+    const gz = gaiolaRadius * Math.cos(theta);
+    const bx = bottomChainR * Math.sin(theta);
+    const bz = bottomChainR * Math.cos(theta);
+    const points =
+      gaiolaCount > 0
+        ? [
+            new THREE.Vector3(mx, 0, mz),
+            new THREE.Vector3(hx, firstHatEaveY, hz),
+            new THREE.Vector3(gx, firstBodyTopY, gz),
+            new THREE.Vector3(bx, cursorY, bz),
+          ]
+        : [
+            new THREE.Vector3(mx, 0, mz),
+            new THREE.Vector3(bx, topY, bz),
+            new THREE.Vector3(bx, cursorY, bz),
+          ];
+    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), lineMaterial));
   }
 
   group.position.set(0, tipWorldY, 0);
@@ -259,19 +356,7 @@ function buildFogosChainGroup(
 }
 
 function disposeFogosChainGroup(group: THREE.Group) {
-  group.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.geometry.dispose();
-      if (obj.material instanceof THREE.Material) {
-        obj.material.dispose();
-      }
-    } else if (obj instanceof THREE.Line) {
-      obj.geometry.dispose();
-      if (obj.material instanceof THREE.Material) {
-        obj.material.dispose();
-      }
-    }
-  });
+  disposeThreeObjectTree(group);
 }
 
 
@@ -1021,64 +1106,6 @@ function buildCloudClusterGroup(timeOfDay: TimeOfDay): THREE.Group {
   return group;
 }
 
-function buildBiscoitoGolfier3DGroup(
-  tipWorldY: number,
-  mouthRadius: number,
-  heightCm: number,
-  diameterCm: number
-): THREE.Group {
-  const group = new THREE.Group();
-
-  const biscoitoRadius = Math.max(mouthRadius * 1.4, (diameterCm / 2) * 0.05);
-  const holeRadius = mouthRadius;
-  const biscoitoHeight = Math.max(0.18, heightCm * 0.02);
-
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0x2563eb,
-    roughness: 0.3,
-    metalness: 0.2,
-    side: THREE.DoubleSide,
-  });
-
-  // 1. Fundo Inferior (Circulo macico)
-  const fundoShape = new THREE.Shape();
-  fundoShape.absarc(0, 0, biscoitoRadius, 0, Math.PI * 2, false);
-  const fundoGeo = new THREE.ShapeGeometry(fundoShape);
-  const fundoMesh = new THREE.Mesh(fundoGeo, mat);
-  fundoMesh.rotation.x = Math.PI / 2;
-  fundoMesh.position.y = -biscoitoHeight / 2;
-  group.add(fundoMesh);
-
-  // 2. Tampo Superior (Anel com furo no meio)
-  const tampoShape = new THREE.Shape();
-  tampoShape.absarc(0, 0, biscoitoRadius, 0, Math.PI * 2, false);
-  const holePath = new THREE.Path();
-  holePath.absarc(0, 0, holeRadius, 0, Math.PI * 2, true);
-  tampoShape.holes.push(holePath);
-  const tampoGeo = new THREE.ShapeGeometry(tampoShape);
-  const tampoMesh = new THREE.Mesh(tampoGeo, mat);
-  tampoMesh.rotation.x = Math.PI / 2;
-  tampoMesh.position.y = biscoitoHeight / 2;
-  group.add(tampoMesh);
-
-  // 3. Faixa Lateral (Cilindro da parede)
-  const paredeGeo = new THREE.CylinderGeometry(biscoitoRadius, biscoitoRadius, biscoitoHeight, 64, 1, true);
-  const paredeMesh = new THREE.Mesh(paredeGeo, mat);
-  group.add(paredeMesh);
-
-  // Borda amarela destacada do Furo da Boca
-  const ringGeo = new THREE.TorusGeometry(holeRadius, 0.015, 16, 64);
-  const ringMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-  const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-  ringMesh.rotation.x = Math.PI / 2;
-  ringMesh.position.y = biscoitoHeight / 2 + 0.005;
-  group.add(ringMesh);
-
-  // Posiciona exatamente no final da boca do balão
-  group.position.set(0, tipWorldY - biscoitoHeight / 2, 0);
-  return group;
-}
-
 function dataURLtoFile(dataurl: string, filename: string): File | null {
   try {
     const arr = dataurl.split(',');
@@ -1342,11 +1369,15 @@ async function recordCanvasToMp4(
 export interface Modelo3DWorkspaceProps {
   initialMoldKey?: string | null;
   onInitialMoldKeyConsumed?: () => void;
+  initialFogosSelection?: { id: number; tipo: 'prato' | 'gaiola' | 'biscoito' } | null;
+  onInitialFogosSelectionConsumed?: () => void;
 }
 
 export function Modelo3DWorkspace({
   initialMoldKey = null,
   onInitialMoldKeyConsumed,
+  initialFogosSelection = null,
+  onInitialFogosSelectionConsumed,
 }: Modelo3DWorkspaceProps = {}) {
   const { token } = useAuth();
 
@@ -1408,11 +1439,20 @@ export function Modelo3DWorkspace({
   const [fogosActive, setFogosActive] = useState(() => draft3D?.fogosActive ?? false);
   const [fogosGaiolas, setFogosGaiolas] = useState(() => draft3D?.fogosGaiolas ?? 1);
   const [fogosPratos, setFogosPratos] = useState(() => draft3D?.fogosPratos ?? 10);
+  const [fogosBalloonHeightM, setFogosBalloonHeightM] = useState<number>(() => draft3D?.fogosBalloonHeightM ?? 12);
+  const [fogosPratoGapCm, setFogosPratoGapCm] = useState<number>(() => draft3D?.fogosPratoGapCm ?? 12);
+  const [fogosParticlesEnabled, setFogosParticlesEnabled] = useState<boolean>(() => draft3D?.fogosParticlesEnabled ?? true);
+  const [gaiolaPratoProjects, setGaiolaPratoProjects] = useState<GaiolaPratoProject[]>([]);
+  const [loadingGaiolaPrato, setLoadingGaiolaPrato] = useState(false);
+  const [selectedGaiolaProjectId, setSelectedGaiolaProjectId] = useState<number | null>(() => draft3D?.selectedGaiolaProjectId ?? null);
+  const [selectedPratoProjectId, setSelectedPratoProjectId] = useState<number | null>(() => draft3D?.selectedPratoProjectId ?? null);
 
   // Biscoito de Golfier 3D acoplado na boca do balao
   const [biscoitoActive, setBiscoitoActive] = useState(() => draft3D?.biscoitoActive ?? false);
   const [biscoitoDiametroCm, setBiscoitoDiametroCm] = useState(() => draft3D?.biscoitoDiametroCm ?? 60);
   const [biscoitoAlturaCm, setBiscoitoAlturaCm] = useState(() => draft3D?.biscoitoAlturaCm ?? 15);
+  const [biscoitoBalloonHeightM, setBiscoitoBalloonHeightM] = useState<number>(() => draft3D?.biscoitoBalloonHeightM ?? 12);
+  const [selectedBiscoitoProjectId, setSelectedBiscoitoProjectId] = useState<number | null>(() => draft3D?.selectedBiscoitoProjectId ?? null);
   const biscoitoGroupRef = useRef<THREE.Group | null>(null);
 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(() => draft3D?.imageDataUrl ?? null);
@@ -1553,9 +1593,16 @@ export function Modelo3DWorkspace({
         fogosActive,
         fogosGaiolas,
         fogosPratos,
+        fogosBalloonHeightM,
+        fogosPratoGapCm,
+        fogosParticlesEnabled,
+        selectedGaiolaProjectId,
+        selectedPratoProjectId,
         biscoitoActive,
         biscoitoDiametroCm,
         biscoitoAlturaCm,
+        biscoitoBalloonHeightM,
+        selectedBiscoitoProjectId,
         timeOfDay,
         environmentType,
         threeDTab,
@@ -1575,9 +1622,16 @@ export function Modelo3DWorkspace({
     fogosActive,
     fogosGaiolas,
     fogosPratos,
+    fogosBalloonHeightM,
+    fogosPratoGapCm,
+    fogosParticlesEnabled,
+    selectedGaiolaProjectId,
+    selectedPratoProjectId,
     biscoitoActive,
     biscoitoDiametroCm,
     biscoitoAlturaCm,
+    biscoitoBalloonHeightM,
+    selectedBiscoitoProjectId,
     timeOfDay,
     environmentType,
     threeDTab,
@@ -2461,18 +2515,52 @@ export function Modelo3DWorkspace({
 
     const totalHeight = Math.max(0.001, points[points.length - 1].y - points[0].y);
     const tipWorldY = yOffsetRef.current + points[0].y;
-    const { group, bottomWorldY } = buildFogosChainGroup(fogosGaiolas, fogosPratos, tipWorldY, totalHeight, contrastingLineColor(bgColor));
+    const mouthRadius = points[0].x;
+    const gaiolaProj =
+      selectedGaiolaProjectId != null
+        ? gaiolaPratoProjects.find((p) => p.id === selectedGaiolaProjectId && p.tipo === 'gaiola') ?? null
+        : null;
+    const pratoProj =
+      selectedPratoProjectId != null
+        ? gaiolaPratoProjects.find((p) => p.id === selectedPratoProjectId && p.tipo === 'prato') ?? null
+        : null;
+    const { group, bottomWorldY } = buildFogosChainGroup(
+      fogosGaiolas,
+      fogosPratos,
+      tipWorldY,
+      totalHeight,
+      mouthRadius,
+      fogosBalloonHeightM,
+      fogosPratoGapCm,
+      contrastingLineColor(bgColor),
+      { gaiolaProject: gaiolaProj, pratoProject: pratoProj }
+    );
     scene.add(group);
     fogosGroupRef.current = group;
 
-    const particles = createFireworkParticleSystem(totalHeight);
-    particles.points.position.set(0, bottomWorldY, 0);
-    scene.add(particles.points);
-    fogosParticlesRef.current = particles;
-  }, [fogosActive, fogosGaiolas, fogosPratos, selectedMoldKey, currentData]);
+    if (fogosParticlesEnabled) {
+      const particles = createFireworkParticleSystem(totalHeight);
+      particles.points.position.set(0, bottomWorldY, 0);
+      scene.add(particles.points);
+      fogosParticlesRef.current = particles;
+    }
+  }, [
+    fogosActive,
+    fogosGaiolas,
+    fogosPratos,
+    fogosBalloonHeightM,
+    fogosPratoGapCm,
+    fogosParticlesEnabled,
+    selectedGaiolaProjectId,
+    selectedPratoProjectId,
+    gaiolaPratoProjects,
+    selectedMoldKey,
+    currentData,
+    bgColor,
+  ]);
 
   /**
-   * Effect F: Biscoito de Golfier acoplado na boca do balao 3D
+   * Effect F: Biscoito de Golfier (+ Cesto de Golfier Copo) acoplado na boca do balao 3D
    */
   useEffect(() => {
     const scene = sceneRef.current;
@@ -2480,6 +2568,7 @@ export function Modelo3DWorkspace({
 
     if (biscoitoGroupRef.current) {
       scene.remove(biscoitoGroupRef.current);
+      disposeThreeObjectTree(biscoitoGroupRef.current);
       biscoitoGroupRef.current = null;
     }
 
@@ -2488,25 +2577,46 @@ export function Modelo3DWorkspace({
     const points = profilePointsRef.current;
     if (points.length === 0) return;
 
+    const totalHeight = Math.max(0.001, points[points.length - 1].y - points[0].y);
+    const balloonTotalCm = Math.max(100, biscoitoBalloonHeightM * 100);
+    const cmToWorld = totalHeight / balloonTotalCm;
     const tipWorldY = yOffsetRef.current + points[0].y;
     const mouthRadius = points[0].x;
+    const biscoitoProj =
+      selectedBiscoitoProjectId != null
+        ? gaiolaPratoProjects.find((p) => p.id === selectedBiscoitoProjectId && p.tipo === 'biscoito') ?? null
+        : null;
 
-    const group = buildBiscoitoGolfier3DGroup(
+    const group = buildBiscoitoAndCesto3DGroup({
       tipWorldY,
       mouthRadius,
-      biscoitoAlturaCm,
-      biscoitoDiametroCm
-    );
+      diameterCm: biscoitoDiametroCm,
+      heightCm: biscoitoAlturaCm,
+      cmToWorld,
+      designState: biscoitoProj?.state ?? null,
+      lineColor: contrastingLineColor(bgColor),
+    });
     scene.add(group);
     biscoitoGroupRef.current = group;
 
     return () => {
       if (biscoitoGroupRef.current) {
         scene.remove(biscoitoGroupRef.current);
+        disposeThreeObjectTree(biscoitoGroupRef.current);
         biscoitoGroupRef.current = null;
       }
     };
-  }, [biscoitoActive, biscoitoDiametroCm, biscoitoAlturaCm, selectedMoldKey, currentData]);
+  }, [
+    biscoitoActive,
+    biscoitoDiametroCm,
+    biscoitoAlturaCm,
+    biscoitoBalloonHeightM,
+    selectedBiscoitoProjectId,
+    gaiolaPratoProjects,
+    selectedMoldKey,
+    currentData,
+    bgColor,
+  ]);
 
   const handleImageChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] ?? null;
@@ -2582,6 +2692,42 @@ export function Modelo3DWorkspace({
       return next;
     });
   }, []);
+
+  const handleRefreshGaiolaPrato = useCallback(() => {
+    if (!token) return;
+    setLoadingGaiolaPrato(true);
+    api
+      .listGaiolaPratoProjects(token)
+      .then((res) => setGaiolaPratoProjects(res.data))
+      .catch(() => {})
+      .finally(() => setLoadingGaiolaPrato(false));
+  }, [token]);
+
+  useEffect(() => {
+    handleRefreshGaiolaPrato();
+  }, [handleRefreshGaiolaPrato]);
+
+  useEffect(() => {
+    if (!initialFogosSelection) return;
+    if (initialFogosSelection.tipo === 'biscoito') {
+      setThreeDTab('biscoito');
+      setBiscoitoActive(true);
+      setSelectedBiscoitoProjectId(initialFogosSelection.id);
+    } else {
+      setThreeDTab('fogos');
+      setFogosActive(true);
+      setBannerFile(null);
+      if (initialFogosSelection.tipo === 'gaiola') {
+        setSelectedGaiolaProjectId(initialFogosSelection.id);
+        if (fogosGaiolas < 1) setFogosGaiolas(1);
+      } else {
+        setSelectedPratoProjectId(initialFogosSelection.id);
+        if (fogosPratos < 5) setFogosPratos(10);
+      }
+    }
+    handleRefreshGaiolaPrato();
+    onInitialFogosSelectionConsumed?.();
+  }, [initialFogosSelection, onInitialFogosSelectionConsumed, handleRefreshGaiolaPrato, fogosGaiolas, fogosPratos]);
 
   const handleOpenLanternaPicker = useCallback(() => {
     setShowLanternaPicker(true);
@@ -3235,21 +3381,44 @@ export function Modelo3DWorkspace({
           ) : null}
 
           {threeDTab === 'biscoito' ? (
-            <div className="modelo3d-fogos-controls" style={{ gap: '12px', width: '100%' }}>
-              <label className="bandeira-toolbar-check" style={{ width: '100%' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%', minWidth: 0 }}>
+              <label className="bandeira-toolbar-check" style={{ width: '100%', minWidth: 0 }}>
                 <input
                   type="checkbox"
                   checked={biscoitoActive}
                   onChange={(e) => setBiscoitoActive(e.target.checked)}
                 />
-                <Cookie size={16} style={{ color: '#eab308' }} />
-                Acoplar Biscoito de Golfier na Boca do Balão 3D
+                <Cookie size={16} style={{ color: '#eab308', flexShrink: 0 }} />
+                <span>Acoplar Biscoito + Cesto de Golfier na Boca do Balão 3D</span>
               </label>
 
               {biscoitoActive ? (
-                <div className="modelo3d-biscoito-grid" style={{ display: 'flex', gap: '16px', width: '100%', flexWrap: 'wrap', marginTop: '8px' }}>
-                  <label style={{ flex: 1, minWidth: '140px' }}>
-                    <span>Diâmetro do Biscoito (cm)</span>
+                <div
+                  className="modelo3d-biscoito-grid"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: '10px',
+                    width: '100%',
+                    minWidth: 0,
+                  }}
+                >
+                  <label style={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Balão (m) — Escala real</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={80}
+                      step={0.5}
+                      value={biscoitoBalloonHeightM || ''}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setBiscoitoBalloonHeightM(e.target.value ? Number(e.target.value) : 1)}
+                      placeholder="12"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                    />
+                  </label>
+                  <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Diâmetro Biscoito (cm)</span>
                     <input
                       type="number"
                       min={10}
@@ -3261,10 +3430,11 @@ export function Modelo3DWorkspace({
                         else setBiscoitoDiametroCm(parseInt(v, 10) || 0);
                       }}
                       placeholder="60"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
                     />
                   </label>
-                  <label style={{ flex: 1, minWidth: '140px' }}>
-                    <span>Altura do Biscoito (cm)</span>
+                  <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Altura Biscoito (cm)</span>
                     <input
                       type="number"
                       min={1}
@@ -3276,8 +3446,45 @@ export function Modelo3DWorkspace({
                         else setBiscoitoAlturaCm(parseInt(v, 10) || 0);
                       }}
                       placeholder="15"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
                     />
                   </label>
+                  <label style={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Modelo desenhado (Biscoito + Cesto)</span>
+                    <select
+                      value={selectedBiscoitoProjectId ?? ''}
+                      onChange={(e) => {
+                        const nextId = e.target.value ? Number(e.target.value) : null;
+                        setSelectedBiscoitoProjectId(nextId);
+                        const proj = nextId != null ? gaiolaPratoProjects.find((p) => p.id === nextId && p.tipo === 'biscoito') : null;
+                        if (proj?.state?.biscoitoConfig) {
+                          setBiscoitoDiametroCm(Math.round(proj.state.biscoitoConfig.diametroBiscoitoCm));
+                          setBiscoitoAlturaCm(Math.round(proj.state.biscoitoConfig.alturaBiscoitoCm));
+                        }
+                      }}
+                      style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', textOverflow: 'ellipsis' }}
+                    >
+                      <option value="">Padrão (Sem desenho / Sem cesto)</option>
+                      {gaiolaPratoProjects
+                        .filter((p) => p.tipo === 'biscoito')
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.nome} ({p.state?.biscoitoConfig?.cestoEnabled ? 'Biscoito + Cesto' : 'Só Biscoito'})
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="mold-secondary-button"
+                    onClick={handleRefreshGaiolaPrato}
+                    disabled={loadingGaiolaPrato}
+                    title="Atualizar lista de modelos salvos em Biscoito de Golfier"
+                    style={{ gridColumn: '1 / -1', width: '100%', justifyContent: 'center' }}
+                  >
+                    <RotateCcw size={14} />
+                    {loadingGaiolaPrato ? 'Atualizando...' : 'Atualizar modelos salvos'}
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -3285,6 +3492,19 @@ export function Modelo3DWorkspace({
 
           {threeDTab === 'fogos' ? (
             <div className="modelo3d-fogos-controls">
+              <label>
+                <span>Balão (m) — Escala real</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={80}
+                  step={0.5}
+                  value={fogosBalloonHeightM || ''}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setFogosBalloonHeightM(e.target.value ? Number(e.target.value) : 1)}
+                  placeholder="12"
+                />
+              </label>
               <label>
                 <span>Gaiolas</span>
                 <input
@@ -3317,23 +3537,133 @@ export function Modelo3DWorkspace({
                   placeholder="0"
                 />
               </label>
-              <button
-                type="button"
-                className="mold-secondary-button"
-                onClick={() => {
-                  setFogosActive((prev: boolean) => {
-                    const next = !prev;
-                    if (next) {
-                      setBannerFile(null);
-                    }
-                    return next;
-                  });
-                }}
-                title="Corrente de gaiolas e pratos pendurada embaixo do balao"
-              >
-                <Sparkles size={16} />
-                {fogosActive ? 'Remover Fogos' : 'Adicionar Fogos'}
-              </button>
+              <label>
+                <span>Espaço entre pratos (cm)</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={100}
+                  step={1}
+                  value={fogosPratoGapCm === 0 ? '' : fogosPratoGapCm}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === '') setFogosPratoGapCm(2);
+                    else setFogosPratoGapCm(Math.max(2, Math.min(100, Number(v) || 12)));
+                  }}
+                  placeholder="12"
+                />
+              </label>
+
+              <label style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
+                <span>Modelo de Gaiola (Gaiolas e Pratos)</span>
+                <select
+                  value={selectedGaiolaProjectId ?? ''}
+                  onChange={(e) => setSelectedGaiolaProjectId(e.target.value ? Number(e.target.value) : null)}
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    border: '1px solid #334155',
+                    background: '#0f172a',
+                    color: '#f8fafc',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <option value="">Padrão do sistema (Sextavada escura c/ chapéu)</option>
+                  {gaiolaPratoProjects
+                    .filter((p) => p.tipo === 'gaiola')
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome} ({p.lados} lados · {p.largura_cm}×{p.altura_cm} cm)
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              <label style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
+                <span>Modelo de Prato (desenhado em Gaiolas e Pratos)</span>
+                <select
+                  value={selectedPratoProjectId ?? ''}
+                  onChange={(e) => setSelectedPratoProjectId(e.target.value ? Number(e.target.value) : null)}
+                  style={{
+                    width: '100%',
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    border: '1px solid #334155',
+                    background: '#0f172a',
+                    color: '#f8fafc',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <option value="">Padrão do sistema (Sextavado dourado)</option>
+                  {gaiolaPratoProjects
+                    .filter((p) => p.tipo === 'prato')
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome} ({p.lados >= 24 ? 'Redondo' : `${p.lados} lados`} · Ø {p.largura_cm} cm)
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              {(() => {
+                const gSel = gaiolaPratoProjects.find((p) => p.id === selectedGaiolaProjectId && p.tipo === 'gaiola');
+                const pSel = gaiolaPratoProjects.find((p) => p.id === selectedPratoProjectId && p.tipo === 'prato');
+                const gW = gSel ? gSel.largura_cm : 50;
+                const gH = gSel ? gSel.altura_cm : 40;
+                const gHat = gSel ? (gSel.state.chapeuAlturaCm || 22) : 22;
+                const pD = pSel ? pSel.largura_cm : 60;
+                const pH = pSel ? pSel.altura_cm : 3.5;
+                return (
+                  <div style={{ width: '100%', padding: '7px 10px', borderRadius: 8, background: 'rgba(15, 23, 42, 0.78)', border: '1px solid #334155', fontSize: '0.75rem', color: '#94a3b8' }}>
+                    Escala real (Balão <strong style={{ color: '#38bdf8' }}>{fogosBalloonHeightM || 12} m</strong>):{' '}
+                    {fogosGaiolas > 0 ? (
+                      <>Gaiola <strong style={{ color: '#facc15' }}>{gW}×{gH} cm</strong> (Chapéu {gHat} cm) · </>
+                    ) : null}
+                    Prato <strong style={{ color: '#34d399' }}>Ø {pD}×{pH} cm</strong>
+                  </div>
+                );
+              })()}
+
+              <label className="bandeira-toolbar-check" style={{ width: '100%', margin: '2px 0' }}>
+                <input
+                  type="checkbox"
+                  checked={fogosParticlesEnabled}
+                  onChange={(e) => setFogosParticlesEnabled(e.target.checked)}
+                />
+                Acender efeito de fogos (faíscas) abaixo dos pratos
+              </label>
+
+              <div style={{ display: 'flex', gap: 8, width: '100%', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="mold-secondary-button"
+                  onClick={() => {
+                    setFogosActive((prev: boolean) => {
+                      const next = !prev;
+                      if (next) {
+                        setBannerFile(null);
+                      }
+                      return next;
+                    });
+                  }}
+                  title="Corrente de gaiolas e pratos pendurada embaixo do balao"
+                >
+                  <Sparkles size={16} />
+                  {fogosActive ? 'Remover Fogos' : 'Adicionar Fogos'}
+                </button>
+                <button
+                  type="button"
+                  className="mold-secondary-button"
+                  disabled={loadingGaiolaPrato}
+                  onClick={handleRefreshGaiolaPrato}
+                  title="Recarregar modelos salvos em Gaiolas e Pratos"
+                >
+                  {loadingGaiolaPrato ? <Loader2 size={14} className="mold-import-spinner" /> : <RotateCcw size={14} />}
+                  Atualizar modelos
+                </button>
+              </div>
             </div>
           ) : null}
 

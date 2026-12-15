@@ -26,7 +26,7 @@ interface LequeCanvasViewportProps {
   layout: LequeLayout;
   sheetPlan?: LequeSheetPlan;
   real1to1Plan?: LequeReal1to1Plan;
-  watermarkUrl?: string;
+  watermarkUrl?: string | null;
   artwork?: LequeArtworkConfig | null;
 }
 
@@ -147,7 +147,12 @@ export const LequeCanvasViewport = memo(
     // Preload watermark (system logo or custom client logo) for print modes
     useEffect(() => {
       if (variant === 'workspace') return;
-      const src = watermarkUrl && watermarkUrl.trim() ? watermarkUrl : '/logo-watermark-v3.png';
+      if (!watermarkUrl || !watermarkUrl.trim()) {
+        wmImgRef.current = null;
+        draw();
+        return;
+      }
+      const src = watermarkUrl.trim();
       const img = new Image();
       if (!src.startsWith('data:')) {
         img.crossOrigin = 'anonymous';

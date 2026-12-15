@@ -348,7 +348,7 @@ function renderInfoPage(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(...TEXT_MUTED);
-  doc.text('CARDOZO PROJETOS', contentX, y + ptToCm(9));
+  doc.text('MOLDE DO BALÃO', contentX, y + ptToCm(9));
   doc.setFont('helvetica', 'normal');
   const dateStr = new Date().toLocaleDateString('pt-BR');
   doc.text(dateStr, contentX + contentW, y + ptToCm(9), { align: 'right' });
@@ -693,7 +693,7 @@ export function buildMoldPdf(options: MoldPdfOptions): Blob {
     format: [infoWidthCm, infoHeightCm],
     orientation: orientationFor(infoWidthCm, infoHeightCm),
   });
-  doc.setProperties({ title: `${options.nome} - Alisson Projetos` });
+  doc.setProperties({ title: options.nome || 'Molde' });
   renderInfoPage(doc, options, infoWidthCm, totals, pieces, showPieces);
 
   if (showWhole && fullProfile) {

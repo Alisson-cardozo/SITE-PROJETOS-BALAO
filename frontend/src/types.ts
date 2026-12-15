@@ -1060,3 +1060,120 @@ export interface AdminAffiliateOverview {
   withdrawals: AdminAffiliateWithdrawal[];
   commissions: AdminAffiliateCommission[];
 }
+
+export type GaiolaPratoTipo = 'prato' | 'gaiola' | 'biscoito';
+
+export interface BiscoitoCestoConfig {
+  diametroBocaCm: number;
+  diametroBiscoitoCm: number;
+  alturaBiscoitoCm: number;
+  biscoitoRepeats: number;
+  biscoitoBaseColor: string;
+  biscoitoTopBaseColor?: string;
+  cestoEnabled: boolean;
+  cestoTopDiametroCm: number;
+  cestoBottomDiametroCm: number;
+  cestoAlturaCm: number;
+  cestoGapCm: number;
+  cestoRepeats: number;
+  cestoBaseColor: string;
+  cestoStrokes: GaiolaPratoStroke[];
+  cestoFills: GaiolaPratoFill[];
+}
+
+export type GaiolaPratoTool =
+  | 'line'
+  | 'rect'
+  | 'curve'
+  | 'circle'
+  | 'half_circle'
+  | 'dot'
+  | 'freehand'
+  | 'bucket'
+  | 'erase';
+
+export interface GaiolaPratoStroke {
+  id: string;
+  tool: Exclude<GaiolaPratoTool, 'bucket' | 'erase'>;
+  /** Coordenadas normalizadas: [-1..1] para Prato/Chapéu (polar), [0..1] para Lado da Gaiola. */
+  points: Array<[number, number]>;
+  color: string;
+  width: number;
+  /** Em modo polar, replica automaticamente nos N lados do polígono. */
+  radialSymmetry?: boolean;
+  /** Em modo polar, espelha também dentro do setor (efeito leque). */
+  mirrorSector?: boolean;
+  /** Em modo quadrado (lado da gaiola), espelha H/V. */
+  mirrorH?: boolean;
+  mirrorV?: boolean;
+  /** Raio normalizado para bolinha/círculo rápido. */
+  radius?: number;
+  /** Inverte o arco do meio-círculo. */
+  flip?: boolean;
+}
+
+export interface GaiolaPratoFill {
+  id: string;
+  point: [number, number];
+  color: string;
+  radialSymmetry?: boolean;
+  mirrorSector?: boolean;
+  mirrorH?: boolean;
+  mirrorV?: boolean;
+}
+
+export interface GaiolaPratoState {
+  version: 1;
+  tipo: GaiolaPratoTipo;
+  sides: number;
+  baseColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  vectorOnly: boolean;
+  showStructuralGrid: boolean;
+  bainhaCm?: number;
+  /** Medidas em escala real (cm). */
+  pratoDiametroCm: number;
+  pratoBordaRatio: number;
+  pratoAlturaCm: number;
+  gaiolaLarguraCm: number;
+  gaiolaAlturaCm: number;
+  gaiolaDivisoes: number;
+  chapeuAlturaCm: number;
+  /** Desenho do Prato ([-1..1] radial: centro = dentro, anel externo = por fora/em volta). */
+  pratoStrokes: GaiolaPratoStroke[];
+  pratoFills: GaiolaPratoFill[];
+  /** Desenho lateral da Gaiola ([0..1] x [0..1], replicado em cada um dos N lados). */
+  sideStrokes: GaiolaPratoStroke[];
+  sideFills: GaiolaPratoFill[];
+  /** Desenho do Chapéu da 1ª Gaiola (círculo [-1..1] dividido em N fatias). */
+  hatStrokes: GaiolaPratoStroke[];
+  hatFills: GaiolaPratoFill[];
+  /** Configuração extra quando tipo === 'biscoito' (Biscoito + Cesto em copo). */
+  biscoitoConfig?: BiscoitoCestoConfig;
+}
+
+export interface GaiolaPratoProject {
+  id: number;
+  nome: string;
+  tipo: GaiolaPratoTipo;
+  lados: number;
+  largura_cm: number;
+  altura_cm: number;
+  state: GaiolaPratoState;
+  created_by: { id: number; name: string };
+  updated_by: { id: number; name: string };
+  created_at: string;
+  updated_at: string;
+  can_edit?: boolean;
+  can_delete?: boolean;
+}
+
+export interface GaiolaPratoProjectPayload {
+  nome: string;
+  tipo: GaiolaPratoTipo;
+  lados: number;
+  largura_cm: number;
+  altura_cm: number;
+  state: GaiolaPratoState;
+}

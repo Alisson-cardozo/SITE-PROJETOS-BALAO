@@ -36,7 +36,7 @@ export function PdfWatermarkCard({ wm, title = "Marca d'água no PDF", compact =
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(94px, 1fr))',
             gap: 6,
           }}
         >
@@ -48,10 +48,10 @@ export function PdfWatermarkCard({ wm, title = "Marca d'água no PDF", compact =
               whiteSpace: 'normal',
               textAlign: 'center',
               lineHeight: 1.25,
-              padding: '8px 8px',
-              fontSize: '0.74rem',
+              padding: '8px 6px',
+              fontSize: '0.73rem',
               justifyContent: 'center',
-              ...(!wm.useCustomLogo
+              ...(wm.watermarkMode === 'system'
                 ? {
                     background: 'rgba(56, 189, 248, 0.16)',
                     borderColor: 'rgba(56, 189, 248, 0.55)',
@@ -60,7 +60,7 @@ export function PdfWatermarkCard({ wm, title = "Marca d'água no PDF", compact =
                 : {}),
             }}
             onClick={() => {
-              wm.setUseCustomLogo(false);
+              wm.setWatermarkMode('system');
               wm.setLogoActionError(null);
             }}
           >
@@ -74,10 +74,10 @@ export function PdfWatermarkCard({ wm, title = "Marca d'água no PDF", compact =
               whiteSpace: 'normal',
               textAlign: 'center',
               lineHeight: 1.25,
-              padding: '8px 8px',
-              fontSize: '0.74rem',
+              padding: '8px 6px',
+              fontSize: '0.73rem',
               justifyContent: 'center',
-              ...(wm.useCustomLogo
+              ...(wm.watermarkMode === 'none'
                 ? {
                     background: 'rgba(56, 189, 248, 0.16)',
                     borderColor: 'rgba(56, 189, 248, 0.55)',
@@ -86,7 +86,33 @@ export function PdfWatermarkCard({ wm, title = "Marca d'água no PDF", compact =
                 : {}),
             }}
             onClick={() => {
-              wm.setUseCustomLogo(true);
+              wm.setWatermarkMode('none');
+              wm.setLogoActionError(null);
+            }}
+          >
+            Sem logo (Grátis)
+          </button>
+          <button
+            type="button"
+            className="mold-secondary-button"
+            style={{
+              minWidth: 0,
+              whiteSpace: 'normal',
+              textAlign: 'center',
+              lineHeight: 1.25,
+              padding: '8px 6px',
+              fontSize: '0.73rem',
+              justifyContent: 'center',
+              ...(wm.watermarkMode === 'custom'
+                ? {
+                    background: 'rgba(56, 189, 248, 0.16)',
+                    borderColor: 'rgba(56, 189, 248, 0.55)',
+                    color: '#f8fafc',
+                  }
+                : {}),
+            }}
+            onClick={() => {
+              wm.setWatermarkMode('custom');
               wm.setLogoActionError(null);
             }}
           >

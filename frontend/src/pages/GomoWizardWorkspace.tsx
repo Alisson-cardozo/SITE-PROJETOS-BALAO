@@ -385,7 +385,9 @@ export function GomoWizardWorkspace({
   const [confirmMeasuresOpen, setConfirmMeasuresOpen] = useState(false);
 
   // Custom client logo watermark & credit system (Step 6 Print & Fan Artwork)
-  const [useCustomLogo, setUseCustomLogo] = useState(false);
+  const [watermarkMode, setWatermarkMode] = useState<'system' | 'custom' | 'none'>('system');
+  const useCustomLogo = watermarkMode === 'custom';
+  const setUseCustomLogo = (val: boolean) => setWatermarkMode(val ? 'custom' : 'system');
   const [logoCredits, setLogoCredits] = useState<number>(0);
   const [fanArtworkFreeRemaining, setFanArtworkFreeRemaining] = useState<number>(1);
   const [fanArtworkCreditError, setFanArtworkCreditError] = useState<string | null>(null);
@@ -436,7 +438,12 @@ export function GomoWizardWorkspace({
     };
   }, [token]);
 
-  const activeWatermarkUrl = useCustomLogo && customLogoData ? customLogoData : '/logo-watermark-v3.png';
+  const activeWatermarkUrl: string | null =
+    watermarkMode === 'none'
+      ? null
+      : watermarkMode === 'custom' && customLogoData
+        ? customLogoData
+        : '/logo-watermark-v3.png';
 
   const handleUploadCustomLogo = async (file: File) => {
     if (!token || uploadingLogo) return;
@@ -666,12 +673,13 @@ export function GomoWizardWorkspace({
         </span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
         <button
           type="button"
-          className={`gomo-wiz-method-btn ${!useCustomLogo ? 'active' : ''}`}
+          className={`gomo-wiz-method-btn ${watermarkMode === 'system' ? 'active' : ''}`}
+          style={{ fontSize: '0.72rem', padding: '6px 6px' }}
           onClick={() => {
-            setUseCustomLogo(false);
+            setWatermarkMode('system');
             setLogoActionError(null);
           }}
         >
@@ -679,9 +687,21 @@ export function GomoWizardWorkspace({
         </button>
         <button
           type="button"
-          className={`gomo-wiz-method-btn ${useCustomLogo ? 'active' : ''}`}
+          className={`gomo-wiz-method-btn ${watermarkMode === 'none' ? 'active' : ''}`}
+          style={{ fontSize: '0.72rem', padding: '6px 6px' }}
           onClick={() => {
-            setUseCustomLogo(true);
+            setWatermarkMode('none');
+            setLogoActionError(null);
+          }}
+        >
+          Sem logo (Grátis)
+        </button>
+        <button
+          type="button"
+          className={`gomo-wiz-method-btn ${watermarkMode === 'custom' ? 'active' : ''}`}
+          style={{ fontSize: '0.72rem', padding: '6px 6px' }}
+          onClick={() => {
+            setWatermarkMode('custom');
             setLogoActionError(null);
           }}
         >
@@ -3289,18 +3309,25 @@ export function GomoWizardWorkspace({
                         onChange={(e) => setLogo3dSize(Number(e.target.value))}
                       />
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5 }}>
                       <button
                         type="button"
-                        className={`gomo-wiz-method-btn ${!useCustomLogo ? 'active' : ''}`}
-                        onClick={() => setUseCustomLogo(false)}
+                        className={`gomo-wiz-method-btn ${watermarkMode === 'system' ? 'active' : ''}`}
+                        onClick={() => setWatermarkMode('system')}
                       >
                         Logo do sistema
                       </button>
                       <button
                         type="button"
-                        className={`gomo-wiz-method-btn ${useCustomLogo ? 'active' : ''}`}
-                        onClick={() => setUseCustomLogo(true)}
+                        className={`gomo-wiz-method-btn ${watermarkMode === 'none' ? 'active' : ''}`}
+                        onClick={() => setWatermarkMode('none')}
+                      >
+                        Sem logo
+                      </button>
+                      <button
+                        type="button"
+                        className={`gomo-wiz-method-btn ${watermarkMode === 'custom' ? 'active' : ''}`}
+                        onClick={() => setWatermarkMode('custom')}
                       >
                         Minha logo
                       </button>
@@ -4469,7 +4496,7 @@ export function GomoWizardWorkspace({
           {step === 'preview3d' && (
             <div style={{ position: 'relative', width: '100%', height: '100%', flex: 1 }}>
               <div ref={host3dRef} className="gomo-wiz-3d-host" />
-              {logo3dPos !== 'none' && (
+              {logo3dPos !== 'none' && activeWatermarkUrl && (
                 <img
                   src={activeWatermarkUrl}
                   alt="Logo"
@@ -4660,7 +4687,7 @@ export function GomoWizardWorkspace({
                         )}
 
                         {/* Alisson Projetos official emblem watermark (subtle light background, never competes with dark lines) */}
-                        {wmSize >= 4 && midHalfW >= 2.5 && piece.lengthCm >= 10 && (
+                        {activeWatermarkUrl && wmSize >= 4 && midHalfW >= 2.5 && piece.lengthCm >= 10 && (
                           <g clipPath={`url(#${clipId})`} opacity={0.13} style={{ pointerEvents: 'none' }}>
                             <image
                               href={activeWatermarkUrl}

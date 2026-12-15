@@ -6,8 +6,11 @@ import type { LogoCreditPackageItem } from '../components/LogoCreditsModal';
 
 const cachedWatermarkDataUrls = new Map<string, string | null>();
 
-async function loadWatermarkDataUrl(sourceUrl: string): Promise<string | null> {
-  const src = sourceUrl && sourceUrl.trim() ? sourceUrl : '/logo-watermark-v3.png';
+async function loadWatermarkDataUrl(sourceUrl: string | null): Promise<string | null> {
+  if (sourceUrl === null || !sourceUrl.trim()) {
+    return null;
+  }
+  const src = sourceUrl.trim();
   if (src.startsWith('data:image/')) {
     return src;
   }
@@ -50,11 +53,17 @@ async function loadWatermarkDataUrl(sourceUrl: string): Promise<string | null> {
   }
 }
 
+export type WatermarkChoiceMode = 'system' | 'custom' | 'none';
+
 export function useLogoWatermark(feature: CreditRuleKey) {
   const { token, user } = useAuth();
   const isAdminUser = user?.role === 'admin';
 
-  const [useCustomLogo, setUseCustomLogo] = useState(false);
+  const [watermarkMode, setWatermarkMode] = useState<WatermarkChoiceMode>('system');
+  const useCustomLogo = watermarkMode === 'custom';
+  const setUseCustomLogo = useCallback((val: boolean) => {
+    setWatermarkMode(val ? 'custom' : 'system');
+  }, []);
   const [logoCredits, setLogoCredits] = useState(0);
   const [logoPackages, setLogoPackages] = useState<LogoCreditPackageItem[]>([]);
   const [customLogoData, setCustomLogoData] = useState<string | null>(null);
@@ -92,10 +101,19 @@ export function useLogoWatermark(feature: CreditRuleKey) {
     };
   }, [token, feature]);
 
-  const activeWatermarkUrl = useCustomLogo && customLogoData ? customLogoData : '/logo-watermark-v3.png';
+  const activeWatermarkUrl: string | null =
+    watermarkMode === 'none'
+      ? null
+      : watermarkMode === 'custom' && customLogoData
+        ? customLogoData
+        : '/logo-watermark-v3.png';
 
   useEffect(() => {
     let cancelled = false;
+    if (activeWatermarkUrl === null) {
+      setWatermarkDataUrl(null);
+      return;
+    }
     void loadWatermarkDataUrl(activeWatermarkUrl).then((dataUrl) => {
       if (!cancelled) setWatermarkDataUrl(dataUrl);
     });
@@ -207,6 +225,8 @@ export function useLogoWatermark(feature: CreditRuleKey) {
     token,
     isAdminUser,
     chargesCredit,
+    watermarkMode,
+    setWatermarkMode,
     useCustomLogo,
     setUseCustomLogo,
     logoCredits,
