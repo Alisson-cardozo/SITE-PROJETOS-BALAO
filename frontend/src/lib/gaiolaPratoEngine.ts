@@ -12,6 +12,24 @@ export function getEffectiveInnerRatio(state: GaiolaPratoState): number {
   return Math.max(0.32, Math.min(0.92, 1 - state.pratoBordaRatio));
 }
 
+export function getEffectivePolarSides(state: GaiolaPratoState, surface: EditorSurface): number {
+  if (state.tipo === 'biscoito' && surface === 'prato') {
+    const cfg = state.biscoitoConfig;
+    if (cfg?.biscoitoShape === 'polygon') {
+      return Math.max(4, Math.min(24, Math.round(cfg.biscoitoSides ?? 8)));
+    }
+    return 32;
+  }
+  return state.sides;
+}
+
+export function getCestoPointTipRatio(cfg?: BiscoitoCestoConfig | null): number {
+  if (!cfg || cfg.cestoShape !== 'pointed') return 0;
+  const h = Math.max(10, cfg.cestoAlturaCm || 38);
+  const p = Math.max(2, cfg.cestoPontaCm ?? 8);
+  return Math.max(0.08, Math.min(0.45, p / h));
+}
+
 export function isSquareSurface(surface: EditorSurface): boolean {
   return surface === 'gaiola_side' || surface === 'cesto_cup';
 }
@@ -47,7 +65,13 @@ export function createDefaultBiscoitoConfig(): BiscoitoCestoConfig {
     biscoitoRepeats: 8,
     biscoitoBaseColor: '#1e293b',
     biscoitoTopBaseColor: '#1e293b',
+    biscoitoVisible: true,
+    biscoitoShape: 'round',
+    biscoitoSides: 8,
     cestoEnabled: true,
+    cestoShape: 'round',
+    cestoSides: 8,
+    cestoPontaCm: 8,
     cestoTopDiametroCm: 42,
     cestoBottomDiametroCm: 28,
     cestoAlturaCm: 38,
@@ -65,7 +89,7 @@ export function createInitialGaiolaPratoState(tipo: GaiolaPratoTipo = 'prato'): 
     tipo,
     sides: tipo === 'biscoito' ? 32 : 6,
     baseColor: '#ffffff',
-    strokeColor: '#111827',
+    strokeColor: tipo === 'biscoito' ? '#ffffff' : '#111827',
     strokeWidth: 3,
     vectorOnly: false,
     showStructuralGrid: true,
@@ -349,11 +373,13 @@ export type PolarPresetId =
   | 'coracao_radial'
   | 'meia_lua_radial'
   | 'onda_borda'
-  | 'biscoito_borda';
+  | 'biscoito_borda'
+  | 'estrela_aguda_pontilhada';
 
 export const POLAR_PRESET_ITEMS: Array<{ id: PolarPresetId; label: string }> = [
   { id: 'hex_estrela', label: 'Estrela Pontas' },
   { id: 'estrela_dupla', label: 'Estrela Dupla' },
+  { id: 'estrela_aguda_pontilhada', label: 'Estrela Pontilhada' },
   { id: 'mandala_losango', label: 'Losangos em Volta' },
   { id: 'catavento', label: 'Catavento / Hélices' },
   { id: 'cubo_radial', label: 'Cubo 3D Radial' },
@@ -373,6 +399,9 @@ export type SquarePresetId =
   | 'w_zig'
   | 'losango'
   | 'tacos_zig'
+  | 'pontas_agudas'
+  | 'pontilhado_zig'
+  | 'pontas_pontilhadas'
   | 'circulo_centro'
   | 'balao_cube3d'
   | 'balao_weave3d'
@@ -389,6 +418,9 @@ export type SquarePresetId =
   | 'balao_half_circle';
 
 export const SQUARE_PRESET_ITEMS: Array<{ id: SquarePresetId; label: string }> = [
+  { id: 'pontas_agudas', label: 'Pontas Agudas' },
+  { id: 'pontilhado_zig', label: 'Pontilhado Zig-Zag' },
+  { id: 'pontas_pontilhadas', label: 'Pontas + Pontilhado' },
   { id: 'w_zig', label: 'W / Ponta' },
   { id: 'x_duplo', label: 'X + Losango' },
   { id: 'losango', label: 'Losango Duplo' },
@@ -596,6 +628,15 @@ export function buildPratoPresetStrokes(
       { radialSymmetry: true }
     );
   }
+  if (preset === 'estrela_aguda_pontilhada') {
+    return [
+      make('ep1', 'line', [vertsInner[0], midOuter], { lineStyle: 'dashed' }),
+      make('ep2', 'line', [midOuter, vertsInner[nextIdx]], { lineStyle: 'dashed' }),
+      make('ep3', 'line', [vertsInner[0], midRingEdge]),
+      make('ep4', 'line', [midRingEdge, vertsInner[nextIdx]]),
+      make('ep5', 'dot', [midOuter], { radius: 0.045 }),
+    ];
+  }
   // leque_raios
   return [
     make('l1', 'line', [[0, 0], vertsOuter[0]]),
@@ -634,6 +675,39 @@ export function buildSidePresetStrokes(
     ...extra,
   });
 
+  if (preset === 'pontas_agudas') {
+    return [
+      make('pa1', 'line', [[0, 0.72], [0.5, 1]]),
+      make('pa2', 'line', [[0.5, 1], [1, 0.72]]),
+      make('pa3', 'line', [[0, 0.45], [0.5, 0.72]]),
+      make('pa4', 'line', [[0.5, 0.72], [1, 0.45]]),
+      make('pa5', 'line', [[0.5, 0], [0.5, 1]]),
+      make('pa6', 'line', [[0, 0.2], [0.5, 0.45]]),
+      make('pa7', 'line', [[0.5, 0.45], [1, 0.2]]),
+    ];
+  }
+  if (preset === 'pontilhado_zig') {
+    return [
+      make('pz1', 'line', [[0, 0], [0.5, 0.25]], { lineStyle: 'dashed' }),
+      make('pz2', 'line', [[0.5, 0.25], [1, 0]], { lineStyle: 'dashed' }),
+      make('pz3', 'line', [[0, 0.35], [0.5, 0.6]], { lineStyle: 'dashed' }),
+      make('pz4', 'line', [[0.5, 0.6], [1, 0.35]], { lineStyle: 'dashed' }),
+      make('pz5', 'line', [[0, 0.7], [0.5, 0.95]], { lineStyle: 'dashed' }),
+      make('pz6', 'line', [[0.5, 0.95], [1, 0.7]], { lineStyle: 'dashed' }),
+      make('pz7', 'line', [[0.5, 0], [0.5, 1]], { lineStyle: 'dotted' }),
+    ];
+  }
+  if (preset === 'pontas_pontilhadas') {
+    return [
+      make('pp1', 'line', [[0, 0.75], [0.5, 1]]),
+      make('pp2', 'line', [[0.5, 1], [1, 0.75]]),
+      make('pp3', 'line', [[0.25, 0.5], [0.5, 0.86]], { lineStyle: 'dashed' }),
+      make('pp4', 'line', [[0.5, 0.86], [0.75, 0.5]], { lineStyle: 'dashed' }),
+      make('pp5', 'line', [[0.25, 0.5], [0.5, 0.14]], { lineStyle: 'dashed' }),
+      make('pp6', 'line', [[0.5, 0.14], [0.75, 0.5]], { lineStyle: 'dashed' }),
+      make('pp7', 'dot', [[0.5, 0.5]], { radius: 0.06 }),
+    ];
+  }
   if (preset === 'x_duplo') {
     return [
       make('x1', 'line', [[0, 0], [1, 1]]),
@@ -1765,7 +1839,7 @@ function drawStructuralLines(
 
   if (surface === 'prato' || surface === 'gaiola_hat') {
     const outerRadius = 1.0;
-    const n = state.sides;
+    const n = getEffectivePolarSides(state, surface);
     if (n >= 24) {
       const [cx, cy] = polarToCanvasPx([0, 0], sizePx);
       const [rx] = polarToCanvasPx([outerRadius, 0], sizePx);
@@ -1814,12 +1888,39 @@ function drawStructuralLines(
       if (!forWallMask) ctx.restore();
     }
   } else {
-    // gaiola_side
+    // gaiola_side | cesto_cup
     const [x0, y1] = squareToCanvasPx([0, 0], sizePx);
     const [x1, y0] = squareToCanvasPx([1, 1], sizePx);
     ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
 
-    if (state.showStructuralGrid) {
+    if (surface === 'cesto_cup' && state.biscoitoConfig?.cestoShape === 'pointed' && state.showStructuralGrid && !forWallMask) {
+      const tipRatio = getCestoPointTipRatio(state.biscoitoConfig);
+      const valleyV = 1 - tipRatio;
+      const [vx0, vy] = squareToCanvasPx([0, valleyV], sizePx);
+      const [pxMid, pyTop] = squareToCanvasPx([0.5, 1], sizePx);
+      const [vx1] = squareToCanvasPx([1, valleyV], sizePx);
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = Math.max(1.8, lineWidth * 0.9);
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(vx0, vy);
+      ctx.lineTo(pxMid, pyTop);
+      ctx.lineTo(vx1, vy);
+      ctx.stroke();
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath();
+      ctx.moveTo(vx0, vy);
+      ctx.lineTo(vx1, vy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (state.showStructuralGrid && !(forWallMask && (surface === 'cesto_cup' || state.tipo === 'biscoito'))) {
+      ctx.save();
+      if (surface === 'cesto_cup' || state.tipo === 'biscoito') {
+        ctx.globalAlpha = 0.22;
+      }
       const divs = Math.max(1, Math.min(12, Math.round(state.gaiolaDivisoes)));
       for (let i = 1; i < divs; i += 1) {
         const [, py] = squareToCanvasPx([0, i / divs], sizePx);
@@ -1828,6 +1929,7 @@ function drawStructuralLines(
         ctx.lineTo(x1, py);
         ctx.stroke();
       }
+      ctx.restore();
     }
   }
   ctx.restore();
@@ -1842,14 +1944,26 @@ function drawStrokesLayer(
   forceBlack: boolean
 ) {
   const scaleFactor = sizePx / 420;
+  const effectiveSides = getEffectivePolarSides(state, surface);
   for (const stroke of strokes) {
-    const polylines = strokeToPolylines(stroke, surface, state.sides);
+    const polylines = strokeToPolylines(stroke, surface, effectiveSides);
     if (polylines.length === 0) continue;
     ctx.save();
     ctx.strokeStyle = forceBlack ? '#000000' : stroke.color || '#111827';
     ctx.lineWidth = Math.max(1.5, stroke.width * scaleFactor);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    if (!forceBlack) {
+      if (stroke.lineStyle === 'dashed') {
+        ctx.setLineDash([Math.max(5, stroke.width * 2.3 * scaleFactor), Math.max(4, stroke.width * 1.7 * scaleFactor)]);
+      } else if (stroke.lineStyle === 'dotted') {
+        ctx.setLineDash([1.2 * scaleFactor, Math.max(4, stroke.width * 2.1 * scaleFactor)]);
+      } else {
+        ctx.setLineDash([]);
+      }
+    } else {
+      ctx.setLineDash([]);
+    }
 
     for (const poly of polylines) {
       if (poly.length < 2) continue;
@@ -1904,15 +2018,16 @@ function applyFloodFills(
   const visited = new Uint8Array(sizePx * sizePx);
   const stack = new Int32Array(sizePx * sizePx);
 
+  const effectiveSides = getEffectivePolarSides(state, surface);
   for (const fill of fills) {
     const rgba = hexToRgbaTuple(fill.color);
     const seedPoints =
       isSquareSurface(surface)
         ? expandSquareStrokePoints([fill.point], fill.mirrorH, fill.mirrorV).map((b) => b[0])
-        : expandPolarPointsList([fill.point], state.sides, fill.radialSymmetry, fill.mirrorSector).map((b) => b[0]);
+        : expandPolarPointsList([fill.point], effectiveSides, fill.radialSymmetry, fill.mirrorSector).map((b) => b[0]);
 
     for (const seedNorm of seedPoints) {
-      if (!isPointInsideSurface(seedNorm, surface, state.sides)) continue;
+      if (!isPointInsideSurface(seedNorm, surface, effectiveSides)) continue;
       const [pxF, pyF] =
         isSquareSurface(surface) ? squareToCanvasPx(seedNorm, sizePx) : polarToCanvasPx(seedNorm, sizePx);
       const sx = Math.round(pxF);
@@ -1972,6 +2087,123 @@ function applyFloodFills(
   ctx.putImageData(targetImg, 0, 0);
 }
 
+/** Calcula mascara de recorte externo (`1` = fora do desenho fechado / preenchido). */
+function computeCustomExteriorMask(
+  surface: EditorSurface,
+  state: GaiolaPratoState,
+  strokes: GaiolaPratoStroke[],
+  fills: GaiolaPratoFill[],
+  sizePx: number
+): Uint8Array | null {
+  if (strokes.length === 0 && fills.length === 0) return null;
+
+  const wallCanvas = document.createElement('canvas');
+  wallCanvas.width = sizePx;
+  wallCanvas.height = sizePx;
+  const wallCtx = wallCanvas.getContext('2d');
+  if (!wallCtx) return null;
+
+  const thickenedStrokes = strokes.map((s) => ({ ...s, width: Math.max(2.5, (s.width || 3) + 1.5) }));
+  drawStrokesLayer(wallCtx, surface, state, thickenedStrokes, sizePx, true);
+  const wallData = wallCtx.getImageData(0, 0, sizePx, sizePx).data;
+
+  let fillData: Uint8ClampedArray | null = null;
+  if (fills.length > 0 && !state.vectorOnly) {
+    const fillsCanvas = document.createElement('canvas');
+    fillsCanvas.width = sizePx;
+    fillsCanvas.height = sizePx;
+    const fillsCtx = fillsCanvas.getContext('2d');
+    if (fillsCtx) {
+      applyFloodFills(fillsCtx, surface, state, strokes, fills, sizePx);
+      fillData = fillsCtx.getImageData(0, 0, sizePx, sizePx).data;
+    }
+  }
+
+  const total = sizePx * sizePx;
+  const solid = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) {
+    if (wallData[i * 4 + 3] > 20 || (fillData && fillData[i * 4 + 3] > 20)) {
+      solid[i] = 1;
+    }
+  }
+
+  const exterior = new Uint8Array(total);
+  const stack = new Int32Array(total);
+  let top = 0;
+
+  const seed = (x: number, y: number) => {
+    const idx = y * sizePx + x;
+    if (!solid[idx] && !exterior[idx]) {
+      exterior[idx] = 1;
+      stack[top++] = idx;
+    }
+  };
+
+  for (let x = 0; x < sizePx; x += 1) {
+    seed(x, 0);
+    seed(x, sizePx - 1);
+  }
+  for (let y = 0; y < sizePx; y += 1) {
+    seed(0, y);
+    seed(sizePx - 1, y);
+  }
+
+  while (top > 0) {
+    const idx = stack[--top];
+    const x = idx % sizePx;
+    const y = (idx - x) / sizePx;
+
+    if (x > 0) {
+      const n = idx - 1;
+      if (!exterior[n] && !solid[n]) {
+        exterior[n] = 1;
+        stack[top++] = n;
+      }
+    }
+    if (x + 1 < sizePx) {
+      const n = idx + 1;
+      if (!exterior[n] && !solid[n]) {
+        exterior[n] = 1;
+        stack[top++] = n;
+      }
+    }
+    if (y > 0) {
+      const n = idx - sizePx;
+      if (!exterior[n] && !solid[n]) {
+        exterior[n] = 1;
+        stack[top++] = n;
+      }
+    }
+    if (y + 1 < sizePx) {
+      const n = idx + sizePx;
+      if (!exterior[n] && !solid[n]) {
+        exterior[n] = 1;
+        stack[top++] = n;
+      }
+    }
+  }
+
+  return exterior;
+}
+
+/** Retorna a altura normalizada superior [0..1] da silhueta desenhada no Cesto para amarracao no 3D. */
+export function getCestoCustomTopRatio(state: GaiolaPratoState, sizePx = 128): number {
+  const cfg = state.biscoitoConfig;
+  if (!cfg) return 1;
+  const exterior = computeCustomExteriorMask('cesto_cup', state, cfg.cestoStrokes ?? [], cfg.cestoFills ?? [], sizePx);
+  if (!exterior) return 1;
+
+  for (let y = 0; y < sizePx; y += 1) {
+    for (let x = 0; x < sizePx; x += 1) {
+      if (!exterior[y * sizePx + x]) {
+        const vNorm = canvasPxToSquare(x, y, sizePx)[1];
+        return Math.max(0.35, Math.min(1, vNorm));
+      }
+    }
+  }
+  return 1;
+}
+
 /**
  * Renderiza o desenho vetorial + preenchimento (ou modo "So o Rabisco" se `vectorOnly=true`)
  * em qualquer canvas HTML — usado no editor, na geracao de texturas 3D e na exportacao PNG/PDF.
@@ -2018,20 +2250,21 @@ export function renderGaiolaPratoSurface(
   ctx.clearRect(0, 0, sizePx, sizePx);
 
   if (surface === 'prato' || surface === 'gaiola_hat') {
+    const polarSides = getEffectivePolarSides(state, surface);
     // Area FORA do prato / chapeu fica sempre escura e bloqueada (nao se pinta fora!)
     if (!options?.transparentOutside) {
       ctx.fillStyle = '#0b1220';
       ctx.fillRect(0, 0, sizePx, sizePx);
     }
     ctx.save();
-    if (state.sides >= 24) {
+    if (polarSides >= 24) {
       const [cx, cy] = polarToCanvasPx([0, 0], sizePx);
       const [rx] = polarToCanvasPx([1, 0], sizePx);
       ctx.beginPath();
       ctx.arc(cx, cy, Math.abs(rx - cx), 0, Math.PI * 2);
       ctx.clip();
     } else {
-      const outerVerts = polygonVerticesNormalized(state.sides, 1.0).map((p) => polarToCanvasPx(p, sizePx));
+      const outerVerts = polygonVerticesNormalized(polarSides, 1.0).map((p) => polarToCanvasPx(p, sizePx));
       drawPolygonPath(ctx, outerVerts);
       ctx.clip();
     }
@@ -2065,6 +2298,11 @@ export function renderGaiolaPratoSurface(
     return;
   }
 
+  const isCustomCutoutCesto = surface === 'cesto_cup' && state.biscoitoConfig?.cestoShape === 'custom';
+  const cutoutMask = isCustomCutoutCesto
+    ? computeCustomExteriorMask(surface, state, strokes, fills, sizePx)
+    : null;
+
   ctx.fillStyle = state.vectorOnly ? '#ffffff' : effectiveBaseColor || '#ffffff';
   ctx.fillRect(0, 0, sizePx, sizePx);
 
@@ -2072,15 +2310,45 @@ export function renderGaiolaPratoSurface(
     applyFloodFills(ctx, surface, state, strokes, fills, sizePx);
   }
 
-  drawStructuralLines(
-    ctx,
-    surface,
-    options?.omitGridHelpers ? { ...state, showStructuralGrid: false } : state,
-    sizePx,
-    state.vectorOnly ? '#000000' : '#1e293b',
-    Math.max(2, (state.strokeWidth || 2.5) * (sizePx / 420)),
-    false
-  );
+  if (cutoutMask) {
+    const img = ctx.getImageData(0, 0, sizePx, sizePx);
+    const data = img.data;
+    if (options?.transparentOutside) {
+      for (let i = 0; i < cutoutMask.length; i += 1) {
+        if (cutoutMask[i]) {
+          data[i * 4 + 3] = 0;
+        }
+      }
+    } else {
+      // No editor 2D, mostra quadriculado escuro discreto indicando area recortada no 3D
+      for (let y = 0; y < sizePx; y += 1) {
+        for (let x = 0; x < sizePx; x += 1) {
+          const idx = y * sizePx + x;
+          if (cutoutMask[idx]) {
+            const checker = ((x >> 3) + (y >> 3)) & 1;
+            const off = idx * 4;
+            data[off] = checker ? 11 : 7;
+            data[off + 1] = checker ? 18 : 11;
+            data[off + 2] = checker ? 32 : 20;
+            data[off + 3] = 255;
+          }
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  if (!(isCustomCutoutCesto && options?.transparentOutside)) {
+    drawStructuralLines(
+      ctx,
+      surface,
+      options?.omitGridHelpers ? { ...state, showStructuralGrid: false } : state,
+      sizePx,
+      state.vectorOnly ? '#000000' : '#1e293b',
+      Math.max(2, (state.strokeWidth || 2.5) * (sizePx / 420)),
+      false
+    );
+  }
   drawStrokesLayer(ctx, surface, state, strokes, sizePx, state.vectorOnly);
 }
 

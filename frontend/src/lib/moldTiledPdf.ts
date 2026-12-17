@@ -26,6 +26,7 @@ export type TiledPaperSize = 'a4' | 'a3';
 export interface MoldTiledPdfOptions {
   nome: string;
   modelo: string;
+  quantidadeGomos?: number;
   bainhaCm: number;
   pontos: MoldPoint[];
   plotterConfig: MoldPlotterConfig;
@@ -287,8 +288,13 @@ function renderAssemblyMapPage(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10.5);
   doc.setTextColor(55, 65, 81);
+  const totalGomoTacos = pieces.reduce((sum, p) => sum + p.totalTacos, 0);
+  const gomosCount = options.quantidadeGomos && options.quantidadeGomos > 0 ? options.quantidadeGomos : 0;
+  const gomosSummary = gomosCount
+    ? `${gomosCount} gomos · ${totalGomoTacos.toLocaleString('pt-BR')} tacos/gomo · ${(totalGomoTacos * gomosCount).toLocaleString('pt-BR')} tacos no balão`
+    : `${totalGomoTacos.toLocaleString('pt-BR')} tacos/gomo`;
   const introLines = doc.splitTextToSize(
-    `${options.nome} (${options.modelo}) — fatiado em folhas ${paperLabel}. Ao montar, siga a numeracao das folhas em ordem. A seta ` +
+    `${options.nome} (${options.modelo}) — ${gomosSummary} · fatiado em folhas ${paperLabel}. Ao montar, siga a numeracao das folhas em ordem. A seta ` +
       'no topo de cada folha sempre aponta pra cima do molde. As bordas tracejadas azuis sao abas de sobreposicao: cole por baixo da ' +
       'proxima folha, alinhando o desenho — nao precisa cortar exatamente na linha, a aba cobre pequenas folgas de corte.',
     pageWcm - PAGE_MARGIN_CM * 2
@@ -322,7 +328,7 @@ function renderAssemblyMapPage(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.setTextColor(17, 24, 39);
-    doc.text(piece.label, originXcm, originYcm - 0.15);
+    doc.text(`${piece.label} (${piece.totalTacos.toLocaleString('pt-BR')} tacos)`, originXcm, originYcm - 0.15);
 
     // contorno reduzido
     const maxHalf = Math.max(piece.profile.larguraMaximaCm / 2, 0.1);

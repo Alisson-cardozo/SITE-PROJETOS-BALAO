@@ -247,11 +247,15 @@ function renderCoverPage(doc: jsPDF, options: BalaoProjetoPdfOptions): void {
         ? `Corrido (${gomos} gomos × ${tacosPorGomo}/gomo)`
         : `Repetição por Gomo (${gomos} gomos × ${tacosPorGomo}/gomo)`;
 
+  const tacosGomoLabel =
+    mode === 'grade-livre'
+      ? `${totalTacos.toLocaleString('pt-BR')} tacos na grade`
+      : `${Math.round(totalTacos / Math.max(1, gomos)).toLocaleString('pt-BR')}/gomo · ${totalTacos.toLocaleString('pt-BR')} total`;
   const stats: Array<[string, string]> = [
     ['BALÃO / TAMANHO', mode === 'grade-livre' ? `${formatCm(realWcm)} × ${formatCm(realHcm)}` : `${(tamanhoBalaoCm / 100).toFixed(2).replace('.', ',')} m (${tamanhoBalaoCm} cm)`],
     ['GRADE E TACO', `${gridWidth} × ${gridHeight} · Taco ${formatCm(tacoSizeCm)}`],
     ['MODO DO PROJETO', modeLabel],
-    ['TOTAL DE TACOS', totalTacos.toLocaleString('pt-BR')],
+    ['TOTAL DE TACOS', tacosGomoLabel],
   ];
 
   const statBoxH = 1.6;
@@ -352,6 +356,16 @@ function renderCoverPage(doc: jsPDF, options: BalaoProjetoPdfOptions): void {
     doc.setDrawColor(...BORDER_LIGHT);
     doc.line(contentX, y, contentX + contentW, y);
   });
+  const totalFolhasAll = tacosPerFolha > 0 ? (totalTacos / tacosPerFolha).toFixed(1).replace('.', ',') : '-';
+  doc.setFillColor(...BG_LIGHT);
+  doc.rect(contentX, y, contentW, rowH + 0.08, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(...TEXT_DARK);
+  doc.text('TOTAL GERAL DE TACOS', contentX + numColW + swatchColW, y + 0.4);
+  doc.text(totalTacos.toLocaleString('pt-BR'), contentX + numColW + swatchColW + nameColW + qtdColW, y + 0.4, { align: 'right' });
+  doc.text(`${totalFolhasAll} fl`, contentX + contentW, y + 0.4, { align: 'right' });
+  y += rowH + 0.1;
 }
 
 function addOverviewPage(doc: jsPDF, options: BalaoProjetoPdfOptions, colorNumberMap: Map<string, number>): void {

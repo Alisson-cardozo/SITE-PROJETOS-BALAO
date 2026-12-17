@@ -277,6 +277,14 @@ function renderInfoPage(doc: jsPDF, options: LanternaPdfOptions, pageWidthCm: nu
     doc.setLineWidth(0.008);
     doc.line(contentX, y - 0.2, contentX + contentW, y - 0.2);
   });
+  doc.setFillColor(...BG_LIGHT);
+  doc.rect(contentX, y - 0.16, contentW, 0.62, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...TEXT_DARK);
+  doc.text('TOTAL GERAL DE LANTERNAS', contentX + numColW + swatchColW, y + 0.24);
+  doc.text(totalLanternas.toLocaleString('pt-BR'), contentX + numColW + swatchColW + nameColW, y + 0.24);
+  y += 0.68;
   y += 0.2 + MARGIN_CM - 0.4;
   return y;
 }

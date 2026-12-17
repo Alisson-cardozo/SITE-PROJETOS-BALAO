@@ -1,11 +1,58 @@
 import { jsPDF } from 'jspdf';
 import type { GaiolaPratoState } from '../types';
 import {
+  getOrCreateTaqueadoGrid,
+  isTaqueadoActiveForSurface,
+  renderTaqueadoSurfaceToCanvas,
+  summarizeTaqueadoColors,
+} from './biscoitoTaqueadoEngine';
+import {
   getEffectiveInnerRatio,
   polygonVerticesNormalized,
   renderGaiolaPratoSurface,
   strokeToPolylines,
 } from './gaiolaPratoEngine';
+
+function renderSurfaceForPdf(
+  canvas: HTMLCanvasElement,
+  surface: 'prato' | 'gaiola_side' | 'gaiola_hat',
+  state: GaiolaPratoState,
+  sizePx: number,
+  options: { omitGridHelpers?: boolean; transparentOutside?: boolean; showNumbers?: boolean } = {}
+) {
+  if (isTaqueadoActiveForSurface(state, surface)) {
+    const grid = getOrCreateTaqueadoGrid(state, surface);
+    const patchedState: GaiolaPratoState =
+      options.showNumbers && state.taqueadoConfig
+        ? {
+            ...state,
+            taqueadoConfig: {
+              ...state.taqueadoConfig,
+              ...(surface === 'prato' ? { pratoTaqueado: { ...grid, showNumbers: true } } : {}),
+              ...(surface === 'gaiola_side' ? { sideTaqueado: { ...grid, showNumbers: true } } : {}),
+              ...(surface === 'gaiola_hat' ? { hatTaqueado: { ...grid, showNumbers: true } } : {}),
+            },
+          }
+        : state;
+    const isPolar = surface === 'prato' || surface === 'gaiola_hat';
+    renderTaqueadoSurfaceToCanvas(canvas, surface, patchedState, sizePx, isPolar ? sizePx : Math.round(sizePx * 0.55), {
+      omitGridHelpers: options.omitGridHelpers ?? false,
+      transparentOutside: options.transparentOutside ?? Boolean(grid.cutoutEmpty),
+    });
+    return;
+  }
+  renderGaiolaPratoSurface(canvas, surface, state, sizePx, options);
+}
+
+function hexToRgbPdf(hex: string): [number, number, number] {
+  const cleaned = hex.replace('#', '');
+  if (cleaned.length !== 6) return [30, 41, 59];
+  return [
+    parseInt(cleaned.slice(0, 2), 16) || 0,
+    parseInt(cleaned.slice(2, 4), 16) || 0,
+    parseInt(cleaned.slice(4, 6), 16) || 0,
+  ];
+}
 
 const MARGIN_CM = 1.6;
 const CUT_COLOR: [number, number, number] = [19, 40, 63];
@@ -197,7 +244,7 @@ export function buildGaiolaPratoPdf(state: GaiolaPratoState, nome: string): Blob
   // Ficha visual na capa
   const previewCanvas = document.createElement('canvas');
   if (state.tipo === 'prato') {
-    renderGaiolaPratoSurface(previewCanvas, 'prato', state, 720, { transparentOutside: true, omitGridHelpers: false });
+    renderSurfaceForPdf(previewCanvas, 'prato', state, 720, { transparentOutside: true, omitGridHelpers: false });
     const imgSize = Math.min(contentW, 13.0);
     const ix = MARGIN_CM + (contentW - imgSize) / 2;
     doc.addImage(previewCanvas.toDataURL('image/png'), 'PNG', ix, y, imgSize, imgSize);
@@ -213,8 +260,8 @@ export function buildGaiolaPratoPdf(state: GaiolaPratoState, nome: string): Blob
   } else {
     const sideCanvas = document.createElement('canvas');
     const hatCanvas = document.createElement('canvas');
-    renderGaiolaPratoSurface(sideCanvas, 'gaiola_side', state, 600);
-    renderGaiolaPratoSurface(hatCanvas, 'gaiola_hat', state, 600);
+    renderSurfaceForPdf(sideCanvas, 'gaiola_side', state, 600);
+    renderSurfaceForPdf(hatCanvas, 'gaiola_hat', state, 600);
     const boxSize = Math.min((contentW - 0.8) / 2, 8.6);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
@@ -259,7 +306,7 @@ export function buildGaiolaPratoPdf(state: GaiolaPratoState, nome: string): Blob
     const cy = MARGIN_CM + 1.8 + outerCutR;
     if (!state.vectorOnly) {
       const pratoImg = document.createElement('canvas');
-      renderGaiolaPratoSurface(pratoImg, 'prato', state, 900, { transparentOutside: true, omitGridHelpers: true });
+      renderSurfaceForPdf(pratoImg, 'prato', state, 900, { transparentOutside: true, omitGridHelpers: true });
       const drawR = rCm / 0.94;
       doc.addImage(pratoImg.toDataURL('image/png'), 'PNG', cx - drawR, cy - drawR, drawR * 2, drawR * 2);
     }
@@ -419,7 +466,14 @@ export function buildGaiolaPratoPdf(state: GaiolaPratoState, nome: string): Blob
     const fy = MARGIN_CM + 1.8 + bainhaCm;
     if (!state.vectorOnly) {
       const sideImg = document.createElement('canvas');
-      renderGaiolaPratoSurface(sideImg, 'gaiola_side', state, 800, { omitGridHelpers: true });
+      if (isTaqueadoActiveForSurface(state, 'gaiola_side')) {
+        renderTaqueadoSurfaceToCanvas(sideImg, 'gaiola_side', state, 640, 480, {
+          omitGridHelpers: false,
+          tileIndex: 0,
+        });
+      } else {
+        renderGaiolaPratoSurface(sideImg, 'gaiola_side', state, 800, { omitGridHelpers: true });
+      }
       doc.addImage(sideImg.toDataURL('image/png'), 'PNG', fx, fy, faceW, faceH);
     }
     drawRectWithDash(doc, fx, fy, faceW, faceH, HEM_COLOR, 0.035, bainhaCm > 0);
@@ -469,13 +523,22 @@ export function buildGaiolaPratoPdf(state: GaiolaPratoState, nome: string): Blob
     );
     const sx0 = MARGIN_CM + 1.2 + bainhaCm;
     const sy0 = MARGIN_CM + 1.8 + bainhaCm;
-    const sideTileImg = !state.vectorOnly ? document.createElement('canvas') : null;
+    const sideTileImg = !state.vectorOnly && !isTaqueadoActiveForSurface(state, 'gaiola_side') ? document.createElement('canvas') : null;
     if (sideTileImg) {
       renderGaiolaPratoSurface(sideTileImg, 'gaiola_side', state, 600, { omitGridHelpers: true });
     }
+    const isSideTaq = isTaqueadoActiveForSurface(state, 'gaiola_side');
+    const sideTaqGrid = isSideTaq ? getOrCreateTaqueadoGrid(state, 'gaiola_side') : null;
     for (let s = 0; s < effectiveSides; s += 1) {
       const curX = sx0 + s * faceW;
-      if (sideTileImg) {
+      if (isSideTaq && !state.vectorOnly && sideTaqGrid) {
+        const taqTile = document.createElement('canvas');
+        renderTaqueadoSurfaceToCanvas(taqTile, 'gaiola_side', state, 480, 360, {
+          omitGridHelpers: false,
+          tileIndex: s % sideTaqGrid.repeats,
+        });
+        doc.addImage(taqTile.toDataURL('image/png'), 'PNG', curX, sy0, faceW, faceH);
+      } else if (sideTileImg) {
         doc.addImage(sideTileImg.toDataURL('image/png'), 'PNG', curX, sy0, faceW, faceH);
       }
       drawRectWithDash(doc, curX, sy0, faceW, faceH, HEM_COLOR, 0.03, true);
@@ -529,7 +592,7 @@ export function buildGaiolaPratoPdf(state: GaiolaPratoState, nome: string): Blob
     const hcy = MARGIN_CM + 1.8 + hatCutR;
     if (!state.vectorOnly) {
       const hatImg = document.createElement('canvas');
-      renderGaiolaPratoSurface(hatImg, 'gaiola_hat', state, 900, { transparentOutside: true, omitGridHelpers: true });
+      renderSurfaceForPdf(hatImg, 'gaiola_hat', state, 900, { transparentOutside: true, omitGridHelpers: true });
       const drawR = hatR / 0.94;
       doc.addImage(hatImg.toDataURL('image/png'), 'PNG', hcx - drawR, hcy - drawR, drawR * 2, drawR * 2);
     }
@@ -578,4 +641,406 @@ export function buildGaiolaPratoPdf(state: GaiolaPratoState, nome: string): Blob
   }
 
   return doc.output('blob');
+}
+
+/**
+ * Gera PDF do PROJETO em folha normal A4 ou A3 para montagem sobre molde fisico,
+ * com mapa numerado de tacos, zoom da repeticao 1 e tabela de cores com SOMA TOTAL.
+ */
+export function buildGaiolaPratoProjetoSheetPdf(
+  state: GaiolaPratoState,
+  nome: string,
+  pageSize: 'a4' | 'a3' = 'a4'
+): Blob {
+  const safeName = (nome || (state.tipo === 'gaiola' ? 'Gaiola' : 'Prato')).trim();
+  const pageW = pageSize === 'a3' ? 29.7 : 21.0;
+  const pageH = pageSize === 'a3' ? 42.0 : 29.7;
+  const margin = 1.4;
+  const usableW = pageW - margin * 2;
+  const scaleFactor = pageSize === 'a3' ? 1.25 : 1.0;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'cm', format: [pageW, pageH], compress: true });
+  doc.setProperties({ title: `Projeto ${pageSize.toUpperCase()} — ${safeName}` });
+
+  const effectiveSides = state.sides >= 24 ? 8 : Math.max(3, state.sides);
+
+  const drawHeader = (subtitle: string) => {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, pageW, 2.3, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11 * scaleFactor);
+    doc.setTextColor(255, 255, 255);
+    doc.text(`PROJETO (${pageSize.toUpperCase()}) — ${safeName}`, margin, 1.05);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2 * scaleFactor);
+    doc.setTextColor(148, 163, 184);
+    doc.text(subtitle, margin, 1.8);
+  };
+
+  const drawColorTable = (
+    title: string,
+    summary: Array<{ color: string; count: number; pct: number }>,
+    x: number,
+    y: number
+  ): number => {
+    if (summary.length === 0) return y;
+    const total = summary.reduce((s, item) => s + item.count, 0);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2 * scaleFactor);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${title}  ·  TOTAL: ${total.toLocaleString('pt-BR')} tacos`, x, y);
+    let cy = y + 0.45;
+    let cx = x;
+    summary.forEach((item, idx) => {
+      if (cx + 4.3 > pageW - margin) {
+        cx = x;
+        cy += 0.52;
+      }
+      doc.setFillColor(...hexToRgbPdf(item.color));
+      doc.setDrawColor(100, 116, 139);
+      doc.rect(cx, cy - 0.28, 0.34, 0.34, 'FD');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.4 * scaleFactor);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`#${idx + 1}: ${item.count.toLocaleString('pt-BR')} (${item.pct}%)`, cx + 0.45, cy - 0.02);
+      cx += 4.35;
+    });
+    return cy + 0.65;
+  };
+
+  let curY = 2.9;
+  if (state.tipo === 'prato') {
+    const isTaq = isTaqueadoActiveForSurface(state, 'prato');
+    drawHeader(
+      `Prato ${state.sides >= 24 ? 'Redondo' : `${state.sides} lados`} · Ø ${fmtCm(state.pratoDiametroCm)} · Modo: ${isTaq ? 'Taqueado (Tacos)' : 'Geométrico'}`
+    );
+    const imgSize = Math.min(usableW * 0.68, pageSize === 'a3' ? 17.5 : 11.5);
+    const c = document.createElement('canvas');
+    renderSurfaceForPdf(c, 'prato', state, 900, { omitGridHelpers: false, showNumbers: true });
+    doc.addImage(c.toDataURL('image/png'), 'PNG', margin + (usableW - imgSize) / 2, curY, imgSize, imgSize);
+    curY += imgSize + 0.7;
+
+    if (isTaq) {
+      const grid = getOrCreateTaqueadoGrid(state, 'prato');
+      curY = drawColorTable(
+        `Cores do Prato (${grid.repeats} rep. × ${grid.tacosPorRep} tacos × ${grid.tacosAltura} anéis)`,
+        summarizeTaqueadoColors(grid),
+        margin,
+        curY
+      );
+    } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5 * scaleFactor);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        `Medidas: Ø Útil ${fmtCm(state.pratoDiametroCm)} · Espessura ${fmtCm(state.pratoAlturaCm)} · Borda ${Math.round(state.pratoBordaRatio * 100)}% · Bainha ${fmtCm(state.bainhaCm ?? 1)}.`,
+        margin,
+        curY
+      );
+    }
+  } else {
+    const isSideTaq = isTaqueadoActiveForSurface(state, 'gaiola_side');
+    const isHatTaq = isTaqueadoActiveForSurface(state, 'gaiola_hat');
+    const faceW = state.gaiolaLarguraCm * Math.sin(Math.PI / effectiveSides);
+    drawHeader(
+      `Gaiola ${effectiveSides} lados · Face ${fmtCm(faceW)} × ${fmtCm(state.gaiolaAlturaCm)} · Chapéu alt. ${fmtCm(state.chapeuAlturaCm)}`
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9 * scaleFactor);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `1. Lateral da Gaiola — ${isSideTaq ? 'Taqueado Montado' : 'Geométrico'} (${effectiveSides} faces em volta)`,
+      margin,
+      curY
+    );
+    curY += 0.35;
+
+    if (isSideTaq) {
+      const sideGrid = getOrCreateTaqueadoGrid(state, 'gaiola_side');
+      const fullCanvas = document.createElement('canvas');
+      renderTaqueadoSurfaceToCanvas(
+        fullCanvas,
+        'gaiola_side',
+        { ...state, taqueadoConfig: { ...state.taqueadoConfig, sideTaqueado: { ...sideGrid, showNumbers: true } } },
+        1400,
+        480
+      );
+      const stripH = pageSize === 'a3' ? 7.6 : 5.0;
+      doc.addImage(fullCanvas.toDataURL('image/png'), 'PNG', margin, curY, usableW, stripH);
+      curY += stripH + 0.5;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.4 * scaleFactor);
+      doc.text(`Zoom da Face 1 (${sideGrid.tacosPorRep} tacos × ${sideGrid.tacosAltura} alt.):`, margin, curY);
+      curY += 0.35;
+      const zoomC = document.createElement('canvas');
+      renderTaqueadoSurfaceToCanvas(
+        zoomC,
+        'gaiola_side',
+        { ...state, taqueadoConfig: { ...state.taqueadoConfig, sideTaqueado: { ...sideGrid, showNumbers: true } } },
+        640,
+        480,
+        { tileIndex: 0 }
+      );
+      const zW = Math.min(usableW * 0.48, 9.5 * scaleFactor);
+      const zH = Math.min(6.4 * scaleFactor, zW * (sideGrid.tacosAltura / Math.max(1, sideGrid.tacosPorRep)));
+      doc.addImage(zoomC.toDataURL('image/png'), 'PNG', margin, curY, zW, zH);
+      curY += zH + 0.5;
+
+      curY = drawColorTable(
+        `Cores da Lateral (${sideGrid.repeats} rep. × ${sideGrid.tacosPorRep} × ${sideGrid.tacosAltura})`,
+        summarizeTaqueadoColors(sideGrid),
+        margin,
+        curY
+      );
+    } else {
+      const tileC = document.createElement('canvas');
+      renderGaiolaPratoSurface(tileC, 'gaiola_side', state, 480);
+      const url = tileC.toDataURL('image/png');
+      const tileW = usableW / effectiveSides;
+      const tileH = Math.min(4.8 * scaleFactor, tileW * 1.15);
+      for (let i = 0; i < effectiveSides; i += 1) {
+        doc.addImage(url, 'PNG', margin + i * tileW, curY, tileW, tileH);
+      }
+      curY += tileH + 0.7;
+    }
+
+    // Pagina 2: Chapeu da 1a Gaiola
+    doc.addPage([pageW, pageH], 'portrait');
+    curY = 2.9;
+    drawHeader(`Chapéu da 1ª Gaiola — ${isHatTaq ? 'Taqueado Montado' : 'Desenho Geométrico'} · Alt. ${fmtCm(state.chapeuAlturaCm)}`);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9 * scaleFactor);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`2. Chapéu da 1ª Gaiola (${effectiveSides} gomos no cone)`, margin, curY);
+    curY += 0.4;
+
+    const hatCanvas = document.createElement('canvas');
+    renderSurfaceForPdf(hatCanvas, 'gaiola_hat', state, 900, { omitGridHelpers: false, showNumbers: true });
+    const hatSize = Math.min(usableW * 0.65, pageSize === 'a3' ? 16.5 : 11.0);
+    doc.addImage(hatCanvas.toDataURL('image/png'), 'PNG', margin + (usableW - hatSize) / 2, curY, hatSize, hatSize);
+    curY += hatSize + 0.65;
+
+    if (isHatTaq) {
+      const hatGrid = getOrCreateTaqueadoGrid(state, 'gaiola_hat');
+      curY = drawColorTable(
+        `Cores do Chapéu (${hatGrid.repeats} gomos × ${hatGrid.tacosPorRep} × ${hatGrid.tacosAltura} anéis)`,
+        summarizeTaqueadoColors(hatGrid),
+        margin,
+        curY
+      );
+    }
+  }
+
+  return doc.output('blob');
+}
+
+/**
+ * Gera Molde Taqueado PRONTO 1:1 com Bainha + divisões de tacos + SOMA TOTAL para Prato e Gaiola (incl. Chapéu).
+ */
+export function buildGaiolaPratoMoldeTaqueadoPdf(
+  state: GaiolaPratoState,
+  nome: string,
+  options: { tacoCm?: number; bainhaCm?: number; tacoSeamCm?: number } = {}
+): Blob {
+  const safeName = (nome || (state.tipo === 'gaiola' ? 'Gaiola' : 'Prato')).trim();
+  const bainhaCm = Math.max(0, options.bainhaCm ?? state.bainhaCm ?? 1.0);
+  const tacoSeamCm = Math.max(0, options.tacoSeamCm ?? 0.5);
+  const effectiveSides = state.sides >= 24 ? 8 : Math.max(3, state.sides);
+
+  let doc: jsPDF | null = null;
+  const ensurePage = (w: number, h: number): jsPDF => {
+    const safeW = Math.max(22, Math.min(480, w));
+    const safeH = Math.max(22, Math.min(480, h));
+    const orient = safeW > safeH ? 'l' : 'p';
+    if (!doc) doc = new jsPDF({ orientation: orient, unit: 'cm', format: [safeW, safeH], compress: true });
+    else doc.addPage([safeW, safeH], orient);
+    return doc;
+  };
+
+  if (state.tipo === 'prato') {
+    const dCm = Math.max(10, state.pratoDiametroCm);
+    const rCm = dCm / 2;
+    const innerRCm = rCm * getEffectiveInnerRatio(state);
+    const outerCutR = state.sides >= 24 ? rCm + bainhaCm : rCm + bainhaCm / Math.cos(Math.PI / Math.max(3, state.sides));
+    const grid = getOrCreateTaqueadoGrid(state, 'prato');
+    const totalCols = grid.repeats * grid.tacosPorRep;
+    const totalTacos = totalCols * grid.tacosAltura;
+
+    const pw = Math.max(24, outerCutR * 2 + MARGIN_CM * 2 + 4);
+    const ph = Math.max(30, outerCutR * 2 + MARGIN_CM * 2 + 7);
+    const pdf = ensurePage(pw, ph);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(11);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(
+      `${safeName} — Molde Taqueado do Prato 1:1 (${fmtCm(dCm)} · ${totalTacos.toLocaleString('pt-BR')} tacos · Bainha ${fmtCm(bainhaCm)})`,
+      MARGIN_CM,
+      MARGIN_CM + 0.4
+    );
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(8.5);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text(
+      `${grid.repeats} repetições × ${grid.tacosPorRep} tacos/setor × ${grid.tacosAltura} anéis · Imprimir em 100% (escala real).`,
+      MARGIN_CM,
+      MARGIN_CM + 0.9
+    );
+
+    const cx = pw / 2;
+    const cy = MARGIN_CM + 1.8 + outerCutR;
+    const pratoImg = document.createElement('canvas');
+    renderSurfaceForPdf(pratoImg, 'prato', state, 960, { transparentOutside: true, omitGridHelpers: false, showNumbers: true });
+    const drawR = rCm / 0.94;
+    pdf.addImage(pratoImg.toDataURL('image/png'), 'PNG', cx - drawR, cy - drawR, drawR * 2, drawR * 2);
+
+    // Linhas vetoriais dos aneis e cortes radiais + bainha externa
+    for (let ring = 0; ring <= grid.tacosAltura; ring += 1) {
+      const rr = innerRCm + (ring / grid.tacosAltura) * (rCm - innerRCm);
+      if (state.sides >= 24) {
+        drawCircleWithDash(pdf, cx, cy, rr, ring === grid.tacosAltura ? HEM_COLOR : CUT_COLOR, 0.02, ring === grid.tacosAltura && bainhaCm > 0);
+      } else {
+        drawPolygonOutlinePdf(
+          pdf,
+          polygonVerticesNormalized(state.sides, rr).map(([px, py]) => [cx + px, cy + py]),
+          ring === grid.tacosAltura ? HEM_COLOR : CUT_COLOR,
+          0.02,
+          ring === grid.tacosAltura && bainhaCm > 0
+        );
+      }
+    }
+    if (bainhaCm > 0) {
+      if (state.sides >= 24) drawCircleWithDash(pdf, cx, cy, outerCutR, CUT_COLOR, 0.06, false);
+      else drawPolygonOutlinePdf(pdf, polygonVerticesNormalized(state.sides, outerCutR).map(([px, py]) => [cx + px, cy + py]), CUT_COLOR, 0.06);
+    }
+
+    drawRulerHorizontalCm(pdf, cx - rCm, cx + rCm, cy + outerCutR + 1.4, `${fmtCm(dCm)} (Molde útil)`, RULER_UTIL_RGB, cy);
+    if (bainhaCm > 0) {
+      drawRulerHorizontalCm(pdf, cx - outerCutR, cx + outerCutR, cy + outerCutR + 2.8, `${fmtCm(outerCutR * 2)} (Corte c/ bainha)`, RULER_CUT_RGB, cy);
+    }
+  } else {
+    const dCm = Math.max(10, state.gaiolaLarguraCm);
+    const faceW = dCm * Math.sin(Math.PI / effectiveSides);
+    const faceH = Math.max(10, state.gaiolaAlturaCm);
+    const sideGrid = getOrCreateTaqueadoGrid(state, 'gaiola_side');
+    const hatGrid = getOrCreateTaqueadoGrid(state, 'gaiola_hat');
+
+    // Pagina 1: 1 Face da Gaiola Taqueada 1:1 com grade de tacos + bainha
+    const p1w = Math.max(24, faceW + bainhaCm * 2 + MARGIN_CM * 2 + 5);
+    const p1h = Math.max(30, faceH + bainhaCm * 2 + MARGIN_CM * 2 + 6);
+    const pdf1 = ensurePage(p1w, p1h);
+    const faceTacos = sideGrid.tacosPorRep * sideGrid.tacosAltura;
+    const totalSideTacos = faceTacos * effectiveSides;
+
+    pdf1.setFont('helvetica', 'bold');
+    pdf1.setFontSize(11);
+    pdf1.setTextColor(15, 23, 42);
+    pdf1.text(
+      `${safeName} — 1 Face Taqueada 1:1 (${fmtCm(faceW)} × ${fmtCm(faceH)} · ${faceTacos} tacos/face · ${totalSideTacos} tacos total)`,
+      MARGIN_CM,
+      MARGIN_CM + 0.4
+    );
+    pdf1.setFont('helvetica', 'normal');
+    pdf1.setFontSize(8.5);
+    pdf1.setTextColor(100, 116, 139);
+    pdf1.text(
+      `Grade: ${sideGrid.tacosPorRep} col × ${sideGrid.tacosAltura} lin · Bainha ext. ${fmtCm(bainhaCm)} · Sobrep. taco ${fmtCm(tacoSeamCm)}. Cortar ${effectiveSides} faces.`,
+      MARGIN_CM,
+      MARGIN_CM + 0.9
+    );
+
+    const fx = (p1w - faceW) / 2;
+    const fy = MARGIN_CM + 1.8 + bainhaCm;
+    const faceC = document.createElement('canvas');
+    renderTaqueadoSurfaceToCanvas(
+      faceC,
+      'gaiola_side',
+      { ...state, taqueadoConfig: { ...state.taqueadoConfig, sideTaqueado: { ...sideGrid, showNumbers: true } } },
+      720,
+      Math.max(400, Math.round(720 * (faceH / Math.max(1, faceW)))),
+      { tileIndex: 0 }
+    );
+    pdf1.addImage(faceC.toDataURL('image/png'), 'PNG', fx, fy, faceW, faceH);
+
+    // Linhas vetoriais dos tacos + margem de sobreposicao de cada taco
+    const cellWcm = faceW / sideGrid.tacosPorRep;
+    const cellHcm = faceH / sideGrid.tacosAltura;
+    for (let c = 1; c < sideGrid.tacosPorRep; c += 1) {
+      const lx = fx + c * cellWcm;
+      pdf1.setDrawColor(...CUT_COLOR);
+      pdf1.setLineWidth(0.025);
+      pdf1.line(lx, fy, lx, fy + faceH);
+      if (tacoSeamCm > 0) {
+        pdf1.setDrawColor(...HEM_COLOR);
+        pdf1.setLineWidth(0.015);
+        pdf1.line(lx + tacoSeamCm, fy, lx + tacoSeamCm, fy + faceH);
+      }
+    }
+    for (let r = 1; r < sideGrid.tacosAltura; r += 1) {
+      const ly = fy + r * cellHcm;
+      pdf1.setDrawColor(...CUT_COLOR);
+      pdf1.setLineWidth(0.025);
+      pdf1.line(fx, ly, fx + faceW, ly);
+      if (tacoSeamCm > 0) {
+        pdf1.setDrawColor(...HEM_COLOR);
+        pdf1.setLineWidth(0.015);
+        pdf1.line(fx, ly + tacoSeamCm, fx + faceW, ly + tacoSeamCm);
+      }
+    }
+    drawRectWithDash(pdf1, fx, fy, faceW, faceH, HEM_COLOR, 0.035, bainhaCm > 0);
+    if (bainhaCm > 0) {
+      drawRectWithDash(pdf1, fx - bainhaCm, fy - bainhaCm, faceW + bainhaCm * 2, faceH + bainhaCm * 2, CUT_COLOR, 0.06, false);
+    }
+    drawRulerHorizontalCm(pdf1, fx, fx + faceW, fy + faceH + bainhaCm + 1.2, `${fmtCm(faceW)} (Face útil)`, RULER_UTIL_RGB, fy + faceH);
+    drawRulerVerticalCm(pdf1, fx + faceW + bainhaCm + 0.9, fy, fy + faceH, `Alt. útil: ${fmtCm(faceH)}`, RULER_UTIL_RGB);
+
+    // Pagina 2: Chapeu da 1a Gaiola (Taqueado 1:1 c/ Bainha)
+    const hatR = (dCm / 2) * 1.15;
+    const hatCutR = hatR + bainhaCm / Math.cos(Math.PI / Math.max(3, effectiveSides));
+    const hatTotalTacos = hatGrid.repeats * hatGrid.tacosPorRep * hatGrid.tacosAltura;
+    const p2w = Math.max(24, hatCutR * 2 + MARGIN_CM * 2 + 4);
+    const p2h = Math.max(30, hatCutR * 2 + MARGIN_CM * 2 + 7);
+    const pdf2 = ensurePage(p2w, p2h);
+
+    pdf2.setFont('helvetica', 'bold');
+    pdf2.setFontSize(11);
+    pdf2.setTextColor(15, 23, 42);
+    pdf2.text(
+      `${safeName} — Chapéu da 1ª Gaiola Taqueado 1:1 (${hatTotalTacos.toLocaleString('pt-BR')} tacos · Alt. cone ${fmtCm(state.chapeuAlturaCm)} · Bainha ${fmtCm(bainhaCm)})`,
+      MARGIN_CM,
+      MARGIN_CM + 0.4
+    );
+    const hcx = p2w / 2;
+    const hcy = MARGIN_CM + 1.8 + hatCutR;
+    const hatImg = document.createElement('canvas');
+    renderSurfaceForPdf(hatImg, 'gaiola_hat', state, 960, { transparentOutside: true, omitGridHelpers: false, showNumbers: true });
+    const drawHatR = hatR / 0.94;
+    pdf2.addImage(hatImg.toDataURL('image/png'), 'PNG', hcx - drawHatR, hcy - drawHatR, drawHatR * 2, drawHatR * 2);
+
+    for (let ring = 1; ring <= hatGrid.tacosAltura; ring += 1) {
+      const rr = (ring / hatGrid.tacosAltura) * hatR;
+      drawPolygonOutlinePdf(
+        pdf2,
+        polygonVerticesNormalized(effectiveSides, rr).map(([px, py]) => [hcx + px, hcy + py]),
+        ring === hatGrid.tacosAltura ? HEM_COLOR : CUT_COLOR,
+        0.022,
+        ring === hatGrid.tacosAltura && bainhaCm > 0
+      );
+    }
+    if (bainhaCm > 0) {
+      drawPolygonOutlinePdf(
+        pdf2,
+        polygonVerticesNormalized(effectiveSides, hatCutR).map(([px, py]) => [hcx + px, hcy + py]),
+        CUT_COLOR,
+        0.06
+      );
+    }
+    drawRulerHorizontalCm(pdf2, hcx - hatR, hcx + hatR, hcy + hatCutR + 1.4, `${fmtCm(hatR * 2)} (Molde útil)`, RULER_UTIL_RGB, hcy);
+    if (bainhaCm > 0) {
+      drawRulerHorizontalCm(pdf2, hcx - hatCutR, hcx + hatCutR, hcy + hatCutR + 2.8, `${fmtCm(hatCutR * 2)} (Corte c/ bainha)`, RULER_CUT_RGB, hcy);
+    }
+  }
+
+  return doc!.output('blob');
 }

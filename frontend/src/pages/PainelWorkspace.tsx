@@ -1689,6 +1689,22 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                       </div>
                     ))}
                   </div>
+                  <div
+                    className="bandeira-guide-box"
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginTop: 8,
+                      fontWeight: 700,
+                      color: '#f8fafc',
+                    }}
+                  >
+                    <span>Total de módulos / lanternas:</span>
+                    <span>
+                      {countableColorSummary.reduce((sum, entry) => sum + entry.count, 0).toLocaleString('pt-BR')}
+                    </span>
+                  </div>
                   <p className="bandeira-hint">Essa tabela sai junto com a tabela de cores no PDF (aba Exportar).</p>
                 </>
               ) : null}

@@ -12,6 +12,7 @@ import {
   Flag,
   Gift,
   Hammer,
+  Hexagon,
   ImageDown,
   Infinity as InfinityIcon,
   Layers,
@@ -25,6 +26,7 @@ import {
   Printer,
   Shapes,
   Sparkles,
+  Wind,
   X,
 } from 'lucide-react';
 import { PLANO_ABA_GROUPS } from '../config/userNavigation';
@@ -70,10 +72,10 @@ const LANDING_MODULES: LandingModule[] = [
     steps: [
       { title: '1 - Medidas', detail: 'Escolha entre 500 modelos reais e defina o comprimento do gomo, quantidade de gomos e bainha lateral.' },
       { title: '2 - Conferência', detail: 'Conferência da silhueta e medidas do balão (largura máxima, altura, diâmetro/arame da boca, m² e m³).' },
-      { title: '3 - Taqueamento', detail: 'Distribuição Progressiva, Variável, Geométricos ou Livre, módulos (M1..M20), bainha dos tacos, área livre no bico ou Molde liso.' },
-      { title: '4 - Cones', detail: 'Divida os cortes em cones com trava por cone e ajuste fino acompanhando a silhueta.' },
-      { title: '5 - Conferência 3D', detail: 'Gire o balão 360°, confira os cortes dos cones em laranja e posicione a logo (sistema ou sua logo).' },
-      { title: '6 - Impressão 1:1', detail: 'Configure a largura da bobina, Gomo inteiro ou Economizar papel, marca d’água, baixe o PDF 1:1, envie por e-mail ou salve na galeria.' },
+      { title: '3 - Taqueamento & Geométricos', detail: 'Distribuição Progressiva, Variável, Geométricos (com círculo, meio círculo, lua, coração, prévia do gomo e 3D com zoom) ou Livre (M1..M20) + Assistente IA Carla.' },
+      { title: '4 - Cones', detail: 'Divida os cortes em cones com trava por cone e ajuste fino acompanhando a silhueta e bainha.' },
+      { title: '5 - Conferência 3D', detail: 'Gire o balão 360°, confira os cortes dos cones em laranja e posicione a logo (sistema, minha logo ou sem logo).' },
+      { title: '6 - Impressão 1:1', detail: 'Configure a largura da bobina, Gomo inteiro ou Economizar papel, soma total de tacos por gomo, escolha Sem Logo / Minha Logo / Sistema, baixe o PDF 1:1 ou envie por e-mail.' },
     ],
     shots: [
       { src: '/landing/catalogo-moldes.webp', label: '500 Modelos Reais', caption: 'Catálogo com 500 modelos disponíveis dentro da aba Plotar (Moldes Tacos).' },
@@ -95,8 +97,8 @@ const LANDING_MODULES: LandingModule[] = [
       { title: '1. Cores', detail: 'Reduza cores automaticamente, crie moldura com espessura personalizada e retoque com Mover, Lápis, Conta-gotas e Desfazer.' },
       { title: '2. Numerar', detail: 'Ative os números de cada cor sobre os blocos da grade com legenda pronta e contagem total.' },
       { title: '3. Grades', detail: 'Visualize grades finas de blocos e marcação das folhas na escala.' },
-      { title: '4. Folhas', detail: 'Cálculo automático da quantidade de folhas (70×50 cm) por cor para facilitar a compra dos papéis.' },
-      { title: '5. Dividir / Baixar PDF', detail: 'Baixe Inteira (1 folha), Dividir em 2 ou Dividir em 4 com prévia de divisão cortada certinho na linha do taco, PNG ou E-mail.' },
+      { title: '4. Folhas e Soma Total', detail: 'Cálculo automático da quantidade de folhas (70×50 cm) por cor e soma total geral de todos os tacos da bandeira.' },
+      { title: '5. Dividir / Baixar PDF Limpo', detail: 'Baixe Inteira, Dividir em 2 ou em 4 com prévia cortada certinho na linha do taco (sem marca d’água indesejada no projeto), PNG ou E-mail.' },
     ],
     shots: [
       { src: '/landing/bandeira-recorte.webp', label: 'Recorte de Imagem', caption: 'Modal inicial de recorte livre antes de gerar a grade de tacos da bandeira.' },
@@ -115,8 +117,8 @@ const LANDING_MODULES: LandingModule[] = [
       { title: '1. Cores e Malha', detail: 'Defina o tamanho da malha (ex.: 20 cm), reduza cores, crie moldura em módulos e edite com Lápis e Conta-gotas.' },
       { title: 'Quadrado ou Bolinha (LED)', detail: 'Alterne na barra superior entre blocos quadrados ou visualização luminosa estilo Bolinha (LED).' },
       { title: '2. Numerar', detail: 'Exiba os números de cada cor sobre os módulos da grade para montagem sem erros.' },
-      { title: '3. Grades · 4. Contagem', detail: 'Confira a tabela de cores com nome, código e contagem exata de módulos de cada cor.' },
-      { title: '5. Exportar PDF / PNG', detail: 'Gere PDF inteiro ou dividido com prévia de corte na grade, marca d’água, PNG ou envie por e-mail.' },
+      { title: '3. Grades · 4. Contagem Total', detail: 'Confira a tabela de cores com nome, código, contagem por cor e soma total geral de módulos.' },
+      { title: '5. Exportar PDF Limpo / PNG', detail: 'Gere PDF inteiro ou dividido com prévia de corte alinhada na grade (projeto limpo sem nome no rodapé), PNG ou envie por e-mail.' },
     ],
     shots: [
       { src: '/landing/painel-led.webp', label: 'Modo Bolinha (LED)', caption: 'Painel em Malha 20 cm no modo Bolinha (LED) com barra de ferramentas completa.' },
@@ -134,8 +136,8 @@ const LANDING_MODULES: LandingModule[] = [
       { title: 'Configuração com Diagrama Real', detail: 'Defina quantidade de gomos, lanternas por gomo, lanternas subindo (altura) e distância entre lanternas (cm) a partir da reta do bojo.' },
       { title: 'Grade em Branco ou Importação 1:1', detail: 'Crie a grade em branco com divisórias azuis/vermelhas por gomo, importe projeto pronto (PNG/JPG/PDF/JSON) ou converta imagem para a grade.' },
       { title: 'Ferramentas de Edição e Repetição', detail: 'Use Mover, Lápis, Conta-gotas, Seleção, Copiar, Colar do lado, Repetir até o fim e Desfazer.' },
-      { title: 'Cores, Numerar, Grades e Contagem', detail: 'Troque cores, numere a grade, acompanhe a contagem por cor (Vermelho, Amarelo, Azul...) e salve em Projetos Salvos.' },
-      { title: 'Exportar PDF / PNG / E-mail', detail: 'Gere PDF de referência numerado com marca d’água, baixe em PNG ou envie via e-mail.' },
+      { title: 'Cores, Numerar e Soma Total de Lanternas', detail: 'Troque cores, numere a grade, acompanhe a contagem por cor + soma total geral de lanternas no PDF e salve em Projetos Salvos.' },
+      { title: 'Exportar PDF / PNG / E-mail', detail: 'Gere PDF de referência numerado com total de lanternas, baixe em PNG ou envie via e-mail.' },
     ],
     shots: [
       { src: '/landing/lanterna-config.webp', label: 'Diagrama e Medidas', caption: 'Tela inicial da Lanternagem de Bojo explicando reta do bojo, fileiras e escala em cm.' },
@@ -145,24 +147,24 @@ const LANDING_MODULES: LandingModule[] = [
   },
   {
     id: 'estudio-3d',
-    tabLabel: '3D e Fotos (8 Abas)',
-    title: '3D e Fotos — Estúdio Completo do Balão',
+    tabLabel: '3D e Fotos (9 Abas)',
+    title: '3D e Fotos — Estúdio Completo do Balão (9 Abas Integradas)',
     subtitle:
-      'Monte e visualize seu projeto completo em 3D com 8 ferramentas integradas: Modelos, Imagem, Leque (Lek), Lanternagem em escala real, Bandeira, Biscoito, Fogos e Cenário.',
+      'Monte e visualize seu projeto completo em 3D com 9 ferramentas integradas: Modelos, Imagem HD, Leque (Lek), Lanternagem Acesa c/ malha fina, Bandeira, Biscoito, Cesto de Golfier, Gaiolas/Pratos em escala real e Cenário.',
     icon: Box,
     steps: [
-      { title: '1. Modelos · 2. Imagem · 3. Lek', detail: 'Navegue pelas categorias e troque o molde 3D na hora, aplique arte no balão ou ajuste leques com grade.' },
-      { title: '4. Lanternagem de Bojo (Escala Real)', detail: 'Escolha um projeto salvo de lanternagem, informe o tamanho real do balão (m) e veja com ou sem fios brancos da grade.' },
-      { title: '5. Bandeira · 6. Biscoito', detail: 'Adicione bandeira e biscoito ao conjunto do balão em 3D.' },
-      { title: '7. Fogos / Gaiolas e Pratos', detail: 'Simule fogos pendurados abaixo do balão definindo a quantidade de Gaiolas e Pratos.' },
-      { title: '8. Cenário, Foto e Vídeo 3D', detail: 'Alterne entre Dia (Sol), Tarde (Pôr do Sol), Noite (Lua e Estrelas), Cidade + Céu, Apenas Nuvens ou Cor Sólida — baixe imagem ou grave vídeo de 10s.' },
+      { title: '1. Modelos · 2. Imagem · 3. Lek', detail: 'Navegue pelas categorias e troque o molde 3D na hora, aplique arte nítida em escala real no balão ou ajuste leques com grade.' },
+      { title: '4. Lanternagem Acesa & Malha Fina', detail: 'Carregue sua lanternagem em escala real, ative malha fina de linha real e acenda as lanterninhas (estilo tradicional ou redondinha LED).' },
+      { title: '5. Bandeira · 6. Biscoito · 7. Cesto', detail: 'Adicione Bandeira, Biscoito de Golfier e a nova aba Cesto (use o Cesto de Golfier sozinho ou combinado com o Biscoito em 3D!).' },
+      { title: '8. Fogos / Gaiolas e Pratos em Escala Real', detail: 'Use suas Gaiolas (com chapéu) e Pratos desenhados no sistema em escala real ou simule fogos espaçados abaixo do balão.' },
+      { title: '9. Cenário, Foto HD e Vídeo 3D', detail: 'Alterne entre Dia (Sol), Tarde, Noite (Lua e Estrelas), Cidade + Céu, Nuvens ou Cor Sólida — baixe Foto HD ou grave Vídeo 10s.' },
     ],
     shots: [
+      { src: '/landing/3d-cesto-lanterna-acesa.png', label: 'Lanternagem Acesa + Cesto 3D', caption: 'Novo 3D com malha fina, lanternas acesas luminosas, arte aplicada e Cesto de Golfier ativo.' },
       { src: '/landing/3d-modelos.webp', label: '1. Modelos 3D', caption: 'Seleção de modelos no cenário noturno com controle 360° e zoom.' },
-      { src: '/landing/3d-lanterna-wire.webp', label: '4. Lanternagem + Fios', caption: 'Lanternagem de bojo em escala real com arte ativa e grade branca dos fios.' },
-      { src: '/landing/3d-lanterna-close.webp', label: 'Vista Detalhada do Bojo', caption: 'Proporção real da lanternagem pendurada no bojo junto com a arte do balão.' },
-      { src: '/landing/3d-cenarios.webp', label: '8. Cenário Noite e Cidade', caption: 'Cenário Noite (Lua e Estrelas) com Cidade + Céu e opções de baixar foto ou gravar vídeo de 10s.' },
-      { src: '/landing/3d-fogos.webp', label: '7. Fogos (Gaiolas/Pratos)', caption: 'Simulação animada de fogos abaixo do balão durante o cenário noturno.' },
+      { src: '/landing/3d-lanterna-wire.webp', label: '4. Lanternagem + Fios', caption: 'Lanternagem de bojo em escala real com arte ativa e malha fina dos fios.' },
+      { src: '/landing/3d-cenarios.webp', label: 'Cenário Noite e Cidade', caption: 'Cenário Noite (Lua e Estrelas) com Cidade + Céu e opções de baixar foto ou gravar vídeo de 10s.' },
+      { src: '/landing/3d-fogos.webp', label: 'Fogos (Gaiolas/Pratos)', caption: 'Simulação animada de fogos abaixo do balão durante o cenário noturno.' },
       { src: '/landing/3d-arte.webp', label: 'Cor Sólida no Fundo', caption: 'Escolha qualquer cor de fundo personalizada para destacar a arte e capturar fotos limpas.' },
     ],
   },
@@ -209,38 +211,70 @@ const LANDING_MODULES: LandingModule[] = [
   },
   {
     id: 'biscoito-extras',
-    tabLabel: 'Biscoito, Galeria & Créditos',
-    title: 'Biscoito de Golfier, Galeria de Moldes, Tabela Própria & Créditos',
+    tabLabel: 'Biscoito & Cesto de Golfier',
+    title: 'Estúdio Biscoito & Cesto de Golfier — Desenho, Taqueado e 3D ao Vivo',
     subtitle:
-      'Conheça as demais abas reais disponíveis no painel do usuário para finalizar projetos, reutilizar moldes e gerenciar créditos.',
+      'Desenhe ou taqueie o Tampo Superior, a Lateral e o Cesto de Golfier (copo redondo, poligonal, pontas agudas ou formato do desenho) com prévia 3D em tempo real e molde 1:1 com bainha.',
     icon: Cookie,
     steps: [
-      { title: 'Biscoito de Golfier', detail: 'Calcule por Arco da Boca ou Diâmetro Direto, informe Diâmetro e Altura (cm), veja em 2D ou 3D e gere tacos + bainha para Tampo Superior, Fundo Inferior e Faixa Lateral.' },
-      { title: 'Exportação do Biscoito', detail: 'Escolha marca d’água (Logo do sistema ou Minha logo) e gere Plotar Molde em Tamanho Real (1:1), Baixar PDF com Relatório ou Baixar Imagem (PNG).' },
-      { title: 'Moldes → Galeria & Adicionar Tabela', detail: 'Veja Todos os moldes (comunidade) e Meus moldes salvos com PDF 1:1 e envio por e-mail, ou cadastre sua própria tabela manual de pontos.' },
-      { title: 'Créditos & Baixar App', detail: 'Compre pacotes ou créditos avulsos via Pix/Cartão para marca d’água própria e instale o aplicativo PWA com notificações push no celular.' },
+      { title: '1. Biscoito · 2. Lateral · 3. Cesto de Golfier', detail: 'Edite separadamente o disco superior, as tiras laterais e o Cesto (redondo, poligonal, pontas agudas ou formato desenhado ex.: seta/estrela repetida).' },
+      { title: 'Geométrico ou Taqueado Montado', detail: 'Use dezenas de desenhos geométricos prontos, rabisco livre + balde de tinta, Vetorizar (P&B), ou pinte no modo Taqueado Montado com repetições e contagem automática.' },
+      { title: 'Prévia 3D ao Vivo & Enviar p/ 3D', detail: 'Gire em 3D enquanto desenha (Só Cesto, Só Biscoito ou Conjunto Completo) e envie direto para montar no Balão em 3D.' },
+      { title: 'Projeto A4/A3 & Molde 1:1 c/ Bainha', detail: 'Baixe projeto em folha comum (A4/A3) ou molde taqueado/geométrico em Tamanho Real 1:1 já pronto com bainha.' },
     ],
-    shots: [],
-    highlights: [
-      { label: 'Biscoito em 2D e 3D', text: 'Alternância instantânea entre visualização 2D quadriculada e modelo 3D completo.' },
-      { label: 'Resumo de Tacos do Biscoito', text: 'Contagem automática de Tampo, Fundo, Faixa Lateral e Total a Plotar.' },
-      { label: 'Tabela Própria de Molde', text: 'Cadastre seus próprios pontos para usar em Tacos, Leque e Conferência 3D.' },
-      { label: 'Créditos e Marca d’água', text: 'Cadastre a logo da sua equipe/oficina para assinar seus PDFs exportados.' },
+    shots: [
+      { src: '/landing/biscoito-cesto-3d.png', label: 'Cesto + Biscoito 3D ao Vivo', caption: 'Estúdio Biscoito & Cesto de Golfier no modo Taqueado com prévia 3D ao vivo e molde 1:1 c/ bainha.' },
+    ],
+  },
+  {
+    id: 'gaiolas-pratos',
+    tabLabel: 'Gaiolas e Pratos (3D + 1:1)',
+    title: 'Gaiolas e Pratos — Desenho Geométrico, Taqueado e 3D em Escala Real',
+    subtitle:
+      'Crie Pratos de fogos (por dentro e em volta) e Gaiolas completas (lados + chapéu cônico/sextavado) em Geométrico ou Taqueado, veja em 3D espaçado e exporte em escala real 1:1.',
+    icon: Hexagon,
+    steps: [
+      { title: 'Escolha Prato ou Gaiola c/ Chapéu', detail: 'Configure formato (Redondo, Sextavado, Octogonal, Pontas Agudas ou Formato Livre), largura, altura do corpo, altura do chapéu e escala real em cm.' },
+      { title: 'Geométrico c/ Balde & Modelos Pinterest', detail: 'Desenhe por dentro e por fora com linha, círculo, meio círculo, curvas, balde de tinta dentro de áreas fechadas, Vetorizar só risco ou escolha dezenas de desenhos prontos.' },
+      { title: 'Taqueado Montado (Lados + Chapéu)', detail: 'Alterne para Taqueado Montado com repetições automáticas, pinte os taquinhos tanto das laterais quanto do chapéu e veja o chapéu em linha reta no 3D.' },
+      { title: 'Prévia 3D Espaçada & Escala Real no Balão', detail: 'Veja os pratos distanciados um do outro em 3D para conferir cada desenho ou salve para aplicar diretamente abaixo do balão na aba 3D e Fotos.' },
+      { title: 'Projeto A4/A3 & Molde 1:1 c/ Bainha', detail: 'Baixe PDF Projeto A4/A3, Molde Taqueado Pronto 1:1 c/ Bainha, PDF 1:1 vetorial, SVG ou PNG.' },
+    ],
+    shots: [
+      { src: '/landing/gaiolas-pratos-3d.png', label: 'Gaiola Sextavada + Chapéu 3D', caption: 'Chapéu da 1ª Gaiola em Taqueado Montado com prévia 3D em tempo real e exportação 1:1 c/ bainha.' },
+    ],
+  },
+  {
+    id: 'pipa-art',
+    tabLabel: 'Pipa e Art (Novo!)',
+    title: 'Pipa e Art — Armação, URL Vetorizada, Taqueado e Molde da Forma 1:1',
+    subtitle:
+      'Monte Pipas (3 varetas), Raias e Peixinhos com medidas reais, bambu ou fibra em mm, dezenas de desenhos geométricos/taqueados, imagem por URL vetorizada e download do Molde + Forma de Madeira/MDF 1:1.',
+    icon: Wind,
+    steps: [
+      { title: '1 · Armação (Pipa, Raia ou Peixinho)', detail: 'Regule vareta central, superior e inferior em Bambu ou Fibra (1.2 a 4.5 mm), distância de Bico/Caixa/Baixo, enverga, bainha externa e bainha entre tacos (3 mm, 5 mm, 6 cm...).' },
+      { title: '2 · Geométricos, Taqueado & URL Vetorizada', detail: 'Escolha entre 12 padrões taqueados, 10 geométricos coloridos e 10 só risco — ou cole a URL de qualquer imagem e vetorize em Colorido Vetor, Linear (Só Risco) ou Taqueado arrastando dentro da pipa!' },
+      { title: '3 · Papel Só Abaixo da 1ª Vareta', detail: 'Na Pipa normal, o papel e a arte ficam exatamente da 1ª vareta horizontal para baixo (bico superior aberto só na linha), já recortado na bainha externa e entre tacos.' },
+      { title: '4 · Projeto + Molde Papel 1:1 + Molde da Forma 1:1', detail: 'Baixe PDF Projeto (consumo de seda 50×50 / 70×50 e cabresto), Molde do Papel 1:1 (Plotter/A4/A3) e o Molde da Forma de Pipa 1:1 com canaletas das varetas e alvos de preguinhos (⊕) p/ MDF!' },
+    ],
+    shots: [
+      { src: '/landing/pipa-art-projeto.png', label: 'Projeto, Bainha & Forma 1:1', caption: 'Passo 3 da Pipa e Art com cálculo de taquinhos, bainha externa/entre tacos, Molde 1:1 e Forma 1:1.' },
+      { src: '/landing/pipa-art-url-vetor.png', label: 'URL Vetorizada Linear / Colorida', caption: 'Imagem externa carregada pela URL e vetorizada em Linear (Só Risco) exatamente abaixo da 1ª vareta.' },
     ],
   },
   {
     id: 'projetos-balao',
-    tabLabel: 'Projetos de Balão (Novo)',
-    title: 'Projetos de Balão — Estúdio Criativo de Tacos + Prévia 3D ao Vivo',
+    tabLabel: 'Projetos de Balão + Molde',
+    title: 'Projetos de Balão — Estúdio Criativo de Tacos + Gerador de Molde + 3D',
     subtitle:
-      'Crie projetos de balão do zero escolhendo tamanho, gomos, tacos por gomo, tamanho real do taco (ex.: 3 cm) e placas customizadas (ex.: 20×10) — com pincel, paleta, zoom no scroll e prévia 3D em tempo real.',
+      'Crie projetos de balão do zero escolhendo tamanho (5 m+), gomos, tacos/gomo, tamanho real do taco (ex.: 3 cm) e placas customizadas (20×10) — com zoom no scroll, prévia 3D HD e geração direta de Molde.',
     icon: Palette,
     steps: [
       { title: '1 · Balão ou Grade Customizada', detail: 'Escolha tamanho do balão, gomos, tacos por gomo, tamanho do taco em cm (ex.: 3 cm), modo Corrido ou Repetição por Gomo, ou digite sua grade livre (ex.: 200×100).' },
-      { title: '2 · Estúdio com Pincel e Paletas', detail: 'Desenhe com Pincel (1× a 5×), Borracha, Balde de Tinta, Linha, Retângulo, Conta-gotas, Seleção com Repetição, Espelho Horizontal/Vertical e paletas de Papel de Seda.' },
-      { title: '3 · Zoom Scroll, Botão Direito e Placas', detail: 'Role o scroll para dar zoom no taco exato, segure o botão direito para arrastar a prancha e ative placas customizadas (ex.: 20×10 tacos).' },
-      { title: '4 · Dividido, Espaçado e Prévia 3D ao Vivo', detail: 'Ative o modo Dividido e Espaçado (1, 2, 3, 4 cols, por gomo ou placa) com numeração e veja sua pintura aplicada em 3D em tempo real escolhendo qualquer modelo do catálogo.' },
-      { title: '5 · Prévia p/ Cliente, PDF e E-mail', detail: 'Confira a Prévia p/ Cliente com legenda numerada, salve na galeria local, baixe em PDF/PNG/JSON ou envie direto por e-mail para o Cliente ou para a Gráfica.' },
+      { title: '2 · Estúdio com Pincel e Paletas', detail: 'Desenhe com Pincel (1× a 5×), Balde de Tinta, Linha, Retângulo, Conta-gotas, Repetição, Espelhos, Zoom no Scroll e arraste com Botão Direito.' },
+      { title: '3 · Placas, Dividido, Espaçado e Soma de Tacos', detail: 'Divida em placas customizadas (ex.: 20×10) ou tiras Divididas e Espaçadas (1, 2, 3, 4 cols, por gomo) com numeração e totais.' },
+      { title: '4 · Prévia 3D HD + Criar Molde Pronto', detail: 'Veja o balão em 3D nítido com escala real do projeto (5 m+) e clique em Criar Molde para gerar o molde completo já taqueado no modelo escolhido!' },
+      { title: '5 · Prévia p/ Cliente, PDF e E-mail', detail: 'Baixe em PDF/PNG/JSON ou envie direto por e-mail para o Cliente ou para a Gráfica.' },
     ],
     shots: [],
     highlights: [
@@ -279,12 +313,12 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
   {
     id: 'plotter-tacos',
     title: 'Plotar (Moldes Tacos)',
-    tag: '6 Etapas Reais',
+    tag: '6 Etapas · IA Carla · 3D',
     icon: Printer,
     steps: [
-      '1 - Medidas · 2 - Conferência · 3 - Taqueamento (M1..M20)',
-      '4 - Cones · 5 - Conferência 3D com corte dos cones',
-      '6 - Impressão 1:1 (bobina, marca d’água, PDF, e-mail e galeria)',
+      '1 - Medidas · 2 - Conferência · 3 - Taqueamento / Geométricos (com curvas e prévia 3D)',
+      '4 - Cones · 5 - Conferência 3D com corte dos cones · IA Carla na conversa',
+      '6 - Impressão 1:1 (bobina, total de tacos por gomo, Sem Logo / Minha Logo / Sistema)',
     ],
     shot: '/landing/plotter-tacos-3d.webp',
     shotTitle: 'Plotar Tacos — Conferência 3D com cortes dos cones',
@@ -302,24 +336,24 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
   },
   {
     id: 'projetos-balao',
-    title: 'Projetos de Balão (Estúdio + 3D)',
-    tag: 'Taco em cm · Placas · 3D ao Vivo',
+    title: 'Projetos de Balão (Estúdio + Molde + 3D)',
+    tag: 'Taco cm · Placas · Criar Molde',
     icon: Palette,
     steps: [
-      'Tamanho do balão, gomos, tacos/gomo, taco em cm e Corrido ou Repetição',
-      'Pincel (1×–5×), Balde, Linha, Caixa, Espelhos, Zoom Scroll e Arraste Botão Direito',
-      'Dividido e Espaçado (1/2/3/4/Gomo/Placa), Prévia 3D ao Vivo, PDF e E-mail p/ Cliente/Gráfica',
+      'Tamanho do balão (5m+), gomos, tacos/gomo, taco cm, Corrido ou Repetição',
+      'Pincel (1×–5×), Balde, Espelhos, Zoom Scroll e Arraste Botão Direito',
+      'Dividido/Espaçado, Prévia 3D HD e Criar Molde já pronto direto do projeto',
     ],
   },
   {
     id: 'bandeiras',
     title: 'Bandeiras (Tacos)',
-    tag: 'Recorte + 5 Etapas',
+    tag: 'Recorte + Soma Total Tacos',
     icon: Flag,
     steps: [
       'Upload e Recorte livre · 1. Cores, Lápis, Conta-gotas e Moldura',
-      '2. Numerar na grade · 3. Grades · 4. Contagem de Folhas (70×50)',
-      '5. Dividir / Baixar PDF (1, 2 ou 4 partes com prévia na linha do taco)',
+      '2. Numerar na grade · 3. Grades · 4. Folhas (70×50) + soma total de tacos',
+      '5. Dividir PDF limpo sem logo (1, 2 ou 4 partes na linha do taco) ou E-mail',
     ],
     shot: '/landing/bandeira-numeracao.webp',
     shotTitle: 'Bandeiras — Pintura numerada na grade e legenda de cores',
@@ -331,8 +365,8 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
     icon: MonitorSmartphone,
     steps: [
       '1. Cores e malha (10–50 cm) com modo Quadrado ou Bolinha (LED)',
-      '2. Numerar · 3. Grades · 4. Contagem exata de módulos por cor',
-      '5. Exportar PDF inteiro ou dividido com prévia, PNG ou E-mail',
+      '2. Numerar · 3. Grades · 4. Contagem e soma total exata de módulos por cor',
+      '5. Exportar PDF limpo (sem logo), PNG ou enviar direto por E-mail',
     ],
     shot: '/landing/painel-led.webp',
     shotTitle: 'Painel e Letreiros — Modo Bolinha (LED)',
@@ -340,39 +374,67 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
   {
     id: 'lanternagem',
     title: 'Lanternagem de Bojo',
-    tag: 'Grade por Gomo + Galeria',
+    tag: 'Grade + Soma Lanternas + LED 3D',
     icon: Hammer,
     steps: [
       'Configuração por gomos, lanternas/gomo, fileiras e distância (cm)',
       'Importar projeto pronto 1:1 ou pintar com Seleção, Copiar e Repetir',
-      'Cores, Numerar, Grades, Contagem, Projetos Salvos e PDF/PNG',
+      'Contagem por cor + soma total de lanternas no PDF + efeito aceso no 3D',
     ],
     shot: '/landing/lanterna-editor.webp',
     shotTitle: 'Lanternagem de Bojo — Editor ativo e contagem por cor',
   },
   {
     id: 'biscoito',
-    title: 'Biscoito de Golfier',
-    tag: 'Cálculo 2D / 3D + Taco 1:1',
+    title: 'Biscoito & Cesto de Golfier',
+    tag: 'Tampo + Lateral + Cesto 3D',
     icon: Cookie,
     steps: [
-      'Medida da Boca por Arco ou Diâmetro Direto + Diâmetro e Altura',
-      'Visualização 2D quadriculada e modelo 3D com contagem de tacos',
-      'Plotar Molde 1:1, Baixar PDF com Relatório, PNG e marca d’água',
+      'Edite Biscoito (Tampo), Lateral e Cesto de Golfier (redondo, pontas ou formato desenhado)',
+      'Desenho Geométrico + Balde de Tinta ou Taqueado Montado c/ prévia 3D ao vivo',
+      'Exporte Projeto A4/A3, Molde 1:1 c/ Bainha e aplique no Balão em 3D',
     ],
+    shot: '/landing/biscoito-cesto-3d.png',
+    shotTitle: 'Biscoito & Cesto de Golfier — Estúdio Taqueado com 3D ao vivo',
+  },
+  {
+    id: 'gaiolas-pratos',
+    title: 'Gaiolas e Pratos',
+    tag: 'Desenho + Taqueado + 3D 1:1',
+    icon: Hexagon,
+    steps: [
+      'Crie Pratos (por dentro/em volta) ou Gaiolas + Chapéu com medidas reais em cm',
+      'Geométrico c/ Balde de Tinta e modelos prontos ou Taqueado Montado c/ repetições',
+      'Prévia 3D espaçada, uso direto no 3D e PDF Projeto A4/A3 + Molde 1:1 c/ Bainha',
+    ],
+    shot: '/landing/gaiolas-pratos-3d.png',
+    shotTitle: 'Gaiolas e Pratos — Chapéu da 1ª Gaiola em Taqueado e 3D ao vivo',
+  },
+  {
+    id: 'pipa-art',
+    title: 'Pipa e Art (Pipas, Raias e Peixinhos)',
+    tag: 'URL Vetorizada + Forma 1:1 MDF',
+    icon: Wind,
+    steps: [
+      'Regule varetas Bambu/Fibra (mm), bico aberto só na linha e bainha externa + entre tacos',
+      '12 taqueados + 20 geométricos ou cole URL de imagem e vetorize em Colorido ou Só Risco',
+      'Baixe Projeto A4/A3, Molde do Papel 1:1 e Molde da Forma 1:1 (canaletas + preguinhos p/ MDF)',
+    ],
+    shot: '/landing/pipa-art-projeto.png',
+    shotTitle: 'Pipa e Art — Projeto, Molde 1:1 c/ Bainha e Forma de Pipa p/ Madeira/MDF',
   },
   {
     id: '3d',
-    title: '3D e Fotos (8 Abas)',
-    tag: 'Foto HD e Vídeo 10s',
+    title: '3D e Fotos (9 Abas)',
+    tag: 'Cesto + Lanternas Acesas + Vídeo 10s',
     icon: Box,
     steps: [
-      'Modelos · Imagem · Lek · Lanternagem de Bojo em Escala Real',
-      'Bandeira · Biscoito · Fogos (Gaiolas e Pratos)',
-      'Cenário Dia/Tarde/Noite/Cidade/Nuvens + Baixar imagem e Vídeo 10s',
+      'Modelos · Imagem HD · Lek · Lanternagem (malha fina + lanternas acesas LED)',
+      'Bandeira · Biscoito · nova aba Cesto (c/ ou s/ Biscoito) · Gaiolas/Pratos reais',
+      'Cenário Dia/Tarde/Noite/Cidade/Nuvens + Baixar Foto HD e Vídeo 10s',
     ],
-    shot: '/landing/3d-cenarios.webp',
-    shotTitle: '3D e Fotos — Cenário Noite com Cidade, Lua e Lanternagem',
+    shot: '/landing/3d-cesto-lanterna-acesa.png',
+    shotTitle: '3D e Fotos — Malha fina, Lanternas acesas e Cesto de Golfier ativo',
   },
   {
     id: 'reduzir',
@@ -382,7 +444,7 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
     steps: [
       'Reduzir Imagem HD em 3 passos (presets Bandeira/3D/Super leve)',
       'Envio em 1 clique para Bandeira ou Painel + comparativo de peso',
-      'Créditos via Pix/Cartão para Marca d’água própria + App PWA no celular',
+      'Créditos via Pix/Cartão (acima R$ 5) para Minha Logo + App PWA c/ Push',
     ],
     shot: '/landing/reduzir-hd-2.webp',
     shotTitle: 'Reduzir Imagem HD — Comparativo real com redução de 82%',
@@ -429,10 +491,10 @@ const PLANO_ABA_RICH_COPY: Record<string, { badge: string; accent: string; detai
       'Vetorize letreiros e painéis na malha ideal (10 a 50 cm), visualize em bloco Quadrado ou Bolinha (LED) e exporte contagem de módulos + PDF/PNG inteiro ou dividido.',
   },
   '3d-fotos': {
-    badge: 'FOTO HD & VÍDEO',
+    badge: '9 ABAS + VÍDEO 10S',
     accent: '#60a5fa',
     detail:
-      'Estúdio 3D completo em 360° com arte no balão, leque, lanternagem, bandeira, biscoito e fogos em cenários Dia, Tarde, Noite e Cidade + download de foto HD e vídeo 10s.',
+      'Estúdio 3D em 360° com Modelos, Imagem, Lek, Lanternagem acesa c/ malha fina, Bandeira, Biscoito, Cesto de Golfier, Gaiolas/Pratos reais e cenários Dia/Noite + Foto HD e Vídeo 10s.',
   },
   'reduzir-imagem': {
     badge: 'OTIMIZAÇÃO HD',
@@ -441,10 +503,10 @@ const PLANO_ABA_RICH_COPY: Record<string, { badge: string; accent: string; detai
       'Comprima fotos pesadas mantendo a nitidez para trabalhar mais rápido em Bandeiras, Painel ou 3D — comparação de peso em tempo real antes e depois.',
   },
   acabamentos: {
-    badge: 'BOJO + BISCOITO',
+    badge: 'BOJO + GAIOLA + PIPA',
     accent: '#fbbf24',
     detail:
-      'Lanternagem de bojo por gomos (importação 1:1 e contagem por cor) + Biscoito de Golfier completo (Tampo, Fundo e Faixa Lateral) com prévia 2D/3D e plotagem 1:1.',
+      'Libera todas as ferramentas de acabamentos e pipa: Lanternagem de Bojo (soma total de lanternas), Biscoito & Cesto de Golfier 3D, Gaiolas & Pratos (3D/1:1) e Pipa e Art c/ Forma 1:1.',
   },
 };
 
@@ -886,7 +948,7 @@ export function LandingShowcase({
                           </span>
                           <div className="lp-plan-aba-body">
                             <div className="lp-plan-aba-title-row">
-                              <strong>Projetos de Balão (Estúdio + 3D ao Vivo)</strong>
+                              <strong>Projetos de Balão (Estúdio + Molde + 3D)</strong>
                               <span
                                 className="lp-plan-aba-badge"
                                 style={{
@@ -895,11 +957,110 @@ export function LandingShowcase({
                                   borderColor: '#c084fc44',
                                 }}
                               >
-                                NOVO · ESTÚDIO + 3D
+                                ESTÚDIO + MOLDE + 3D
                               </span>
                             </div>
                             <p>
-                              Crie projetos de balão do zero por tamanho, gomos, tacos por gomo, tamanho do taco (ex.: 3 cm), placas customizadas (20×10), modo Dividido e Espaçado, Prévia 3D ao Vivo e envio por e-mail para Cliente ou Gráfica.
+                              Crie projetos de balão do zero por tamanho (5m+), gomos, tacos por gomo, tamanho do taco (3 cm), placas customizadas (20×10), Dividido e Espaçado, Prévia 3D HD, Criar Molde pronto e envio por e-mail.
+                            </p>
+                          </div>
+                        </div>
+                        <div
+                          className="lp-plan-aba-item"
+                          style={{ ['--aba-accent' as string]: '#f59e0b' }}
+                        >
+                          <span
+                            className="lp-plan-aba-icon"
+                            style={{
+                              background: '#f59e0b1f',
+                              borderColor: '#f59e0b55',
+                              color: '#f59e0b',
+                            }}
+                          >
+                            <Cookie size={18} />
+                          </span>
+                          <div className="lp-plan-aba-body">
+                            <div className="lp-plan-aba-title-row">
+                              <strong>Biscoito &amp; Cesto de Golfier</strong>
+                              <span
+                                className="lp-plan-aba-badge"
+                                style={{
+                                  color: '#f59e0b',
+                                  background: '#f59e0b1a',
+                                  borderColor: '#f59e0b44',
+                                }}
+                              >
+                                3D AO VIVO + 1:1
+                              </span>
+                            </div>
+                            <p>
+                              Crie Tampo, Lateral e Cesto de Golfier (redondo, pontas agudas ou formato desenhado) em Geométrico ou Taqueado Montado, visualize em 3D, use no Balão 3D e baixe Projeto A4/A3 ou Molde 1:1 c/ bainha.
+                            </p>
+                          </div>
+                        </div>
+                        <div
+                          className="lp-plan-aba-item"
+                          style={{ ['--aba-accent' as string]: '#2dd4bf' }}
+                        >
+                          <span
+                            className="lp-plan-aba-icon"
+                            style={{
+                              background: '#2dd4bf1f',
+                              borderColor: '#2dd4bf55',
+                              color: '#2dd4bf',
+                            }}
+                          >
+                            <Hexagon size={18} />
+                          </span>
+                          <div className="lp-plan-aba-body">
+                            <div className="lp-plan-aba-title-row">
+                              <strong>Gaiolas e Pratos (Escala Real)</strong>
+                              <span
+                                className="lp-plan-aba-badge"
+                                style={{
+                                  color: '#2dd4bf',
+                                  background: '#2dd4bf1a',
+                                  borderColor: '#2dd4bf44',
+                                }}
+                              >
+                                NOVO · 3D + 1:1
+                              </span>
+                            </div>
+                            <p>
+                              Desenhe Pratos (por dentro e em volta) e Gaiolas + Chapéu em Geométrico (c/ balde e modelos prontos) ou Taqueado Montado, veja em 3D espaçado, aplique em escala real no 3D e baixe o Molde 1:1 c/ bainha.
+                            </p>
+                          </div>
+                        </div>
+                        <div
+                          className="lp-plan-aba-item"
+                          style={{ ['--aba-accent' as string]: '#38bdf8' }}
+                        >
+                          <span
+                            className="lp-plan-aba-icon"
+                            style={{
+                              background: '#38bdf81f',
+                              borderColor: '#38bdf855',
+                              color: '#38bdf8',
+                            }}
+                          >
+                            <Wind size={18} />
+                          </span>
+                          <div className="lp-plan-aba-body">
+                            <div className="lp-plan-aba-title-row">
+                              <strong>Pipa e Art (Armação + URL + Forma 1:1)</strong>
+                              <span
+                                className="lp-plan-aba-badge"
+                                style={{
+                                  color: '#38bdf8',
+                                  background: '#38bdf81a',
+                                  borderColor: '#38bdf844',
+                                }}
+                              >
+                                NOVO · FORMA + MOLDE
+                              </span>
+                            </div>
+                            <p>
+                              Monte Pipas, Raias e Peixinhos regulando varetas de Bambu/Fibra em mm, 12 taqueados, 20 geométricos, Imagem por URL vetorizada (Colorido ou Linear Só Risco), Projeto A4/A3, Molde 1:1 c/ bainha externa + entre tacos e Molde da Forma p/ MDF!
                             </p>
                           </div>
                         </div>

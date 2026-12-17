@@ -24,6 +24,7 @@ import {
   Ticket,
   Users,
   Wallet,
+  Wind,
   Wrench,
   Mail,
   type LucideIcon,
@@ -117,6 +118,12 @@ export const mainNavItems: NavItem[] = [
     label: 'Gaiolas e Pratos',
     icon: Hexagon,
     description: 'Desenhe pratos (por dentro e em volta) e gaiolas (lados + chapéu) em escala real e use no 3D.',
+  },
+  {
+    id: 'arte-pipa',
+    label: 'Pipa e Art',
+    icon: Wind,
+    description: 'Monte pipas, raias e peixinhos com armação regulável (bambu/fibra mm), vários desenhos geométricos, taqueado e molde 1:1 c/ bainha.',
   },
   {
     id: 'creditos-logo',
@@ -279,7 +286,7 @@ export const PLANO_ABA_GROUPS: PlanoAbaGroup[] = [
     id: '3d-fotos',
     label: '3D e Fotos',
     icon: Box,
-    description: 'Modelos 3D e fotos do trabalho.',
+    description: 'Modelos 3D, Cesto, Lanternagem acesa, Gaiolas e Pratos em escala real, foto HD e vídeo.',
   },
   {
     id: 'reduzir-imagem',
@@ -289,9 +296,9 @@ export const PLANO_ABA_GROUPS: PlanoAbaGroup[] = [
   },
   {
     id: 'acabamentos',
-    label: 'Acabamentos',
+    label: 'Acabamentos & Pipa e Art',
     icon: Wrench,
-    description: 'Lanternagem de Bojo e Biscoito de Golfier.',
+    description: 'Lanternagem de Bojo, Biscoito & Cesto de Golfier, Gaiolas e Pratos 3D e Pipa e Art 1:1.',
   },
 ];
 
@@ -311,6 +318,7 @@ export const PLANO_ABA_GROUP_BY_NAV_ID: Record<string, string> = {
   'acabamento-lanternagem-bojo': 'acabamentos',
   'acabamento-biscoito-golfier': 'acabamentos',
   'gaiolas-pratos': 'acabamentos',
+  'arte-pipa': 'acabamentos',
 };
 
 export function flattenNavItems(items: NavItem[]): NavItem[] {

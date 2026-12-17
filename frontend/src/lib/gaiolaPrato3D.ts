@@ -1,14 +1,47 @@
 import * as THREE from 'three';
 import type { GaiolaPratoProject, GaiolaPratoState } from '../types';
-import { renderGaiolaPratoSurface } from './gaiolaPratoEngine';
+import {
+  getOrCreateTaqueadoGrid,
+  isTaqueadoActiveForSurface,
+  renderTaqueadoSurfaceToCanvas,
+} from './biscoitoTaqueadoEngine';
+import {
+  getCestoCustomTopRatio,
+  getCestoPointTipRatio,
+  getEffectivePolarSides,
+  renderGaiolaPratoSurface,
+} from './gaiolaPratoEngine';
 
 function createCanvasTextureFromSurface(
   state: GaiolaPratoState,
   surface: 'prato' | 'gaiola_side' | 'gaiola_hat' | 'cesto_cup',
-  sizePx = 512
+  sizePx = 512,
+  transparentOutside = false,
+  tileIndex?: number
 ): { texture: THREE.CanvasTexture; canvas: HTMLCanvasElement } {
   const canvas = document.createElement('canvas');
-  renderGaiolaPratoSurface(canvas, surface, state, sizePx, { omitGridHelpers: surface === 'prato' });
+  if (isTaqueadoActiveForSurface(state, surface)) {
+    const grid = getOrCreateTaqueadoGrid(state, surface);
+    const isPolar = surface === 'prato' || surface === 'gaiola_hat';
+    const w = isPolar ? sizePx : tileIndex !== undefined ? 512 : 1024;
+    const h = isPolar ? sizePx : 512;
+    renderTaqueadoSurfaceToCanvas(canvas, surface, state, w, h, {
+      omitGridHelpers: grid.showGrid === false,
+      transparentOutside: transparentOutside || Boolean(grid.cutoutEmpty),
+      tileIndex,
+    });
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    if (!isPolar) {
+      texture.magFilter = THREE.NearestFilter;
+    }
+    texture.needsUpdate = true;
+    return { texture, canvas };
+  }
+  renderGaiolaPratoSurface(canvas, surface, state, sizePx, {
+    omitGridHelpers: surface === 'prato' || surface === 'cesto_cup',
+    transparentOutside,
+  });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
@@ -93,10 +126,17 @@ export function buildPratoMesh3D(
     return { topTex: res.texture, rimTex: createPratoRimTexture(res.canvas, state.sides) };
   })();
 
+  const pratoGrid = isTaqueadoActiveForSurface(state, 'prato') ? getOrCreateTaqueadoGrid(state, 'prato') : null;
+  const pratoCutout = Boolean(pratoGrid?.cutoutEmpty);
   const sideMat = built.rimTex
-    ? new THREE.MeshBasicMaterial({ map: built.rimTex })
+    ? new THREE.MeshBasicMaterial({ map: built.rimTex, transparent: pratoCutout, alphaTest: pratoCutout ? 0.22 : 0 })
     : new THREE.MeshPhongMaterial({ color: state.vectorOnly ? 0x1e293b : 0xd4af37, shininess: 40 });
-  const capMat = new THREE.MeshBasicMaterial({ map: built.topTex });
+  const capMat = new THREE.MeshBasicMaterial({
+    map: built.topTex,
+    transparent: pratoCutout,
+    alphaTest: pratoCutout ? 0.22 : 0,
+    side: THREE.DoubleSide,
+  });
 
   // Parede fina levemente afunilada de prato real
   const bodyGeo = new THREE.CylinderGeometry(radius, bottomRadius, worldHeight, segs, 1, true);
@@ -149,20 +189,63 @@ export function buildGaiolaMesh3D(
   const group = new THREE.Group();
   const segs = state.sides >= 24 ? 8 : Math.max(3, Math.round(state.sides));
   const bodyRadius = Math.max(0.08, worldDiameter * 0.5);
-  const sideTex = textures?.sideTex ?? createCanvasTextureFromSurface(state, 'gaiola_side', 512).texture;
-  const sideMat = new THREE.MeshBasicMaterial({ map: sideTex, side: THREE.DoubleSide });
-
-  // Constroi cada uma das N faces planas da gaiola fechando o poligono em volta
+  const isSideTaqueado = isTaqueadoActiveForSurface(state, 'gaiola_side');
+  const sideGrid = isSideTaqueado ? getOrCreateTaqueadoGrid(state, 'gaiola_side') : null;
+  const sideCutout = Boolean(isSideTaqueado && sideGrid?.cutoutEmpty);
   const faceWidth = 2 * bodyRadius * Math.sin(Math.PI / segs);
   const apothem = bodyRadius * Math.cos(Math.PI / segs);
   const faceGeo = new THREE.PlaneGeometry(faceWidth, worldBodyHeight);
 
-  for (let i = 0; i < segs; i += 1) {
-    const theta = ((i + 0.5) / segs) * Math.PI * 2;
-    const face = new THREE.Mesh(faceGeo, sideMat);
-    face.position.set(Math.sin(theta) * apothem, 0, Math.cos(theta) * apothem);
-    face.rotation.y = theta;
-    group.add(face);
+  if (textures?.sideTex) {
+    const sideMat = new THREE.MeshBasicMaterial({ map: textures.sideTex, side: THREE.DoubleSide });
+    for (let i = 0; i < segs; i += 1) {
+      const theta = ((i + 0.5) / segs) * Math.PI * 2;
+      const face = new THREE.Mesh(faceGeo, sideMat);
+      face.position.set(Math.sin(theta) * apothem, 0, Math.cos(theta) * apothem);
+      face.rotation.y = theta;
+      group.add(face);
+    }
+  } else if (isSideTaqueado && sideGrid) {
+    const perFaceMats: THREE.MeshBasicMaterial[] = [];
+    if (sideGrid.mirrorRepeats !== false) {
+      const tex = createCanvasTextureFromSurface(state, 'gaiola_side', 512, sideCutout, 0).texture;
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: sideCutout,
+        alphaTest: sideCutout ? 0.22 : 0,
+        side: THREE.DoubleSide,
+      });
+      for (let i = 0; i < segs; i += 1) perFaceMats.push(mat);
+    } else {
+      for (let i = 0; i < segs; i += 1) {
+        const tex = createCanvasTextureFromSurface(state, 'gaiola_side', 512, sideCutout, i % sideGrid.repeats).texture;
+        perFaceMats.push(
+          new THREE.MeshBasicMaterial({
+            map: tex,
+            transparent: sideCutout,
+            alphaTest: sideCutout ? 0.22 : 0,
+            side: THREE.DoubleSide,
+          })
+        );
+      }
+    }
+    for (let i = 0; i < segs; i += 1) {
+      const theta = ((i + 0.5) / segs) * Math.PI * 2;
+      const face = new THREE.Mesh(faceGeo, perFaceMats[i]);
+      face.position.set(Math.sin(theta) * apothem, 0, Math.cos(theta) * apothem);
+      face.rotation.y = theta;
+      group.add(face);
+    }
+  } else {
+    const sideTex = createCanvasTextureFromSurface(state, 'gaiola_side', 512).texture;
+    const sideMat = new THREE.MeshBasicMaterial({ map: sideTex, side: THREE.DoubleSide });
+    for (let i = 0; i < segs; i += 1) {
+      const theta = ((i + 0.5) / segs) * Math.PI * 2;
+      const face = new THREE.Mesh(faceGeo, sideMat);
+      face.position.set(Math.sin(theta) * apothem, 0, Math.cos(theta) * apothem);
+      face.rotation.y = theta;
+      group.add(face);
+    }
   }
 
   const rimMat = new THREE.MeshPhongMaterial({
@@ -184,10 +267,18 @@ export function buildGaiolaMesh3D(
   const hatEaveY = bodyTopY + hatGap;
 
   if (withHat) {
-    const hatTex = textures?.hatTex ?? createCanvasTextureFromSurface(state, 'gaiola_hat', 512).texture;
+    const isHatTaq = isTaqueadoActiveForSurface(state, 'gaiola_hat');
+    const hatGrid = isHatTaq ? getOrCreateTaqueadoGrid(state, 'gaiola_hat') : null;
+    const hatCutout = Boolean(isHatTaq && hatGrid?.cutoutEmpty);
+    const hatTex = textures?.hatTex ?? createCanvasTextureFromSurface(state, 'gaiola_hat', 512, hatCutout).texture;
     const hatGeo = new THREE.ConeGeometry(hatRadius, hatHeight, segs, 1, false);
     remapPolarCapUvs(hatGeo, hatRadius, false);
-    const hatMat = new THREE.MeshBasicMaterial({ map: hatTex, side: THREE.DoubleSide });
+    const hatMat = new THREE.MeshBasicMaterial({
+      map: hatTex,
+      transparent: hatCutout,
+      alphaTest: hatCutout ? 0.22 : 0,
+      side: THREE.DoubleSide,
+    });
     const hatMesh = new THREE.Mesh(hatGeo, hatMat);
     hatMesh.position.y = hatEaveY + hatHeight * 0.5;
     group.add(hatMesh);
@@ -269,7 +360,9 @@ export function buildPreviewShowcaseGroup(
   }
 
   // Gaiola 3D com Chapeuzinho elevado acima e linhas retas verticais (sem bico em cima)
-  const sideTex = createCanvasTextureFromSurface(state, 'gaiola_side', 512).texture;
+  const sideTex = isTaqueadoActiveForSurface(state, 'gaiola_side')
+    ? undefined
+    : createCanvasTextureFromSurface(state, 'gaiola_side', 512).texture;
   const hatTex = createCanvasTextureFromSurface(state, 'gaiola_hat', 512).texture;
   const bodyRatio =
     state.gaiolaLarguraCm > 0 ? Math.max(0.35, Math.min(1.6, state.gaiolaAlturaCm / state.gaiolaLarguraCm)) : 0.8;
@@ -318,14 +411,181 @@ export function buildSavedProjectTextures(
   }
   return {
     pratoTex,
-    gaiolaSideTex: gaiolaProj ? createCanvasTextureFromSurface(gaiolaProj.state, 'gaiola_side', 512).texture : undefined,
+    gaiolaSideTex:
+      gaiolaProj && !isTaqueadoActiveForSurface(gaiolaProj.state, 'gaiola_side')
+        ? createCanvasTextureFromSurface(gaiolaProj.state, 'gaiola_side', 512).texture
+        : undefined,
     gaiolaHatTex: gaiolaProj ? createCanvasTextureFromSurface(gaiolaProj.state, 'gaiola_hat', 512).texture : undefined,
   };
+}
+
+function pushSubdividedQuad(
+  positions: number[],
+  uvs: number[],
+  b0: THREE.Vector3,
+  b1: THREE.Vector3,
+  t0: THREE.Vector3,
+  t1: THREE.Vector3,
+  u0: number,
+  u1: number,
+  vBot: number,
+  vTop0: number,
+  vTop1: number,
+  colsSub: number,
+  rowsSub: number
+) {
+  const samplePos = (sx: number, ty: number) => {
+    const bx = THREE.MathUtils.lerp(b0.x, b1.x, sx);
+    const by = THREE.MathUtils.lerp(b0.y, b1.y, sx);
+    const bz = THREE.MathUtils.lerp(b0.z, b1.z, sx);
+    const tx = THREE.MathUtils.lerp(t0.x, t1.x, sx);
+    const tyP = THREE.MathUtils.lerp(t0.y, t1.y, sx);
+    const tz = THREE.MathUtils.lerp(t0.z, t1.z, sx);
+    return [
+      THREE.MathUtils.lerp(bx, tx, ty),
+      THREE.MathUtils.lerp(by, tyP, ty),
+      THREE.MathUtils.lerp(bz, tz, ty),
+    ] as const;
+  };
+  const sampleUv = (sx: number, ty: number) => {
+    const u = THREE.MathUtils.lerp(u0, u1, sx);
+    const vTop = THREE.MathUtils.lerp(vTop0, vTop1, sx);
+    const v = THREE.MathUtils.lerp(vBot, vTop, ty);
+    return [u, v] as const;
+  };
+
+  for (let iy = 0; iy < rowsSub; iy += 1) {
+    const ty0 = iy / rowsSub;
+    const ty1 = (iy + 1) / rowsSub;
+    for (let ix = 0; ix < colsSub; ix += 1) {
+      const sx0 = ix / colsSub;
+      const sx1 = (ix + 1) / colsSub;
+      const p00 = samplePos(sx0, ty0);
+      const p10 = samplePos(sx1, ty0);
+      const p11 = samplePos(sx1, ty1);
+      const p01 = samplePos(sx0, ty1);
+      const uv00 = sampleUv(sx0, ty0);
+      const uv10 = sampleUv(sx1, ty0);
+      const uv11 = sampleUv(sx1, ty1);
+      const uv01 = sampleUv(sx0, ty1);
+
+      positions.push(p00[0], p00[1], p00[2], p10[0], p10[1], p10[2], p11[0], p11[1], p11[2]);
+      uvs.push(uv00[0], uv00[1], uv10[0], uv10[1], uv11[0], uv11[1]);
+      positions.push(p00[0], p00[1], p00[2], p11[0], p11[1], p11[2], p01[0], p01[1], p01[2]);
+      uvs.push(uv00[0], uv00[1], uv11[0], uv11[1], uv01[0], uv01[1]);
+    }
+  }
+}
+
+function buildPointedCupGeometry(
+  topR: number,
+  bottomR: number,
+  height: number,
+  peaks: number,
+  tipRatio: number
+): { geo: THREE.BufferGeometry; rimPoints: THREE.Vector3[] } {
+  const n = Math.max(4, Math.min(24, Math.round(peaks)));
+  const segs = n * 2;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const rimPoints: THREE.Vector3[] = [];
+  const yBot = -height * 0.5;
+  const clampedTip = Math.max(0.06, Math.min(0.45, tipRatio));
+
+  const ringPoint = (idx: number) => {
+    const theta = (idx / segs) * Math.PI * 2;
+    const isPeak = idx % 2 === 1;
+    const vTop = isPeak ? 1 : 1 - clampedTip;
+    const yTop = yBot + height * vTop;
+    const rTop = THREE.MathUtils.lerp(bottomR, topR, vTop);
+    return {
+      u: idx / segs,
+      vTop,
+      b: new THREE.Vector3(Math.sin(theta) * bottomR, yBot, Math.cos(theta) * bottomR),
+      t: new THREE.Vector3(Math.sin(theta) * rTop, yTop, Math.cos(theta) * rTop),
+    };
+  };
+
+  for (let i = 0; i < segs; i += 1) {
+    const p0 = ringPoint(i);
+    const p1 = ringPoint(i + 1);
+    rimPoints.push(p0.t.clone());
+    pushSubdividedQuad(positions, uvs, p0.b, p1.b, p0.t, p1.t, p0.u, p1.u, 0, p0.vTop, p1.vTop, 4, 20);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return { geo, rimPoints };
+}
+
+function buildPolygonLoopPoints(radius: number, segs: number, y: number): THREE.Vector3[] {
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i < segs; i += 1) {
+    const theta = (i / segs) * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.sin(theta) * radius, y, Math.cos(theta) * radius));
+  }
+  return pts;
+}
+
+/** Constrói tronco N-lados subdividido em grade fina para zerar distorção trapezoidal de textura. */
+function buildSubdividedFrustumGeometry(
+  topR: number,
+  bottomR: number,
+  height: number,
+  sides: number,
+  perFaceFullUv: boolean
+): THREE.BufferGeometry {
+  const n = Math.max(3, Math.min(24, Math.round(sides)));
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const yBot = -height * 0.5;
+  const yTop = height * 0.5;
+
+  for (let i = 0; i < n; i += 1) {
+    const theta0 = (i / n) * Math.PI * 2;
+    const theta1 = ((i + 1) / n) * Math.PI * 2;
+    const b0 = new THREE.Vector3(Math.sin(theta0) * bottomR, yBot, Math.cos(theta0) * bottomR);
+    const b1 = new THREE.Vector3(Math.sin(theta1) * bottomR, yBot, Math.cos(theta1) * bottomR);
+    const t0 = new THREE.Vector3(Math.sin(theta0) * topR, yTop, Math.cos(theta0) * topR);
+    const t1 = new THREE.Vector3(Math.sin(theta1) * topR, yTop, Math.cos(theta1) * topR);
+
+    const u0 = perFaceFullUv ? 0.03 : i / n;
+    const u1 = perFaceFullUv ? 0.97 : (i + 1) / n;
+    const vBot = perFaceFullUv ? 0.03 : 0;
+    const vTop = perFaceFullUv ? 0.97 : 1;
+    pushSubdividedQuad(positions, uvs, b0, b1, t0, t1, u0, u1, vBot, vTop, vTop, 8, 22);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildAlignedPolygonDiskGeometry(radius: number, segs: number): THREE.BufferGeometry {
+  const positions: number[] = [];
+  for (let i = 0; i < segs; i += 1) {
+    const t0 = (i / segs) * Math.PI * 2;
+    const t1 = ((i + 1) / segs) * Math.PI * 2;
+    positions.push(
+      0, 0, 0,
+      Math.sin(t0) * radius, 0, Math.cos(t0) * radius,
+      Math.sin(t1) * radius, 0, Math.cos(t1) * radius
+    );
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
  * Constroi o conjunto 3D completo de Biscoito de Golfier + Cesto de Golfier (formato de copo embaixo),
  * aplicando os desenhos e preenchimentos da faixa lateral do Biscoito e da parede do Cesto.
+ * Suporta modos 'full' | 'biscoito_only' | 'cesto_only', formatos redondos, poligonais e pontas agudas.
  */
 export function buildBiscoitoAndCesto3DGroup(params: {
   tipWorldY: number;
@@ -335,9 +595,57 @@ export function buildBiscoitoAndCesto3DGroup(params: {
   cmToWorld?: number;
   designState?: GaiolaPratoState | null;
   lineColor?: number;
+  mode?: 'full' | 'biscoito_only' | 'cesto_only';
+  attachToMouth?: boolean;
+  defaultCestoConfig?: Partial<NonNullable<GaiolaPratoState['biscoitoConfig']>>;
 }): THREE.Group {
-  const { tipWorldY, mouthRadius, diameterCm, heightCm, cmToWorld, designState, lineColor = 0xcbd5e1 } = params;
+  const {
+    tipWorldY,
+    mouthRadius,
+    diameterCm,
+    heightCm,
+    cmToWorld,
+    designState,
+    lineColor = 0xcbd5e1,
+    mode,
+    attachToMouth = false,
+    defaultCestoConfig,
+  } = params;
   const group = new THREE.Group();
+  const cestoCfg: NonNullable<GaiolaPratoState['biscoitoConfig']> = {
+    diametroBocaCm: 25.5,
+    diametroBiscoitoCm: 60,
+    alturaBiscoitoCm: 15,
+    biscoitoRepeats: 8,
+    biscoitoBaseColor: '#1e293b',
+    biscoitoTopBaseColor: '#1e293b',
+    biscoitoVisible: true,
+    biscoitoShape: 'round',
+    biscoitoSides: 8,
+    cestoEnabled: true,
+    cestoShape: 'round',
+    cestoSides: 8,
+    cestoPontaCm: 8,
+    cestoTopDiametroCm: 42,
+    cestoBottomDiametroCm: 28,
+    cestoAlturaCm: 38,
+    cestoGapCm: 22,
+    cestoRepeats: 8,
+    cestoBaseColor: '#1e3a8a',
+    cestoStrokes: [],
+    cestoFills: [],
+    ...(designState?.biscoitoConfig ?? {}),
+    ...(defaultCestoConfig ?? {}),
+  };
+
+  const showBiscoito =
+    mode === 'cesto_only' ? false : mode === 'biscoito_only' ? true : cestoCfg.biscoitoVisible !== false;
+  const showCesto =
+    mode === 'biscoito_only'
+      ? false
+      : mode === 'cesto_only'
+        ? true
+        : Boolean(cestoCfg.cestoEnabled);
 
   const biscoitoRadius = cmToWorld
     ? Math.max(mouthRadius * 1.15, (diameterCm / 2) * cmToWorld)
@@ -346,155 +654,416 @@ export function buildBiscoitoAndCesto3DGroup(params: {
   const biscoitoHeight = cmToWorld ? Math.max(0.04, heightCm * cmToWorld) : Math.max(0.18, heightCm * 0.02);
   const scaleFactor = cmToWorld ?? biscoitoRadius / Math.max(1, diameterCm / 2);
 
-  const hasCustomBiscoitoDraw = Boolean(
-    designState &&
-      (designState.sideStrokes.length > 0 ||
-        designState.sideFills.length > 0 ||
-        (designState.biscoitoConfig && designState.biscoitoConfig.biscoitoBaseColor !== '#1e293b'))
-  );
+  if (showBiscoito) {
+    const biscoitoPolarSides = designState ? getEffectivePolarSides(designState, 'prato') : 64;
+    const biscoitoSegs = biscoitoPolarSides >= 24 ? 64 : Math.max(4, Math.min(24, biscoitoPolarSides));
 
-  const hasCustomTopDraw = Boolean(
-    designState &&
-      (designState.pratoStrokes.length > 0 ||
-        designState.pratoFills.length > 0 ||
-        (designState.biscoitoConfig?.biscoitoTopBaseColor &&
-          designState.biscoitoConfig.biscoitoTopBaseColor !== '#1e293b'))
-  );
+    const isSideTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'gaiola_side'));
+    const isTopTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'prato'));
 
-  const capColor = designState?.vectorOnly
-    ? 0xf8fafc
-    : new THREE.Color(
-        designState?.biscoitoConfig?.biscoitoTopBaseColor ||
-          designState?.biscoitoConfig?.biscoitoBaseColor ||
-          '#1e3a8a'
-      ).getHex();
-  let capMat: THREE.Material;
-  if (designState && hasCustomTopDraw) {
-    const topTex = createCanvasTextureFromSurface(designState, 'prato', 512).texture;
-    capMat = new THREE.MeshBasicMaterial({ map: topTex, side: THREE.DoubleSide });
-  } else {
-    capMat = new THREE.MeshStandardMaterial({
-      color: capColor,
-      roughness: 0.45,
-      metalness: 0.1,
-      side: THREE.DoubleSide,
-    });
-  }
-
-  let sideMat: THREE.Material;
-  if (designState && hasCustomBiscoitoDraw) {
-    const tex = createCanvasTextureFromSurface(designState, 'gaiola_side', 512).texture;
-    const repeats = Math.max(1, Math.min(24, designState.biscoitoConfig?.biscoitoRepeats ?? 8));
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
-    tex.repeat.set(repeats, 1);
-    sideMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
-  } else {
-    sideMat = new THREE.MeshStandardMaterial({
-      color: 0x2563eb,
-      roughness: 0.3,
-      metalness: 0.2,
-      side: THREE.DoubleSide,
-    });
-  }
-
-  // 1. Fundo Inferior do Biscoito (Circulo macico)
-  const fundoGeo = new THREE.CircleGeometry(biscoitoRadius, 64);
-  fundoGeo.rotateX(-Math.PI / 2);
-  fundoGeo.rotateY(-Math.PI / 2);
-  remapPolarCapUvs(fundoGeo, biscoitoRadius, false);
-  const fundoMesh = new THREE.Mesh(fundoGeo, capMat);
-  fundoMesh.rotation.x = Math.PI;
-  fundoMesh.position.y = -biscoitoHeight / 2;
-  group.add(fundoMesh);
-
-  // 2. Tampo Superior do Biscoito (Anel com furo da boca)
-  const tampoGeo = new THREE.RingGeometry(holeRadius, biscoitoRadius, 64, 1);
-  tampoGeo.rotateX(-Math.PI / 2);
-  tampoGeo.rotateY(-Math.PI / 2);
-  remapPolarCapUvs(tampoGeo, biscoitoRadius, false);
-  const tampoMesh = new THREE.Mesh(tampoGeo, capMat);
-  tampoMesh.position.y = biscoitoHeight / 2;
-  group.add(tampoMesh);
-
-  // 3. Faixa Lateral do Biscoito
-  const paredeMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(biscoitoRadius, biscoitoRadius, biscoitoHeight, 64, 1, true),
-    sideMat
-  );
-  group.add(paredeMesh);
-
-  // Borda destacada da boca
-  const ringMesh = new THREE.Mesh(
-    new THREE.TorusGeometry(holeRadius, Math.max(0.008, biscoitoHeight * 0.06), 14, 64),
-    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
-  );
-  ringMesh.rotation.x = Math.PI / 2;
-  ringMesh.position.y = biscoitoHeight / 2 + 0.004;
-  group.add(ringMesh);
-
-  // 4. Cesto de Golfier (embaixo do biscoito, formato de copo afunilado!)
-  const cestoCfg = designState?.biscoitoConfig;
-  if (cestoCfg?.cestoEnabled) {
-    const topR = Math.max(0.03, (Math.max(8, cestoCfg.cestoTopDiametroCm) / 2) * scaleFactor);
-    const bottomR = Math.max(0.02, (Math.max(6, cestoCfg.cestoBottomDiametroCm) / 2) * scaleFactor);
-    const cestoH = Math.max(0.06, Math.max(8, cestoCfg.cestoAlturaCm) * scaleFactor);
-    const cestoGap = Math.max(0.04, Math.max(4, cestoCfg.cestoGapCm) * scaleFactor);
-    const cestoCenterY = -biscoitoHeight / 2 - cestoGap - cestoH / 2;
-
-    const cestoTex = createCanvasTextureFromSurface(designState!, 'cesto_cup', 512).texture;
-    const cestoReps = Math.max(1, Math.min(24, cestoCfg.cestoRepeats ?? 8));
-    cestoTex.wrapS = THREE.RepeatWrapping;
-    cestoTex.wrapT = THREE.ClampToEdgeWrapping;
-    cestoTex.repeat.set(cestoReps, 1);
-
-    const cupMat = new THREE.MeshBasicMaterial({ map: cestoTex, side: THREE.DoubleSide });
-    const cupMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(topR, bottomR, cestoH, 48, 1, true),
-      cupMat
+    const hasCustomBiscoitoDraw = Boolean(
+      designState &&
+        (isSideTaqueado ||
+          designState.sideStrokes.length > 0 ||
+          designState.sideFills.length > 0 ||
+          (designState.biscoitoConfig && designState.biscoitoConfig.biscoitoBaseColor !== '#1e293b'))
     );
-    cupMesh.position.y = cestoCenterY;
-    group.add(cupMesh);
 
-    const cestoFloorMat = new THREE.MeshStandardMaterial({
-      color: designState?.vectorOnly ? 0xf8fafc : new THREE.Color(cestoCfg.cestoBaseColor || '#0f172a').getHex(),
-      roughness: 0.5,
-      side: THREE.DoubleSide,
-    });
-    const floorDisk = new THREE.Mesh(new THREE.CircleGeometry(bottomR, 48), cestoFloorMat);
-    floorDisk.rotation.x = Math.PI / 2;
-    floorDisk.position.y = cestoCenterY - cestoH / 2;
-    group.add(floorDisk);
-
-    // Aro superior fino no copo e cordinhas ligando o Biscoito ao topo do Cesto
-    const cupRim = new THREE.Mesh(
-      new THREE.TorusGeometry(topR, Math.max(0.005, cestoH * 0.02), 10, 48),
-      new THREE.MeshBasicMaterial({ color: designState?.vectorOnly ? 0x0f172a : 0xfacc15 })
+    const hasCustomTopDraw = Boolean(
+      designState &&
+        (isTopTaqueado ||
+          designState.pratoStrokes.length > 0 ||
+          designState.pratoFills.length > 0 ||
+          (designState.biscoitoConfig?.biscoitoTopBaseColor &&
+            designState.biscoitoConfig.biscoitoTopBaseColor !== '#1e293b'))
     );
-    cupRim.rotation.x = Math.PI / 2;
-    cupRim.position.y = cestoCenterY + cestoH / 2;
-    group.add(cupRim);
 
-    const cordCount = 8;
-    const cordMat = new THREE.LineBasicMaterial({ color: lineColor });
-    for (let k = 0; k < cordCount; k += 1) {
-      const theta = (k / cordCount) * Math.PI * 2;
-      const tx = Math.sin(theta) * Math.min(biscoitoRadius * 0.92, topR);
-      const tz = Math.cos(theta) * Math.min(biscoitoRadius * 0.92, topR);
-      const cx = Math.sin(theta) * topR;
-      const cz = Math.cos(theta) * topR;
+    const capColor = designState?.vectorOnly
+      ? 0xf8fafc
+      : new THREE.Color(
+          designState?.biscoitoConfig?.biscoitoTopBaseColor ||
+            designState?.biscoitoConfig?.biscoitoBaseColor ||
+            '#1e3a8a'
+        ).getHex();
+    let capMat: THREE.Material;
+    if (designState && hasCustomTopDraw) {
+      const topCutout = Boolean(isTopTaqueado && designState.biscoitoConfig?.topTaqueado?.cutoutEmpty);
+      const topTex = createCanvasTextureFromSurface(designState, 'prato', 512, topCutout).texture;
+      capMat = new THREE.MeshBasicMaterial({
+        map: topTex,
+        transparent: topCutout,
+        alphaTest: topCutout ? 0.25 : 0,
+        side: THREE.DoubleSide,
+      });
+    } else {
+      capMat = new THREE.MeshStandardMaterial({
+        color: capColor,
+        roughness: 0.45,
+        metalness: 0.1,
+        side: THREE.DoubleSide,
+      });
+    }
+
+    let sideMat: THREE.Material;
+    if (designState && hasCustomBiscoitoDraw) {
+      const sideCutout = Boolean(isSideTaqueado && designState.biscoitoConfig?.sideTaqueado?.cutoutEmpty);
+      const tex = createCanvasTextureFromSurface(designState, 'gaiola_side', 512, sideCutout).texture;
+      const repeats = isSideTaqueado ? 1 : Math.max(1, Math.min(24, designState.biscoitoConfig?.biscoitoRepeats ?? 8));
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.repeat.set(repeats, 1);
+      sideMat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: sideCutout,
+        alphaTest: sideCutout ? 0.25 : 0,
+        side: THREE.DoubleSide,
+      });
+    } else {
+      sideMat = new THREE.MeshStandardMaterial({
+        color: 0x2563eb,
+        roughness: 0.3,
+        metalness: 0.2,
+        side: THREE.DoubleSide,
+      });
+    }
+
+    // 1. Fundo Inferior do Biscoito
+    const fundoGeo = new THREE.CircleGeometry(biscoitoRadius, biscoitoSegs);
+    fundoGeo.rotateX(-Math.PI / 2);
+    fundoGeo.rotateY(-Math.PI / 2);
+    remapPolarCapUvs(fundoGeo, biscoitoRadius, false);
+    const fundoMesh = new THREE.Mesh(fundoGeo, capMat);
+    fundoMesh.rotation.x = Math.PI;
+    fundoMesh.position.y = -biscoitoHeight / 2;
+    group.add(fundoMesh);
+
+    // 2. Tampo Superior do Biscoito (com furo da boca)
+    const tampoGeo = new THREE.RingGeometry(holeRadius, biscoitoRadius, biscoitoSegs, 1);
+    tampoGeo.rotateX(-Math.PI / 2);
+    tampoGeo.rotateY(-Math.PI / 2);
+    remapPolarCapUvs(tampoGeo, biscoitoRadius, false);
+    const tampoMesh = new THREE.Mesh(tampoGeo, capMat);
+    tampoMesh.position.y = biscoitoHeight / 2;
+    group.add(tampoMesh);
+
+    // 3. Faixa Lateral do Biscoito
+    const paredeMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(biscoitoRadius, biscoitoRadius, biscoitoHeight, biscoitoSegs, 1, true),
+      sideMat
+    );
+    group.add(paredeMesh);
+
+    // Borda destacada da boca
+    if (biscoitoSegs >= 24) {
+      const ringMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(holeRadius, Math.max(0.008, biscoitoHeight * 0.06), 14, 64),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      ringMesh.rotation.x = Math.PI / 2;
+      ringMesh.position.y = biscoitoHeight / 2 + 0.004;
+      group.add(ringMesh);
+    } else {
       group.add(
-        new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints([
-            new THREE.Vector3(tx, -biscoitoHeight / 2, tz),
-            new THREE.Vector3(cx, cestoCenterY + cestoH / 2, cz),
-          ]),
-          cordMat
+        new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(buildPolygonLoopPoints(holeRadius, biscoitoSegs, biscoitoHeight / 2 + 0.005)),
+          new THREE.LineBasicMaterial({ color: 0xfacc15 })
+        )
+      );
+      group.add(
+        new THREE.LineLoop(
+          new THREE.BufferGeometry().setFromPoints(buildPolygonLoopPoints(biscoitoRadius, biscoitoSegs, biscoitoHeight / 2 + 0.005)),
+          new THREE.LineBasicMaterial({ color: lineColor })
         )
       );
     }
   }
 
-  group.position.set(0, tipWorldY - biscoitoHeight / 2, 0);
+  // 4. Cesto de Golfier (embaixo do biscoito ou pendurado direto na boca do balao, formato redondo, poligonal ou pontas agudas!)
+  if (showCesto) {
+    const topR = Math.max(0.03, (Math.max(8, cestoCfg.cestoTopDiametroCm) / 2) * scaleFactor);
+    const bottomR = Math.max(0.02, (Math.max(6, cestoCfg.cestoBottomDiametroCm) / 2) * scaleFactor);
+    const cestoH = Math.max(0.06, Math.max(8, cestoCfg.cestoAlturaCm) * scaleFactor);
+    const cestoGap = showBiscoito || attachToMouth ? Math.max(0.04, Math.max(4, cestoCfg.cestoGapCm) * scaleFactor) : 0;
+    const cestoCenterY = showBiscoito
+      ? -biscoitoHeight / 2 - cestoGap - cestoH / 2
+      : attachToMouth
+        ? -cestoGap - cestoH / 2
+        : 0;
+
+    const cestoShape = cestoCfg.cestoShape ?? 'round';
+    const isCestoTaqueado = Boolean(designState && isTaqueadoActiveForSurface(cestoCfg, 'cesto_cup'));
+    const cestoTaqueadoGrid = designState && isCestoTaqueado ? getOrCreateTaqueadoGrid(designState, 'cesto_cup') : null;
+    const cestoCutout = Boolean(
+      cestoShape === 'custom' || (isCestoTaqueado && cestoTaqueadoGrid?.cutoutEmpty)
+    );
+    const cestoPolySegs = Math.max(
+      3,
+      Math.min(
+        24,
+        Math.round(
+          isCestoTaqueado
+            ? (cestoTaqueadoGrid?.repeats ?? cestoCfg.cestoRepeats ?? 8)
+            : cestoShape === 'custom'
+              ? (cestoCfg.cestoRepeats || cestoCfg.cestoSides || 8)
+              : (cestoCfg.cestoSides ?? cestoCfg.cestoRepeats ?? 8)
+        )
+      )
+    );
+    const cestoSegs = cestoShape === 'round' ? (isCestoTaqueado ? Math.max(16, cestoPolySegs * 4) : 48) : cestoPolySegs;
+    const hasCustomArt =
+      isCestoTaqueado || (cestoCfg.cestoStrokes?.length ?? 0) > 0 || (cestoCfg.cestoFills?.length ?? 0) > 0;
+
+    let attachTopFrac = 1.0;
+
+    if (cestoShape === 'custom') {
+      if (hasCustomArt && !isCestoTaqueado) {
+        const cestoTex = createCanvasTextureFromSurface(designState!, 'cesto_cup', 512, true).texture;
+        cestoTex.wrapS = THREE.ClampToEdgeWrapping;
+        cestoTex.wrapT = THREE.ClampToEdgeWrapping;
+        const cutoutMat = new THREE.MeshBasicMaterial({
+          map: cestoTex,
+          transparent: true,
+          alphaTest: 0.22,
+          side: THREE.DoubleSide,
+        });
+        const customMesh = new THREE.Mesh(
+          buildSubdividedFrustumGeometry(topR, bottomR, cestoH, cestoPolySegs, true),
+          cutoutMat
+        );
+        customMesh.position.y = cestoCenterY;
+        group.add(customMesh);
+        attachTopFrac = getCestoCustomTopRatio(designState!);
+      } else if (isCestoTaqueado) {
+        const cestoTex = createCanvasTextureFromSurface(designState!, 'cesto_cup', 512, true).texture;
+        cestoTex.wrapS = THREE.RepeatWrapping;
+        cestoTex.wrapT = THREE.ClampToEdgeWrapping;
+        cestoTex.repeat.set(1, 1);
+        const cupMat = new THREE.MeshBasicMaterial({
+          map: cestoTex,
+          transparent: true,
+          alphaTest: 0.22,
+          side: THREE.DoubleSide,
+        });
+        const customMesh = new THREE.Mesh(
+          buildSubdividedFrustumGeometry(topR, bottomR, cestoH, cestoPolySegs, false),
+          cupMat
+        );
+        customMesh.position.y = cestoCenterY;
+        group.add(customMesh);
+      } else {
+        // Enquanto nao houver desenho, exibe apenas a armacao guia N-lados
+        const guideEdges = new THREE.EdgesGeometry(new THREE.CylinderGeometry(topR, bottomR, cestoH, cestoPolySegs, 1, false));
+        const guideWire = new THREE.LineSegments(
+          guideEdges,
+          new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+        );
+        guideWire.position.y = cestoCenterY;
+        group.add(guideWire);
+      }
+    } else if (cestoShape === 'pointed' && designState) {
+      const cestoTex = createCanvasTextureFromSurface(designState!, 'cesto_cup', 512, cestoCutout).texture;
+      const cestoReps = isCestoTaqueado ? 1 : Math.max(1, Math.min(24, cestoCfg.cestoRepeats ?? cestoPolySegs));
+      cestoTex.wrapS = THREE.RepeatWrapping;
+      cestoTex.wrapT = THREE.ClampToEdgeWrapping;
+      cestoTex.repeat.set(cestoReps, 1);
+
+      const cupMat = new THREE.MeshBasicMaterial({
+        map: cestoTex,
+        transparent: cestoCutout,
+        alphaTest: cestoCutout ? 0.22 : 0,
+        side: THREE.DoubleSide,
+      });
+      const tipRatio = getCestoPointTipRatio(cestoCfg);
+      const { geo: cupGeo, rimPoints } = buildPointedCupGeometry(topR, bottomR, cestoH, cestoPolySegs, tipRatio);
+      const cupMesh = new THREE.Mesh(cupGeo, cupMat);
+      cupMesh.position.y = cestoCenterY;
+      group.add(cupMesh);
+
+      const rimLoop = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints(rimPoints),
+        new THREE.LineBasicMaterial({ color: designState?.vectorOnly ? 0x0f172a : 0xfacc15 })
+      );
+      rimLoop.position.y = cestoCenterY;
+      group.add(rimLoop);
+    } else {
+      let cupMat: THREE.Material;
+      if (designState) {
+        const cestoTex = createCanvasTextureFromSurface(designState, 'cesto_cup', 512, cestoCutout).texture;
+        const cestoReps = isCestoTaqueado ? 1 : Math.max(1, Math.min(24, cestoCfg.cestoRepeats ?? 8));
+        cestoTex.wrapS = THREE.RepeatWrapping;
+        cestoTex.wrapT = THREE.ClampToEdgeWrapping;
+        cestoTex.repeat.set(cestoReps, 1);
+
+        cupMat = new THREE.MeshBasicMaterial({
+          map: cestoTex,
+          transparent: cestoCutout,
+          alphaTest: cestoCutout ? 0.22 : 0,
+          side: THREE.DoubleSide,
+        });
+      } else {
+        cupMat = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(cestoCfg.cestoBaseColor || '#1e3a8a').getHex(),
+          roughness: 0.45,
+          metalness: 0.15,
+          side: THREE.DoubleSide,
+        });
+      }
+      const cupMesh = new THREE.Mesh(
+        cestoShape === 'polygon'
+          ? buildSubdividedFrustumGeometry(topR, bottomR, cestoH, cestoSegs, false)
+          : new THREE.CylinderGeometry(topR, bottomR, cestoH, Math.max(48, cestoSegs), 24, true),
+        cupMat
+      );
+      cupMesh.position.y = cestoCenterY;
+      group.add(cupMesh);
+
+      if (cestoShape === 'round' && !cestoCutout) {
+        const cupRim = new THREE.Mesh(
+          new THREE.TorusGeometry(topR, Math.max(0.005, cestoH * 0.02), 10, 48),
+          new THREE.MeshBasicMaterial({ color: designState?.vectorOnly ? 0x0f172a : 0xfacc15 })
+        );
+        cupRim.rotation.x = Math.PI / 2;
+        cupRim.position.y = cestoCenterY + cestoH / 2;
+        group.add(cupRim);
+      } else if (cestoShape === 'polygon' && !cestoCutout) {
+        group.add(
+          new THREE.LineLoop(
+            new THREE.BufferGeometry().setFromPoints(buildPolygonLoopPoints(topR, cestoSegs, cestoCenterY + cestoH / 2)),
+            new THREE.LineBasicMaterial({ color: designState?.vectorOnly ? 0x0f172a : 0xfacc15 })
+          )
+        );
+      }
+    }
+
+    if (!cestoCutout) {
+      const cestoFloorMat = new THREE.MeshStandardMaterial({
+        color: designState?.vectorOnly ? 0xf8fafc : new THREE.Color(cestoCfg.cestoBaseColor || '#0f172a').getHex(),
+        roughness: 0.5,
+        side: THREE.DoubleSide,
+      });
+      const floorGeo =
+        cestoShape === 'round'
+          ? (() => {
+              const g = new THREE.CircleGeometry(bottomR, cestoSegs);
+              g.rotateX(Math.PI / 2);
+              return g;
+            })()
+          : buildAlignedPolygonDiskGeometry(bottomR, cestoSegs);
+      const floorDisk = new THREE.Mesh(floorGeo, cestoFloorMat);
+      floorDisk.position.y = cestoCenterY - cestoH / 2;
+      group.add(floorDisk);
+    }
+
+    const attachY = cestoCenterY - cestoH / 2 + attachTopFrac * cestoH;
+    const attachR = THREE.MathUtils.lerp(bottomR, topR, attachTopFrac);
+
+    if (showBiscoito) {
+      const cordCount = cestoShape === 'round' ? 8 : Math.min(12, cestoPolySegs);
+      const cordMat = new THREE.LineBasicMaterial({ color: lineColor });
+      for (let k = 0; k < cordCount; k += 1) {
+        const theta =
+          cestoShape === 'pointed'
+            ? ((k * 2 + 1) / (cordCount * 2)) * Math.PI * 2
+            : cestoShape === 'custom'
+              ? ((k + 0.5) / cordCount) * Math.PI * 2
+              : (k / cordCount) * Math.PI * 2;
+        const tx = Math.sin(theta) * Math.min(biscoitoRadius * 0.92, attachR);
+        const tz = Math.cos(theta) * Math.min(biscoitoRadius * 0.92, attachR);
+        const cx = Math.sin(theta) * attachR;
+        const cz = Math.cos(theta) * attachR;
+        group.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(tx, -biscoitoHeight / 2, tz),
+              new THREE.Vector3(cx, attachY, cz),
+            ]),
+            cordMat
+          )
+        );
+      }
+    } else if (attachToMouth) {
+      const suspCount = cestoShape === 'round' ? 8 : Math.min(12, cestoPolySegs);
+      const cordMat = new THREE.LineBasicMaterial({ color: lineColor, transparent: true, opacity: 0.72 });
+      for (let k = 0; k < suspCount; k += 1) {
+        const theta =
+          cestoShape === 'pointed'
+            ? ((k * 2 + 1) / (suspCount * 2)) * Math.PI * 2
+            : cestoShape === 'custom'
+              ? ((k + 0.5) / suspCount) * Math.PI * 2
+              : (k / suspCount) * Math.PI * 2;
+        const cx = Math.sin(theta) * attachR;
+        const cz = Math.cos(theta) * attachR;
+        const mx = Math.sin(theta) * mouthRadius;
+        const mz = Math.cos(theta) * mouthRadius;
+        group.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(mx, 0, mz),
+              new THREE.Vector3(cx, attachY, cz),
+            ]),
+            cordMat
+          )
+        );
+      }
+    } else {
+      const suspCount = cestoShape === 'round' ? 6 : Math.min(12, cestoPolySegs);
+      const cordMat = new THREE.LineBasicMaterial({ color: lineColor, transparent: true, opacity: 0.45 });
+      const topHookY = cestoCenterY + cestoH * 0.92;
+      for (let k = 0; k < suspCount; k += 1) {
+        const theta =
+          cestoShape === 'pointed'
+            ? ((k * 2 + 1) / (suspCount * 2)) * Math.PI * 2
+            : cestoShape === 'custom'
+              ? ((k + 0.5) / suspCount) * Math.PI * 2
+              : (k / suspCount) * Math.PI * 2;
+        const cx = Math.sin(theta) * attachR;
+        const cz = Math.cos(theta) * attachR;
+        group.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(cx, attachY, cz),
+              new THREE.Vector3(0, topHookY, 0),
+            ]),
+            cordMat
+          )
+        );
+      }
+    }
+  }
+
+  group.position.set(0, showBiscoito ? tipWorldY - biscoitoHeight / 2 : attachToMouth ? tipWorldY : 0, 0);
   return group;
+}
+
+/** Cria a cena 3D autocontida e centralizada para a previa ao vivo na aba Biscoito de Golfier. */
+export function buildBiscoitoPreviewShowcaseGroup(
+  designState: GaiolaPratoState,
+  mode: 'full' | 'biscoito_only' | 'cesto_only',
+  lineColor: number
+): THREE.Group {
+  const cfg = designState.biscoitoConfig;
+  const discCm = Math.max(20, cfg?.diametroBiscoitoCm ?? 60);
+  const bocaCm = Math.max(5, Math.min(discCm * 0.85, cfg?.diametroBocaCm ?? 25.5));
+  const altCm = Math.max(4, cfg?.alturaBiscoitoCm ?? 15);
+  const maxDimCm = Math.max(discCm, cfg?.cestoTopDiametroCm ?? 42, cfg?.cestoAlturaCm ?? 38);
+  const cmToWorld = 2.0 / Math.max(35, maxDimCm);
+
+  const root = buildBiscoitoAndCesto3DGroup({
+    tipWorldY: 0,
+    mouthRadius: (bocaCm / 2) * cmToWorld,
+    diameterCm: discCm,
+    heightCm: altCm,
+    cmToWorld,
+    designState,
+    lineColor,
+    mode,
+  });
+
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  if (!box.isEmpty()) {
+    const center = box.getCenter(new THREE.Vector3());
+    root.position.sub(center);
+  }
+  return root;
 }

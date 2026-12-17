@@ -654,6 +654,12 @@ export const api = {
         packages: Array<{ id: number; nome: string; creditos: number; valor: number; ativo: boolean }>;
       };
     }>('/logo-credits/logo', { method: 'PUT', body: { custom_logo_data: customLogoData }, token }),
+  fetchImageUrl: (url: string, token: string) =>
+    request<{ dataUrl: string; mime: string }>('/pattern/fetch-image-url', {
+      method: 'POST',
+      body: { url },
+      token,
+    }),
   consumeLogoCredit: (token: string, feature?: CreditRuleKey) =>
     request<{ data: { credits: number; admin_free: boolean; feature_free?: boolean } }>('/logo-credits/consume', {
       method: 'POST',

@@ -507,8 +507,9 @@ export function LoginPage() {
                 Somos o <strong>primeiro sistema lançado no mercado</strong> para facilitar o dia a dia de quem trabalha com
                 projetos — e também a opção perfeita para <strong>quem quer um projeto mais em conta</strong>, seja no
                 plano completo ilimitado ou comprando apenas um molde avulso. Catálogo com mais de{' '}
-                <strong>500 modelos reais</strong>, taqueamento, leque, bandeiras, painéis LED, bojo, prestadores de
-                serviço, afiliados e estúdio 3D com vídeo.
+                <strong>500 modelos reais</strong>, taqueamento, leque, projetos de balão do zero, bandeiras, painéis
+                LED, bojo aceso, <strong>Biscoito &amp; Cesto de Golfier</strong>, <strong>Gaiolas &amp; Pratos 3D</strong>,{' '}
+                <strong>Pipa e Art</strong> (com vetorização por URL e Forma 1:1), prestadores de serviço, afiliados e estúdio 3D com vídeo.
               </p>
 
               {/* Balão da IA falando + Botão Principal para acessar a IA e comprar molde separado / gerar Laudo */}

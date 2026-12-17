@@ -27,6 +27,7 @@ import { SolicitarAcessoPage } from './SolicitarAcessoPage';
 // quando o cliente abre a aba. Cliente sem o plano nunca abre -> nunca baixa o
 // codigo daquela ferramenta. O 3D (Three.js), que e o maior, sai do pacote
 // principal.
+const ArtePipaWorkspace = lazy(() => import('./ArtePipaWorkspace').then((m) => ({ default: m.ArtePipaWorkspace })));
 const BaixarAppPage = lazy(() => import('./BaixarAppPage').then((m) => ({ default: m.BaixarAppPage })));
 const BalaoProjetoWorkspace = lazy(() => import('./BalaoProjetoWorkspace').then((m) => ({ default: m.BalaoProjetoWorkspace })));
 const BandeiraWorkspace = lazy(() => import('./BandeiraWorkspace').then((m) => ({ default: m.BandeiraWorkspace })));
@@ -444,17 +445,23 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       ) : activeId === 'acabamento-biscoito-golfier' ? (
         <BiscoitoGolfierWorkspace
           onUseIn3D={(proj) => {
-            setInitialFogosSelection({ id: proj.id, tipo: proj.tipo });
+            if (proj.tipo !== 'pipa') {
+              setInitialFogosSelection({ id: proj.id, tipo: proj.tipo });
+            }
             setActiveId('3d-fotos');
           }}
         />
       ) : activeId === 'gaiolas-pratos' ? (
         <GaiolasPratosWorkspace
           onUseIn3D={(proj) => {
-            setInitialFogosSelection({ id: proj.id, tipo: proj.tipo });
+            if (proj.tipo !== 'pipa') {
+              setInitialFogosSelection({ id: proj.id, tipo: proj.tipo });
+            }
             setActiveId('3d-fotos');
           }}
         />
+      ) : activeId === 'arte-pipa' ? (
+        <ArtePipaWorkspace />
       ) : activeId === 'projetos-lanternagem-bojo' ? (
         <LanternagemProjectGallery onOpen={handleOpenLanternaProject} />
       ) : activeId === 'painel-letreiros' ? (

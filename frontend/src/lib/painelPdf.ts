@@ -278,30 +278,35 @@ function renderInfoPage(doc: jsPDF, options: PainelPdfOptions, pageWidthCm: numb
   doc.text(nome, contentX, y + ptToCm(19));
   y += ptToCm(19) + 0.5;
 
-  const statBoxH = 1.7;
+  const totalModulos = colorSummary.reduce((sum, entry) => sum + entry.count, 0);
+  const statBoxH = 1.65;
   const statGap = 0.3;
-  const statBoxW = (contentW - statGap * 2) / 3;
+  const statBoxW = (contentW - statGap) / 2;
   const stats: Array<[string, string]> = [
     ['TAMANHO REAL', `${formatCm(larguraCm)} x ${formatCm(alturaCm)}`],
     ['MALHA', `${options.malhaCm}cm`],
     ['CORES DISTINTAS', String(colorSummary.length)],
+    ['TOTAL DE MODULOS (LANTERNAS)', totalModulos.toLocaleString('pt-BR')],
   ];
   stats.forEach(([label, value], index) => {
-    const boxX = contentX + index * (statBoxW + statGap);
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const boxX = contentX + col * (statBoxW + statGap);
+    const boxY = y + row * (statBoxH + statGap);
     doc.setFillColor(...BG_LIGHT);
     doc.setDrawColor(...BORDER_LIGHT);
     doc.setLineWidth(0.01);
-    doc.roundedRect(boxX, y, statBoxW, statBoxH, 0.08, 0.08, 'FD');
+    doc.roundedRect(boxX, boxY, statBoxW, statBoxH, 0.08, 0.08, 'FD');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(...TEXT_MUTED);
-    doc.text(label, boxX + 0.3, y + 0.55);
+    doc.text(label, boxX + 0.3, boxY + 0.55);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(...TEXT_DARK);
-    doc.text(value, boxX + 0.3, y + 1.25);
+    doc.text(value, boxX + 0.3, boxY + 1.25);
   });
-  y += statBoxH + 0.6;
+  y += statBoxH * 2 + statGap + 0.6;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
@@ -345,6 +350,15 @@ function renderInfoPage(doc: jsPDF, options: PainelPdfOptions, pageWidthCm: numb
     doc.setLineWidth(0.008);
     doc.line(contentX, y - 0.2, contentX + contentW, y - 0.2);
   });
+  // Linha de SOMA TOTAL na tabela
+  doc.setFillColor(...BG_LIGHT);
+  doc.rect(contentX, y - 0.16, contentW, 0.62, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...TEXT_DARK);
+  doc.text('TOTAL GERAL (LANTERNAS / MODULOS)', contentX + numColW + swatchColW, y + 0.24);
+  doc.text(totalModulos.toLocaleString('pt-BR'), contentX + numColW + swatchColW + nameColW, y + 0.24);
+  y += 0.68;
   y += 0.2 + MARGIN_CM - 0.4;
   return y;
 }

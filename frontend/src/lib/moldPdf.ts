@@ -384,15 +384,19 @@ function renderInfoPage(
   }
   y += 0.15;
 
-  const statBoxH = 1.7;
+  const totalTacosGomo = totals
+    ? SECTION_ORDER.reduce((sum, id) => sum + (totals[id] ?? 0), 0)
+    : pieces.reduce((sum, p) => sum + p.totalTacos, 0);
+  const totalTacosBalao = totalTacosGomo * quantidadeGomos;
+  const statBoxH = 1.65;
   const statGap = 0.3;
   const statBoxW = (contentW - statGap * 2) / 3;
-  const stats: Array<[string, string]> = [
+  const statsRow1: Array<[string, string]> = [
     ['TAMANHO', formatCm(alturaTotalCm)],
     ['GOMOS', String(quantidadeGomos)],
     ['BAINHA', formatCm(bainhaCm)],
   ];
-  stats.forEach(([label, value], index) => {
+  statsRow1.forEach(([label, value], index) => {
     const boxX = contentX + index * (statBoxW + statGap);
     doc.setFillColor(...BG_LIGHT);
     doc.setDrawColor(...BORDER_LIGHT);
@@ -407,7 +411,33 @@ function renderInfoPage(
     doc.setTextColor(...TEXT_DARK);
     doc.text(value, boxX + 0.3, y + 1.25);
   });
-  y += statBoxH + 0.6;
+  y += statBoxH + statGap;
+
+  if (totalTacosGomo > 0) {
+    const halfBoxW = (contentW - statGap) / 2;
+    const statsRow2: Array<[string, string]> = [
+      ['TACOS POR GOMO', `${totalTacosGomo.toLocaleString('pt-BR')} tacos`],
+      [`TOTAL NO BALÃO (${quantidadeGomos} GOMOS)`, `${totalTacosBalao.toLocaleString('pt-BR')} tacos`],
+    ];
+    statsRow2.forEach(([label, value], index) => {
+      const boxX = contentX + index * (halfBoxW + statGap);
+      doc.setFillColor(...BG_LIGHT);
+      doc.setDrawColor(...BORDER_LIGHT);
+      doc.setLineWidth(0.01);
+      doc.roundedRect(boxX, y, halfBoxW, statBoxH, 0.08, 0.08, 'FD');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...TEXT_MUTED);
+      doc.text(label, boxX + 0.3, y + 0.55);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(...TEXT_DARK);
+      doc.text(value, boxX + 0.3, y + 1.25);
+    });
+    y += statBoxH + 0.5;
+  } else {
+    y += 0.3;
+  }
 
   if (totals) {
     doc.setFont('helvetica', 'bold');
@@ -434,7 +464,16 @@ function renderInfoPage(
     SECTION_ORDER.forEach((id, index) => {
       doc.text(`${totals[id]} tacos`, contentX + index * colW, y + ptToCm(9.5));
     });
-    y += ptToCm(9.5) + 0.5;
+    y += ptToCm(9.5) + 0.25;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
+    doc.setTextColor(...TEXT_BODY);
+    doc.text(
+      `Soma por gomo: ${totalTacosGomo.toLocaleString('pt-BR')} tacos  ·  Total nos ${quantidadeGomos} gomos: ${totalTacosBalao.toLocaleString('pt-BR')} tacos`,
+      contentX,
+      y + ptToCm(8.8)
+    );
+    y += ptToCm(8.8) + 0.45;
   }
 
   if (showPartsTable && pieces.length > 0) {
@@ -478,6 +517,19 @@ function renderInfoPage(
       doc.setLineWidth(0.008);
       doc.line(contentX, y - 0.2, contentX + contentW, y - 0.2);
     }
+    const piecesGomoTotal = pieces.reduce((sum, p) => sum + p.totalTacos, 0);
+    doc.setFillColor(...BG_LIGHT);
+    doc.rect(contentX, y - 0.16, contentW, 0.58, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...TEXT_DARK);
+    doc.text('TOTAL (1 GOMO)', contentX + 0.3, y + 0.2);
+    doc.text(
+      `${piecesGomoTotal.toLocaleString('pt-BR')} tacos (${(piecesGomoTotal * quantidadeGomos).toLocaleString('pt-BR')} no balão)`,
+      contentX + colW * 4,
+      y + 0.2
+    );
+    y += 0.62;
     y += 0.2;
   }
 

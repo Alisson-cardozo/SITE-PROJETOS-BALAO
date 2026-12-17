@@ -173,6 +173,7 @@ $router->add('PUT', '/api/admin/system-settings', [SystemSettingsController::cla
 $router->add('POST', '/api/pattern/import-pdf', [MoldImportController::class, 'importPdf'], $paidMoldes);
 $router->add('POST', '/api/pattern/detect-landmarks', [MoldAlignmentController::class, 'detectLandmarks'], $paidPlotterRiscado);
 $router->add('POST', '/api/pattern/lineart', [LineArtController::class, 'generate'], $paidPlotterRiscado);
+$router->add('POST', '/api/pattern/fetch-image-url', [LineArtController::class, 'fetchImageUrl'], $paid);
 
 $router->add('GET', '/api/molds', [MoldController::class, 'index'], $paidMoldes);
 $router->add('POST', '/api/molds', [MoldController::class, 'store'], $paidMoldes);

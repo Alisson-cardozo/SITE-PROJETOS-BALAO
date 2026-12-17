@@ -95,6 +95,7 @@ export function ProjectGallery({ onModify, showModify = true }: ProjectGalleryPr
         {
           nome: project.nome,
           modelo: project.modelo,
+          quantidadeGomos: project.quantidade_gomos,
           bainhaCm: project.bainha_cm,
           pontos: project.pontos,
           plotterConfig: project.plotter_config,

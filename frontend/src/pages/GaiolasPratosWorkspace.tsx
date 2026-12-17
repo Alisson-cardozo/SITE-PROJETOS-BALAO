@@ -9,12 +9,15 @@ import {
   FlipHorizontal2,
   FlipVertical2,
   FolderOpen,
+  Grid3x3,
+  HelpCircle,
   Hexagon,
   Loader2,
   Minus,
   PaintBucket,
   Pencil,
   Plus,
+  Printer,
   Save,
   Sparkles,
   Spline,
@@ -24,6 +27,12 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import {
+  getOrCreateTaqueadoGrid,
+  isTaqueadoActiveForSurface,
+  renderTaqueadoSurfaceToCanvas,
+  summarizeTaqueadoColors,
+} from '../lib/biscoitoTaqueadoEngine';
 import {
   buildColoredPolarModel,
   buildColoredSquareModel,
@@ -48,19 +57,24 @@ import {
   squareToCanvasPx,
   type ColoredPolarModelId,
   type ColoredSquareModelId,
-  type EditorSurface,
   type PolarPresetId,
   type SquarePresetId,
 } from '../lib/gaiolaPratoEngine';
-import { buildGaiolaPratoPdf } from '../lib/gaiolaPratoPdf';
+import {
+  buildGaiolaPratoMoldeTaqueadoPdf,
+  buildGaiolaPratoPdf,
+  buildGaiolaPratoProjetoSheetPdf,
+} from '../lib/gaiolaPratoPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
 import { GaiolaPratoPreview3D } from '../components/GaiolaPratoPreview3D';
+import { TaqueadoSurfacePanel } from '../components/TaqueadoSurfacePanel';
 import type {
   GaiolaPratoFill,
   GaiolaPratoProject,
   GaiolaPratoState,
   GaiolaPratoStroke,
+  GaiolaPratoTaqueadoConfig,
   GaiolaPratoTipo,
   GaiolaPratoTool,
 } from '../types';
@@ -73,7 +87,7 @@ const CANVAS_SIZE = 520;
 
 export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProps) {
   const { token } = useAuth();
-  const [viewMode, setViewMode] = useState<'chooser' | 'editor' | 'saved'>('chooser');
+  const [viewMode, setViewMode] = useState<'chooser' | 'editor' | 'export' | 'saved'>('chooser');
   const [projectId, setProjectId] = useState<number | null>(null);
   const [nome, setNome] = useState('Meu Modelo');
   const [state, setState] = useState<GaiolaPratoState>(() => createInitialGaiolaPratoState('prato'));
@@ -81,7 +95,12 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
 
   // Superficie ativa dentro do editor ('prato' | 'gaiola_side' | 'gaiola_hat')
   const [gaiolaTab, setGaiolaTab] = useState<'gaiola_side' | 'gaiola_hat'>('gaiola_side');
-  const activeSurface: EditorSurface = state.tipo === 'prato' ? 'prato' : gaiolaTab;
+  const activeSurface: 'prato' | 'gaiola_side' | 'gaiola_hat' = state.tipo === 'prato' ? 'prato' : gaiolaTab;
+
+  // Parametros de exportacao de Projeto A4/A3 & Molde Taqueado 1:1
+  const [sheetFormat, setSheetFormat] = useState<'a4' | 'a3'>('a4');
+  const [tacoCm, setTacoCm] = useState<number>(5);
+  const [tacoSeamCm, setTacoSeamCm] = useState<number>(0.5);
 
   // Ferramenta ativa e auxiliares de desenho
   const [tool, setTool] = useState<GaiolaPratoTool>('line');
@@ -625,9 +644,59 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     downloadBlob(blob, `${slugifyFilename(targetName || targetState.tipo)}-escala-real.pdf`);
   };
 
+  const handleDownloadProjetoSheet = (fmt: 'a4' | 'a3') => {
+    const blob = buildGaiolaPratoProjetoSheetPdf(state, nome, fmt);
+    downloadBlob(blob, `projeto-${fmt}-${slugifyFilename(nome || state.tipo)}.pdf`);
+  };
+
+  const handleDownloadMoldeTaqueado = () => {
+    const blob = buildGaiolaPratoMoldeTaqueadoPdf(state, nome, {
+      tacoCm: Math.max(1, tacoCm || 5),
+      bainhaCm: Math.max(0, state.bainhaCm ?? 1),
+      tacoSeamCm: Math.max(0, tacoSeamCm || 0),
+    });
+    downloadBlob(blob, `molde-taqueado-1-1-${slugifyFilename(nome || state.tipo)}.pdf`);
+  };
+
+  const activeArtMode: 'geometric' | 'taqueado' = isTaqueadoActiveForSurface(state, activeSurface)
+    ? 'taqueado'
+    : 'geometric';
+
+  const setActiveSurfaceArtMode = (nextMode: 'geometric' | 'taqueado') => {
+    commitState((prev) => {
+      const prevTaq = prev.taqueadoConfig ?? {};
+      const patch: Partial<GaiolaPratoTaqueadoConfig> = {};
+      if (activeSurface === 'prato') {
+        patch.pratoArtMode = nextMode;
+        if (nextMode === 'taqueado' && !prevTaq.pratoTaqueado) {
+          patch.pratoTaqueado = getOrCreateTaqueadoGrid(prev, 'prato');
+        }
+      } else if (activeSurface === 'gaiola_side') {
+        patch.sideArtMode = nextMode;
+        if (nextMode === 'taqueado' && !prevTaq.sideTaqueado) {
+          patch.sideTaqueado = getOrCreateTaqueadoGrid(prev, 'gaiola_side');
+        }
+      } else {
+        patch.hatArtMode = nextMode;
+        if (nextMode === 'taqueado' && !prevTaq.hatTaqueado) {
+          patch.hatTaqueado = getOrCreateTaqueadoGrid(prev, 'gaiola_hat');
+        }
+      }
+      return { ...prev, taqueadoConfig: { ...prevTaq, ...patch } };
+    });
+    setPendingPts([]);
+  };
+
   const handleDownloadPng = () => {
     const exportCanvas = document.createElement('canvas');
-    renderGaiolaPratoSurface(exportCanvas, activeSurface, state, 900, { omitGridHelpers: activeSurface === 'prato' });
+    if (isTaqueadoActiveForSurface(state, activeSurface)) {
+      const isPolar = activeSurface === 'prato' || activeSurface === 'gaiola_hat';
+      renderTaqueadoSurfaceToCanvas(exportCanvas, activeSurface, state, 900, isPolar ? 900 : 520, {
+        omitGridHelpers: activeSurface === 'prato',
+      });
+    } else {
+      renderGaiolaPratoSurface(exportCanvas, activeSurface, state, 900, { omitGridHelpers: activeSurface === 'prato' });
+    }
     downloadCanvasAsPng(exportCanvas, `${slugifyFilename(nome || activeSurface)}.png`);
   };
 
@@ -681,15 +750,20 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
           >
             <Plus size={15} /> Novo Modelo
           </button>
-          {viewMode === 'editor' || projectId ? (
-            <button
-              type="button"
-              className={`gomo-wiz-btn ${viewMode === 'editor' ? 'primary' : ''}`}
-              onClick={() => setViewMode('editor')}
-            >
-              <Pencil size={15} /> Editor
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className={`gomo-wiz-btn ${viewMode === 'editor' ? 'primary' : ''}`}
+            onClick={() => setViewMode('editor')}
+          >
+            <Pencil size={15} /> Editor &amp; 3D
+          </button>
+          <button
+            type="button"
+            className={`gomo-wiz-btn ${viewMode === 'export' ? 'primary' : ''}`}
+            onClick={() => setViewMode('export')}
+          >
+            <Printer size={15} /> Projeto &amp; PDFs
+          </button>
           <button
             type="button"
             className={`gomo-wiz-btn ${viewMode === 'saved' ? 'primary' : ''}`}
@@ -868,69 +942,163 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
         </div>
       ) : null}
 
-      {/* Estúdio de Desenho + Colorir + Vetorizar + 3D */}
+      {/* Estúdio de Desenho Geométrico, Taqueado Montado, Vetor e 3D */}
       {viewMode === 'editor' ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-            gap: 16,
-            alignItems: 'start',
-          }}
-        >
-          {/* Coluna Esquerda: Canvas Interativo */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {/* Guia didático rápido para celular e computador */}
           <div
             style={{
-              padding: 16,
-              borderRadius: 12,
-              background: 'rgba(15, 23, 42, 0.85)',
-              border: '1px solid #1e293b',
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: 'rgba(14, 116, 144, 0.16)',
+              border: '1px solid rgba(56, 189, 248, 0.28)',
               display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
             }}
           >
-            {/* Alternador Lado vs Chapeu na Gaiola */}
-            {state.tipo === 'gaiola' ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', color: '#e0f2fe', lineHeight: 1.45 }}>
+              <HelpCircle size={17} color="#38bdf8" style={{ flexShrink: 0 }} />
+              <span>
+                {state.tipo === 'prato'
+                  ? 'Passo a passo (Prato): 1) Escolha Desenho Geométrico ou Taqueado (Tacos montados) · 2) Crie seu desenho ou pinte os tacos · 3) Acompanhe no 3D e baixe em Projeto & PDFs.'
+                  : 'Passo a passo (Gaiola): 1) Monte a Lateral e o Chapéu da 1ª Gaiola em Geométrico ou Taqueado (Tacos) · 2) Confira o 3D · 3) Baixe o Projeto A4/A3 ou Molde 1:1.'}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="gomo-wiz-btn primary"
+              style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+              onClick={() => setViewMode('export')}
+            >
+              <Printer size={14} /> Baixar Projeto / PDFs →
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
+              gap: 16,
+              alignItems: 'start',
+            }}
+          >
+            {/* Coluna Esquerda: Canvas Interativo (Geométrico OU Taqueado Montado) */}
+            <div
+              style={{
+                padding: 16,
+                borderRadius: 12,
+                background: 'rgba(15, 23, 42, 0.85)',
+                border: '1px solid #1e293b',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+                minWidth: 0,
+              }}
+            >
+              {/* Cabeçalho da peça + Seletor de Modo (Geométrico vs Taqueado Montado) */}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {state.tipo === 'gaiola' ? (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={`gomo-wiz-btn ${gaiolaTab === 'gaiola_side' ? 'primary' : ''}`}
+                      onClick={() => {
+                        setGaiolaTab('gaiola_side');
+                        setPendingPts([]);
+                      }}
+                    >
+                      1. Lado da Gaiola ({effectiveSides} partes)
+                    </button>
+                    <button
+                      type="button"
+                      className={`gomo-wiz-btn ${gaiolaTab === 'gaiola_hat' ? 'primary' : ''}`}
+                      onClick={() => {
+                        setGaiolaTab('gaiola_hat');
+                        setPendingPts([]);
+                      }}
+                    >
+                      2. Chapéu da 1ª Gaiola ({effectiveSides} gomos)
+                    </button>
+                  </div>
+                ) : (
+                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#38bdf8' }}>
+                    Prato ({state.sides >= 24 ? 'Redondo' : `${state.sides} lados`} · Ø {state.pratoDiametroCm} cm)
+                  </span>
+                )}
+
+                <div style={{ display: 'inline-flex', background: '#020617', padding: 3, borderRadius: 9, border: '1px solid #334155', gap: 4 }}>
                   <button
                     type="button"
-                    className={`gomo-wiz-btn ${gaiolaTab === 'gaiola_side' ? 'primary' : ''}`}
-                    onClick={() => {
-                      setGaiolaTab('gaiola_side');
-                      setPendingPts([]);
+                    data-testid="gp-mode-geometric"
+                    onClick={() => setActiveSurfaceArtMode('geometric')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: 6,
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: 'none',
+                      background: activeArtMode === 'geometric' ? '#0284c7' : 'transparent',
+                      color: activeArtMode === 'geometric' ? '#ffffff' : '#94a3b8',
                     }}
                   >
-                    1. Lado da Gaiola ({effectiveSides} partes)
+                    Desenho Geométrico
                   </button>
                   <button
                     type="button"
-                    className={`gomo-wiz-btn ${gaiolaTab === 'gaiola_hat' ? 'primary' : ''}`}
-                    onClick={() => {
-                      setGaiolaTab('gaiola_hat');
-                      setPendingPts([]);
+                    data-testid="gp-mode-taqueado"
+                    onClick={() => setActiveSurfaceArtMode('taqueado')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: 6,
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: 'none',
+                      background: activeArtMode === 'taqueado' ? '#ea580c' : 'transparent',
+                      color: activeArtMode === 'taqueado' ? '#ffffff' : '#94a3b8',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
                     }}
                   >
-                    2. Chapéu da 1ª Gaiola (Círculo)
+                    <Grid3x3 size={13} /> Taqueado (Tacos)
                   </button>
                 </div>
-                <span style={{ fontSize: '0.76rem', color: '#facc15' }}>
-                  {gaiolaTab === 'gaiola_side'
-                    ? `1 face = ${faceWidthCm.toFixed(1)} × ${state.gaiolaAlturaCm} cm`
-                    : `Topo piramidal de ${effectiveSides} gomos`}
-                </span>
               </div>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#38bdf8' }}>
-                  Desenho do Prato — Dentro (miolo) e Borda do Prato (sem pintar fora)
-                </span>
-                <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
-                  {state.sides >= 24 ? 'Redondo' : `${state.sides} lados`} · Ø {state.pratoDiametroCm} cm
-                </span>
-              </div>
-            )}
+
+              {activeArtMode === 'taqueado' ? (
+                <TaqueadoSurfacePanel
+                  surface={activeSurface}
+                  state={state}
+                  onChangeState={setState}
+                  title={
+                    activeSurface === 'prato'
+                      ? 'Projeto Taqueado — Prato'
+                      : activeSurface === 'gaiola_side'
+                        ? 'Projeto Taqueado — Lateral da Gaiola'
+                        : 'Projeto Taqueado — Chapéu da 1ª Gaiola'
+                  }
+                  subtitle={
+                    activeSurface === 'prato'
+                      ? 'Escolha repetições e anéis de tacos, pinte o padrão montado e confira o total de tacos ao vivo.'
+                      : activeSurface === 'gaiola_side'
+                        ? 'Monte os taquinhos por face da gaiola e acompanhe a volta completa no 3D em tempo real.'
+                        : 'Monte os taquinhos no chapéu cônico/piramidal da 1ª gaiola com contagem automática.'
+                  }
+                  tacoCm={tacoCm}
+                  onChangeTacoCm={setTacoCm}
+                  bainhaCm={state.bainhaCm ?? 1}
+                  onChangeBainhaCm={(v) => setState((p) => ({ ...p, bainhaCm: v }))}
+                  tacoSeamCm={tacoSeamCm}
+                  onChangeTacoSeamCm={setTacoSeamCm}
+                  onDownloadMoldeTaqueado={handleDownloadMoldeTaqueado}
+                />
+              ) : (
+                <>
 
             {/* Barra de Ferramentas de Desenho */}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1059,6 +1227,8 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
                 />
               </div>
             ) : null}
+                </>
+              )}
           </div>
 
           {/* Coluna Direita: Escala Real, Cores, Simetria, Vetorizacao, 3D e Exportacao */}
@@ -1233,7 +1403,8 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
               )}
             </div>
 
-            {/* Card 2: Cores, Simetria, Formas Prontas e Vetorizacao */}
+            {/* Card 2: Cores, Simetria, Formas Prontas e Vetorizacao (somente no modo Geométrico) */}
+            {activeArtMode === 'geometric' ? (
             <div
               style={{
                 padding: 14,
@@ -1400,6 +1571,7 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
                 </label>
               </div>
             </div>
+            ) : null}
 
             {/* Card 3: Previa 3D em Tempo Real */}
             <div
@@ -1457,11 +1629,227 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="gomo-wiz-btn primary" style={{ background: '#0284c7' }} onClick={() => handleDownloadProjetoSheet(sheetFormat)}>
+                  <Download size={14} /> Projeto A4/A3
+                </button>
+                <button type="button" className="gomo-wiz-btn primary" style={{ background: '#16a34a' }} onClick={handleDownloadMoldeTaqueado}>
+                  <Grid3x3 size={14} /> Molde Taqueado 1:1
+                </button>
                 <button type="button" className="gomo-wiz-btn" onClick={() => handleDownloadPdf()}>
-                  <Download size={14} /> PDF Escala Real (1:1 c/ Bainha)
+                  <Download size={14} /> PDF 1:1 c/ Bainha
                 </button>
                 <button type="button" className="gomo-wiz-btn" onClick={handleDownloadSvg}>
                   <FileCode2 size={14} /> SVG Vetor
+                </button>
+                <button type="button" className="gomo-wiz-btn" onClick={handleDownloadPng}>
+                  <Download size={14} /> PNG
+                </button>
+              </div>
+            </div>
+          </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Aba Projeto & PDFs (Folha A4/A3 p/ montar no molde + Molde Taqueado 1:1 + Total de Tacos) */}
+      {viewMode === 'export' ? (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
+            gap: 16,
+            alignItems: 'start',
+          }}
+        >
+          <div style={{ padding: 16, borderRadius: 12, background: 'rgba(15, 23, 42, 0.85)', border: '1px solid #1e293b', display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <strong style={{ color: '#f8fafc', fontSize: '1rem' }}>
+                Resumo do Projeto — {nome}
+              </strong>
+              <span style={{ fontSize: '0.78rem', color: '#38bdf8', fontWeight: 700 }}>
+                {state.tipo === 'prato'
+                  ? `Prato · ${state.sides >= 24 ? 'Redondo' : `${state.sides} lados`} · Ø ${state.pratoDiametroCm} cm`
+                  : `Gaiola · ${effectiveSides} lados · Face ${faceWidthCm.toFixed(1)} × ${state.gaiolaAlturaCm} cm · Chapéu ${state.chapeuAlturaCm} cm`}
+              </span>
+            </div>
+
+            {state.tipo === 'prato' ? (
+              (() => {
+                const isTaq = isTaqueadoActiveForSurface(state, 'prato');
+                const grid = getOrCreateTaqueadoGrid(state, 'prato');
+                const summary = isTaq ? summarizeTaqueadoColors(grid) : [];
+                const totalTacos = summary.reduce((s, item) => s + item.count, 0);
+                return (
+                  <div style={{ background: '#0b1220', padding: 12, borderRadius: 10, border: '1px solid #1e293b', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#cbd5e1', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                      <span>Prato ({isTaq ? 'Taqueado Montado' : 'Geométrico'})</span>
+                      {isTaq && <span style={{ color: '#facc15' }}>Total: {totalTacos.toLocaleString('pt-BR')} tacos</span>}
+                    </div>
+                    {isTaq ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {summary.map((item) => (
+                          <span key={item.color} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.74rem', background: '#020617', padding: '4px 8px', borderRadius: 6, border: '1px solid #334155', color: '#e2e8f0' }}>
+                            <span style={{ width: 10, height: 10, borderRadius: 2, background: item.color }} />
+                            {item.count.toLocaleString('pt-BR')} ({item.pct}%)
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8' }}>
+                        Modo geométrico ativo. Ative <strong>Taqueado (Tacos)</strong> no Editor para contar tacos por cor.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              (() => {
+                const sideTaq = isTaqueadoActiveForSurface(state, 'gaiola_side');
+                const hatTaq = isTaqueadoActiveForSurface(state, 'gaiola_hat');
+                const sideGrid = getOrCreateTaqueadoGrid(state, 'gaiola_side');
+                const hatGrid = getOrCreateTaqueadoGrid(state, 'gaiola_hat');
+                const sideSum = sideTaq ? summarizeTaqueadoColors(sideGrid) : [];
+                const hatSum = hatTaq ? summarizeTaqueadoColors(hatGrid) : [];
+                const sideTotal = sideSum.reduce((s, x) => s + x.count, 0);
+                const hatTotal = hatSum.reduce((s, x) => s + x.count, 0);
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ background: '#0b1220', padding: 12, borderRadius: 10, border: '1px solid #1e293b', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#cbd5e1', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                        <span>1. Lateral da Gaiola ({sideTaq ? 'Taqueado Montado' : 'Geométrico'})</span>
+                        {sideTaq && (
+                          <span style={{ color: '#facc15' }}>
+                            {(sideGrid.tacosPorRep * sideGrid.tacosAltura).toLocaleString('pt-BR')}/face · {sideTotal.toLocaleString('pt-BR')} total
+                          </span>
+                        )}
+                      </div>
+                      {sideTaq && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {sideSum.map((item) => (
+                            <span key={item.color} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', background: '#020617', padding: '3px 7px', borderRadius: 6, border: '1px solid #334155', color: '#e2e8f0' }}>
+                              <span style={{ width: 9, height: 9, borderRadius: 2, background: item.color }} />
+                              {item.count.toLocaleString('pt-BR')} ({item.pct}%)
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ background: '#0b1220', padding: 12, borderRadius: 10, border: '1px solid #1e293b', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#cbd5e1', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                        <span>2. Chapéu da 1ª Gaiola ({hatTaq ? 'Taqueado Montado' : 'Geométrico'})</span>
+                        {hatTaq && <span style={{ color: '#facc15' }}>{hatTotal.toLocaleString('pt-BR')} tacos</span>}
+                      </div>
+                      {hatTaq && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {hatSum.map((item) => (
+                            <span key={item.color} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.72rem', background: '#020617', padding: '3px 7px', borderRadius: 6, border: '1px solid #334155', color: '#e2e8f0' }}>
+                              <span style={{ width: 9, height: 9, borderRadius: 2, background: item.color }} />
+                              {item.count.toLocaleString('pt-BR')} ({item.pct}%)
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {(sideTaq || hatTaq) && (
+                      <div style={{ padding: '10px 12px', borderRadius: 8, background: 'rgba(234, 179, 8, 0.14)', border: '1px solid rgba(250, 204, 21, 0.35)', color: '#fef08a', fontWeight: 700, display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem' }}>
+                        <span>Soma Total da Gaiola (Lateral + Chapéu):</span>
+                        <span>{(sideTotal + hatTotal).toLocaleString('pt-BR')} tacos</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
+            )}
+
+            <GaiolaPratoPreview3D state={state} height={240} />
+          </div>
+
+          {/* Coluna Direita: Baixar Projetos & Moldes 1:1 */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ padding: 14, borderRadius: 12, background: 'rgba(15, 23, 42, 0.9)', border: '1px solid rgba(56, 189, 248, 0.3)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <strong style={{ color: '#7dd3fc', fontSize: '0.92rem' }}>
+                1. Projeto p/ Folha Normal (Impressora A4 ou A3)
+              </strong>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8' }}>
+                Gera um mapa colorido numerado (com zoom da repetição 1 e tabela total de tacos) para você acompanhar a montagem em cima do molde físico.
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                {(['a4', 'a3'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => setSheetFormat(fmt)}
+                    style={{
+                      padding: '7px',
+                      borderRadius: 7,
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: sheetFormat === fmt ? '1px solid #38bdf8' : '1px solid #334155',
+                      background: sheetFormat === fmt ? '#0c4a6e' : '#020617',
+                      color: sheetFormat === fmt ? '#e0f2fe' : '#cbd5e1',
+                    }}
+                  >
+                    Folha {fmt.toUpperCase()} ({fmt === 'a4' ? '21×29,7 cm' : '29,7×42 cm'})
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                data-testid="gp-download-projeto-sheet"
+                className="mold-save-button"
+                style={{ background: '#0284c7' }}
+                onClick={() => handleDownloadProjetoSheet(sheetFormat)}
+              >
+                <Download size={15} /> Baixar Projeto (Folha {sheetFormat.toUpperCase()})
+              </button>
+            </div>
+
+            <div style={{ padding: 14, borderRadius: 12, background: 'rgba(15, 23, 42, 0.9)', border: '1px solid rgba(34, 197, 94, 0.3)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <strong style={{ color: '#86efac', fontSize: '0.92rem' }}>
+                2. Molde Taqueado Pronto 1:1 (c/ Bainha e Sobreposição)
+              </strong>
+              <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8' }}>
+                Baixe o arquivo em escala real (1:1) já dividido nos tacos e gomos, incluindo a bainha externa de colagem e chapéu da gaiola.
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+                <label className="auth-field" style={{ marginTop: 0 }}>
+                  <span style={{ fontSize: '0.7rem' }}>Taco (cm)</span>
+                  <input type="number" min={1} max={30} step={0.5} {...numericFieldProps(tacoCm, setTacoCm, 1)} />
+                </label>
+                <label className="auth-field" style={{ marginTop: 0 }}>
+                  <span style={{ fontSize: '0.7rem' }}>Bainha (cm)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    step={0.5}
+                    value={state.bainhaCm ?? 1}
+                    onChange={(e) => setState((p) => ({ ...p, bainhaCm: Math.max(0, Math.min(5, Number(e.target.value) || 0)) }))}
+                  />
+                </label>
+                <label className="auth-field" style={{ marginTop: 0 }}>
+                  <span style={{ fontSize: '0.7rem' }}>Sobrep. Taco</span>
+                  <input type="number" min={0} max={3} step={0.1} {...numericFieldProps(tacoSeamCm, setTacoSeamCm, 0)} />
+                </label>
+              </div>
+              <button
+                type="button"
+                data-testid="gp-download-molde-taqueado"
+                className="mold-save-button"
+                style={{ background: '#16a34a' }}
+                onClick={handleDownloadMoldeTaqueado}
+              >
+                <Grid3x3 size={15} /> Baixar Molde Taqueado Pronto 1:1 c/ Bainha
+              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="gomo-wiz-btn" onClick={() => handleDownloadPdf()}>
+                  <Printer size={14} /> PDF 1:1 Clássico / Vetor
+                </button>
+                <button type="button" className="gomo-wiz-btn" onClick={handleDownloadSvg}>
+                  <FileCode2 size={14} /> SVG
                 </button>
                 <button type="button" className="gomo-wiz-btn" onClick={handleDownloadPng}>
                   <Download size={14} /> PNG

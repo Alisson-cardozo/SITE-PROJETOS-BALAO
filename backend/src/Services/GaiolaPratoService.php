@@ -24,7 +24,7 @@ final class GaiolaPratoService
             "CREATE TABLE IF NOT EXISTS gaiola_prato_projects (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                 nome VARCHAR(180) NOT NULL,
-                tipo ENUM('prato', 'gaiola', 'biscoito') NOT NULL DEFAULT 'prato',
+                tipo ENUM('prato', 'gaiola', 'biscoito', 'pipa') NOT NULL DEFAULT 'prato',
                 lados INT NOT NULL DEFAULT 6,
                 largura_cm DECIMAL(8, 2) NOT NULL DEFAULT 60.00,
                 altura_cm DECIMAL(8, 2) NOT NULL DEFAULT 15.00,
@@ -39,6 +39,13 @@ final class GaiolaPratoService
                 KEY idx_gaiola_prato_updated_at (updated_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
+        try {
+            $col = Db::connection()->query("SHOW COLUMNS FROM gaiola_prato_projects LIKE 'tipo'")->fetch();
+            if ($col && isset($col['Type']) && !str_contains((string) $col['Type'], 'pipa')) {
+                Db::connection()->exec("ALTER TABLE gaiola_prato_projects MODIFY COLUMN tipo ENUM('prato', 'gaiola', 'biscoito', 'pipa') NOT NULL DEFAULT 'prato'");
+            }
+        } catch (\Throwable $e) {
+        }
     }
 
     public function listByUserId(int $userId): array

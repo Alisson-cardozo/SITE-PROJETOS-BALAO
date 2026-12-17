@@ -1061,7 +1061,87 @@ export interface AdminAffiliateOverview {
   commissions: AdminAffiliateCommission[];
 }
 
-export type GaiolaPratoTipo = 'prato' | 'gaiola' | 'biscoito';
+export type GaiolaPratoTipo = 'prato' | 'gaiola' | 'biscoito' | 'pipa';
+
+export type PipaModelType = 'pipa' | 'raia' | 'peixinho';
+export type VaretaMaterial = 'bambu' | 'fibra';
+
+export interface PipaRodSpec {
+  material: VaretaMaterial;
+  thicknessMm: number;
+  lengthCm: number;
+}
+
+export interface PipaTaqueadoConfig {
+  cols: number;
+  rows: number;
+  cells: string[];
+  mirrorSymmetry: boolean;
+  showGrid: boolean;
+  showNumbers: boolean;
+  keepBicoSolid: boolean;
+  bicoColor: string;
+}
+
+export interface PipaArtworkOverlay {
+  sourceUrl: string;
+  originalDataUrl: string;
+  displayDataUrl: string;
+  styleMode: 'original' | 'vector_color' | 'vector_linear';
+  colorCount: number;
+  showContours: boolean;
+  outlineWidth: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  rotationDeg: number;
+  opacity: number;
+  palette: string[];
+  aspectRatio?: number;
+  vectorPaths?: Array<{ points: Array<[number, number]>; closed: boolean }>;
+}
+
+export interface PipaConfig {
+  modelType: PipaModelType;
+  presetId: string;
+  centralRod: PipaRodSpec;
+  topRod: PipaRodSpec;
+  topSpanCm: number;
+  topCurveCm: number;
+  bicoCm: number;
+  bottomRod: PipaRodSpec;
+  bottomSpanCm: number;
+  bottomCurveCm: number;
+  caixaCm: number;
+  tailCurveCm: number;
+  artMode: 'geometric' | 'taqueado';
+  mirrorSymmetry: boolean;
+  strokes: GaiolaPratoStroke[];
+  fills: GaiolaPratoFill[];
+  taqueado: PipaTaqueadoConfig;
+  artworkOverlay?: PipaArtworkOverlay | null;
+  baseColor: string;
+  strokeColor: string;
+  strokeWidth: number;
+  bainhaCm: number;
+  tacoSeamCm?: number;
+  paperOnlyBelowTopRod?: boolean;
+  showRodsInPreview: boolean;
+  showRabiolaPreview: boolean;
+  paperSheetSize?: '50x50' | '70x50';
+}
+
+export interface TaqueadoSurfaceGrid {
+  repeats: number;
+  tacosPorRep: number;
+  tacosAltura: number;
+  cells: string[];
+  showGrid?: boolean;
+  showNumbers?: boolean;
+  mirrorRepeats?: boolean;
+  mirrorWithinRep?: boolean;
+  cutoutEmpty?: boolean;
+}
 
 export interface BiscoitoCestoConfig {
   diametroBocaCm: number;
@@ -1070,7 +1150,19 @@ export interface BiscoitoCestoConfig {
   biscoitoRepeats: number;
   biscoitoBaseColor: string;
   biscoitoTopBaseColor?: string;
+  biscoitoVisible?: boolean;
+  biscoitoShape?: 'round' | 'polygon';
+  biscoitoSides?: number;
+  topArtMode?: 'geometric' | 'taqueado';
+  sideArtMode?: 'geometric' | 'taqueado';
+  cestoArtMode?: 'geometric' | 'taqueado';
+  topTaqueado?: TaqueadoSurfaceGrid;
+  sideTaqueado?: TaqueadoSurfaceGrid;
+  cestoTaqueado?: TaqueadoSurfaceGrid;
   cestoEnabled: boolean;
+  cestoShape?: 'round' | 'polygon' | 'pointed' | 'custom';
+  cestoSides?: number;
+  cestoPontaCm?: number;
   cestoTopDiametroCm: number;
   cestoBottomDiametroCm: number;
   cestoAlturaCm: number;
@@ -1110,6 +1202,8 @@ export interface GaiolaPratoStroke {
   radius?: number;
   /** Inverte o arco do meio-círculo. */
   flip?: boolean;
+  /** Estilo do traço: sólido, tracejado ou pontilhado. */
+  lineStyle?: 'solid' | 'dashed' | 'dotted';
 }
 
 export interface GaiolaPratoFill {
@@ -1120,6 +1214,15 @@ export interface GaiolaPratoFill {
   mirrorSector?: boolean;
   mirrorH?: boolean;
   mirrorV?: boolean;
+}
+
+export interface GaiolaPratoTaqueadoConfig {
+  pratoArtMode?: 'geometric' | 'taqueado';
+  sideArtMode?: 'geometric' | 'taqueado';
+  hatArtMode?: 'geometric' | 'taqueado';
+  pratoTaqueado?: TaqueadoSurfaceGrid;
+  sideTaqueado?: TaqueadoSurfaceGrid;
+  hatTaqueado?: TaqueadoSurfaceGrid;
 }
 
 export interface GaiolaPratoState {
@@ -1151,6 +1254,10 @@ export interface GaiolaPratoState {
   hatFills: GaiolaPratoFill[];
   /** Configuração extra quando tipo === 'biscoito' (Biscoito + Cesto em copo). */
   biscoitoConfig?: BiscoitoCestoConfig;
+  /** Configuração de Projeto Taqueado (tacos montados) para Prato, Lateral e Chapéu da Gaiola. */
+  taqueadoConfig?: GaiolaPratoTaqueadoConfig;
+  /** Configuração completa da aba Arte Artes e Pipa (Pipa, Raia, Peixinho). */
+  pipaConfig?: PipaConfig;
 }
 
 export interface GaiolaPratoProject {

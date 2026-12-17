@@ -17,6 +17,7 @@ import {
   clampPointToSurface,
   createDefaultBiscoitoConfig,
   getEffectiveInnerRatio,
+  getEffectivePolarSides,
   isPointInsideSurface,
   isSquareSurface,
   polarToCanvasPx,
@@ -57,6 +58,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   const [bucketRepeatSymmetry, setBucketRepeatSymmetry] = useState<boolean>(false);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
   const [halfCircleFlip, setHalfCircleFlip] = useState<boolean>(false);
+  const [lineStyle, setLineStyle] = useState<'solid' | 'dashed' | 'dotted'>('solid');
 
   const [pendingPts, setPendingPts] = useState<Array<[number, number]>>([]);
   const [hoverPt, setHoverPt] = useState<[number, number] | null>(null);
@@ -68,7 +70,8 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const isSq = isSquareSurface(surface);
-  const effectiveSides = state.sides >= 24 ? 12 : Math.max(3, state.sides || 12);
+  const polarSides = getEffectivePolarSides(state, surface);
+  const effectiveSides = polarSides >= 24 ? 12 : Math.max(3, polarSides || 12);
   const cfg = state.biscoitoConfig ?? createDefaultBiscoitoConfig();
   const baseColor =
     surface === 'cesto_cup'
@@ -129,7 +132,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   const resolveNormalizedPoint = useCallback(
     (clientX: number, clientY: number, forceSnap?: boolean): [number, number] => {
       const raw = getRawNormalizedPoint(clientX, clientY);
-      const clamped = clampPointToSurface(raw, surface, state.sides);
+      const clamped = clampPointToSurface(raw, surface, polarSides);
 
       const useSnap = forceSnap ?? (snapEnabled && tool !== 'freehand' && tool !== 'bucket');
       if (!useSnap) return clamped;
@@ -145,7 +148,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
       }
       return best ?? clamped;
     },
-    [getRawNormalizedPoint, surface, state.sides, snapEnabled, tool, snapPoints]
+    [getRawNormalizedPoint, surface, polarSides, snapEnabled, tool, snapPoints]
   );
 
   // Redesenha canvas principal + snap + preview ao vivo + tira de repeticao
@@ -216,6 +219,8 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
       ctx.lineWidth = Math.max(2, state.strokeWidth * (CANVAS_SIZE / 420));
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      if (lineStyle === 'dashed') ctx.setLineDash([8, 6]);
+      else if (lineStyle === 'dotted') ctx.setLineDash([1.5, 7]);
       ctx.beginPath();
       const f0 = toCanvasPx(freehandPts[0]);
       ctx.moveTo(f0[0], f0[1]);
@@ -230,7 +235,11 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     if (isSq && stripCanvasRef.current) {
       const n = Math.max(2, Math.min(24, Math.round(repeats || 8)));
       const tileCanvas = document.createElement('canvas');
-      renderGaiolaPratoSurface(tileCanvas, surface, state, 140, { omitGridHelpers: true });
+      const isCustomCesto = surface === 'cesto_cup' && cfg.cestoShape === 'custom';
+      renderGaiolaPratoSurface(tileCanvas, surface, state, 140, {
+        omitGridHelpers: true,
+        transparentOutside: isCustomCesto,
+      });
       const strip = stripCanvasRef.current;
       const tileW = Math.max(46, Math.round(620 / n));
       const tileH = 82;
@@ -247,7 +256,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         }
       }
     }
-  }, [surface, isSq, state, repeats, snapEnabled, snapPoints, toCanvasPx, tool, hoverPt, pendingPts, freehandPts]);
+  }, [surface, isSq, state, repeats, snapEnabled, snapPoints, toCanvasPx, tool, hoverPt, pendingPts, freehandPts, lineStyle]);
 
   const updateSurfaceStrokesAndFills = (
     prev: GaiolaPratoState,
@@ -335,10 +344,10 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
     const raw = getRawNormalizedPoint(e.clientX, e.clientY);
-    if ((tool === 'bucket' || tool === 'freehand' || tool === 'dot') && !isPointInsideSurface(raw, surface, state.sides)) {
+    if ((tool === 'bucket' || tool === 'freehand' || tool === 'dot') && !isPointInsideSurface(raw, surface, polarSides)) {
       return;
     }
-    const clamped = clampPointToSurface(raw, surface, state.sides);
+    const clamped = clampPointToSurface(raw, surface, polarSides);
 
     if (tool === 'freehand') {
       drawingFreehandRef.current = true;
@@ -385,6 +394,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         radius: 0.085,
         color: state.strokeColor,
         width: state.strokeWidth,
+        lineStyle,
         ...symProps,
       });
       return;
@@ -408,6 +418,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         color: state.strokeColor,
         width: state.strokeWidth,
         flip: halfCircleFlip,
+        lineStyle,
         ...symProps,
       });
       setPendingPts([]);
@@ -425,6 +436,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
       points: [pendingPts[0], pendingPts[1], pt],
       color: state.strokeColor,
       width: state.strokeWidth,
+      lineStyle,
       ...symProps,
     });
     setPendingPts([]);
@@ -435,7 +447,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     setHoverPt(pt);
 
     if (drawingFreehandRef.current && tool === 'freehand') {
-      const clamped = clampPointToSurface(getRawNormalizedPoint(e.clientX, e.clientY), surface, state.sides);
+      const clamped = clampPointToSurface(getRawNormalizedPoint(e.clientX, e.clientY), surface, polarSides);
       setFreehandPts((prev) => {
         if (prev.length === 0) return [clamped];
         const last = prev[prev.length - 1];
@@ -455,6 +467,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         points: freehandPts,
         color: state.strokeColor,
         width: state.strokeWidth,
+        lineStyle,
         radialSymmetry: !isSq ? radialSymmetry : false,
         mirrorSector: !isSq ? mirrorSector : false,
         mirrorH: isSq ? mirrorH : false,
@@ -480,7 +493,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   const applyPolarPreset = (preset: PolarPresetId) => {
     const strokes = buildPratoPresetStrokes(
       preset,
-      state.sides,
+      polarSides,
       innerRatio,
       state.strokeColor,
       state.strokeWidth
@@ -509,7 +522,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
       });
       return;
     }
-    const built = buildColoredPolarModel(modelId as ColoredPolarModelId, state.sides, innerRatio, state.strokeWidth);
+    const built = buildColoredPolarModel(modelId as ColoredPolarModelId, polarSides, innerRatio, state.strokeWidth);
     commitState((prev) => {
       const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
       return updateSurfaceStrokesAndFills(
@@ -544,8 +557,8 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 1.15fr) minmax(240px, 0.85fr)', gap: '16px', alignItems: 'start', width: '100%' }}>
-      {/* Esquerda: Barra de ferramentas + Canvas */}
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'start', width: '100%' }}>
+      {/* Esquerda: Barra de ferramentas + Estilo do Traco + Canvas */}
       <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px' }}>
         <div style={{ marginBottom: '10px' }}>
           <div style={{ fontSize: '0.98rem', fontWeight: 700, color: '#f8fafc' }}>{title}</div>
@@ -618,6 +631,39 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
           >
             Limpar
           </button>
+        </div>
+
+        {/* Estilo do traço: Sólido vs Pontilhado */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginBottom: '10px', background: '#020617', padding: '6px 8px', borderRadius: '8px', border: '1px solid #1e293b' }}>
+          <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#94a3b8', marginRight: 2 }}>
+            Estilo do traço:
+          </span>
+          {(
+            [
+              ['solid', 'Sólido (───)'],
+              ['dashed', 'Pontilhado (- - -)'],
+              ['dotted', 'Pontilhado (• • •)'],
+            ] as const
+          ).map(([stId, stLabel]) => (
+            <button
+              key={stId}
+              type="button"
+              data-testid={`biscoito-linestyle-${stId}`}
+              onClick={() => setLineStyle(stId)}
+              style={{
+                padding: '4px 9px',
+                borderRadius: '6px',
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                border: lineStyle === stId ? '1px solid #38bdf8' : '1px solid #334155',
+                background: lineStyle === stId ? '#0c4a6e' : '#0f172a',
+                color: lineStyle === stId ? '#e0f2fe' : '#cbd5e1',
+              }}
+            >
+              {stLabel}
+            </button>
+          ))}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'center', background: '#020617', padding: '10px', borderRadius: '10px', border: '1px solid #1e293b' }}>

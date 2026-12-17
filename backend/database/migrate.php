@@ -699,8 +699,8 @@ try {
         KEY idx_gaiola_prato_updated_at (updated_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     $colTipoGp = $pdo->query("SHOW COLUMNS FROM gaiola_prato_projects LIKE 'tipo'")->fetch();
-    if ($colTipoGp && isset($colTipoGp['Type']) && !str_contains((string) $colTipoGp['Type'], 'biscoito')) {
-        $pdo->exec("ALTER TABLE gaiola_prato_projects MODIFY COLUMN tipo ENUM('prato', 'gaiola', 'biscoito') NOT NULL DEFAULT 'prato'");
+    if ($colTipoGp && isset($colTipoGp['Type']) && !str_contains((string) $colTipoGp['Type'], 'pipa')) {
+        $pdo->exec("ALTER TABLE gaiola_prato_projects MODIFY COLUMN tipo ENUM('prato', 'gaiola', 'biscoito', 'pipa') NOT NULL DEFAULT 'prato'");
     }
     echo "Tabela gaiola_prato_projects aplicada.\n";
 } catch (Throwable $e) {

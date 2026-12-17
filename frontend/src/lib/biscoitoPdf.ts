@@ -1,7 +1,13 @@
 import { jsPDF } from 'jspdf';
-import type { GaiolaPratoState } from '../types';
-import { renderGaiolaPratoSurface, strokeToPolylines } from './gaiolaPratoEngine';
-import { drawPdfWatermark } from './pdfDrawHelpers';
+import type { GaiolaPratoState, GaiolaPratoStroke } from '../types';
+import {
+  getOrCreateTaqueadoGrid,
+  isTaqueadoActiveForSurface,
+  renderTaqueadoSurfaceToCanvas,
+  summarizeTaqueadoColors,
+} from './biscoitoTaqueadoEngine';
+import { getCestoPointTipRatio, getEffectivePolarSides, renderGaiolaPratoSurface, strokeToPolylines } from './gaiolaPratoEngine';
+import { drawPdfWatermark, hexToRgb } from './pdfDrawHelpers';
 
 export interface BiscoitoPdfOptions {
   nome: string;
@@ -13,6 +19,7 @@ export interface BiscoitoPdfOptions {
   areaTotalCm2: number;
   tacoCm?: number;
   bainhaCm?: number;
+  tacoSeamCm?: number;
   watermarkDataUrl?: string | null;
   designState?: GaiolaPratoState | null;
   cestoEnabled?: boolean;
@@ -33,6 +40,116 @@ function fmtCm(val: number): string {
 
 function setDash(doc: jsPDF, pattern: number[]) {
   (doc as unknown as { setLineDashPattern?: (p: number[], ph: number) => void }).setLineDashPattern?.(pattern, 0);
+}
+
+function applyStrokeStylePdf(doc: jsPDF, lineStyle?: GaiolaPratoStroke['lineStyle']) {
+  if (lineStyle === 'dashed') setDash(doc, [0.28, 0.18]);
+  else if (lineStyle === 'dotted') setDash(doc, [0.06, 0.16]);
+  else setDash(doc, []);
+}
+
+function buildPolygonLoopPdf(cx: number, cy: number, sides: number, radius: number): Array<[number, number]> {
+  const n = Math.max(3, Math.round(sides));
+  const pts: Array<[number, number]> = [];
+  for (let i = 0; i < n; i += 1) {
+    // Rotacao +0.5/n deixa o quadrado (4 lados) plano na horizontal/vertical
+    const ang = ((i + 0.5) / n) * Math.PI * 2 - Math.PI / 2;
+    pts.push([cx + Math.cos(ang) * radius, cy + Math.sin(ang) * radius]);
+  }
+  return pts;
+}
+
+function strokeLoopPdf(doc: jsPDF, pts: Array<[number, number]>) {
+  for (let i = 0; i < pts.length; i += 1) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    doc.line(a[0], a[1], b[0], b[1]);
+  }
+}
+
+function drawBottomPiecePdf(params: {
+  doc: jsPDF;
+  cx: number;
+  cy: number;
+  isRound: boolean;
+  sides: number;
+  sideWidthCm: number;
+  roundRadiusCm: number;
+  tacoCm: number;
+  bainhaCm: number;
+  labelPrefix?: string;
+}) {
+  const { doc, cx, cy, isRound, sides, sideWidthCm, roundRadiusCm, tacoCm, bainhaCm, labelPrefix = 'Fundo do Cesto' } = params;
+  const n = Math.max(3, Math.round(sides));
+
+  if (isRound) {
+    doc.setLineWidth(0.02);
+    doc.setDrawColor(6, 182, 212);
+    for (let x = cx - roundRadiusCm; x <= cx + roundRadiusCm; x += tacoCm) doc.line(x, cy - roundRadiusCm, x, cy + roundRadiusCm);
+    for (let y = cy - roundRadiusCm; y <= cy + roundRadiusCm; y += tacoCm) doc.line(cx - roundRadiusCm, y, cx + roundRadiusCm, y);
+    if (bainhaCm > 0) {
+      setDash(doc, [0.24, 0.18]);
+      doc.setDrawColor(...HEM_COLOR);
+      doc.setLineWidth(0.045);
+      doc.circle(cx, cy, roundRadiusCm, 'S');
+      setDash(doc, []);
+      doc.setDrawColor(...CUT_COLOR);
+      doc.setLineWidth(0.07);
+      doc.circle(cx, cy, roundRadiusCm + bainhaCm, 'S');
+    } else {
+      doc.setDrawColor(...CUT_COLOR);
+      doc.setLineWidth(0.07);
+      doc.circle(cx, cy, roundRadiusCm, 'S');
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`${labelPrefix} Redondo Ø ${fmtCm(roundRadiusCm * 2)} (+ Bainha ${fmtCm(bainhaCm)})`, cx, cy + roundRadiusCm + bainhaCm + 1.1, { align: 'center' });
+    return;
+  }
+
+  // Poligono regular cujo lado = sideWidthCm (para 4 lados: quadrado perfeito de lado sideWidthCm!)
+  const circumR = Math.max(2, sideWidthCm / (2 * Math.sin(Math.PI / n)));
+  const apothem = circumR * Math.cos(Math.PI / n);
+  const cutCircumR = circumR + (bainhaCm > 0 ? bainhaCm / Math.cos(Math.PI / n) : 0);
+  const outerExtentY = n === 4 ? apothem : circumR;
+
+  // Grade quadriculada de tacos dentro da largura util
+  doc.setLineWidth(0.02);
+  doc.setDrawColor(6, 182, 212);
+  const gridHalf = n === 4 ? apothem : apothem;
+  for (let x = cx - gridHalf; x <= cx + gridHalf + 0.01; x += tacoCm) {
+    doc.line(x, cy - gridHalf, x, cy + gridHalf);
+  }
+  for (let y = cy - gridHalf; y <= cy + gridHalf + 0.01; y += tacoCm) {
+    doc.line(cx - gridHalf, y, cx + gridHalf, y);
+  }
+
+  const innerPts = buildPolygonLoopPdf(cx, cy, n, circumR);
+  if (bainhaCm > 0) {
+    setDash(doc, [0.24, 0.18]);
+    doc.setDrawColor(...HEM_COLOR);
+    doc.setLineWidth(0.045);
+    strokeLoopPdf(doc, innerPts);
+    setDash(doc, []);
+
+    const outerPts = buildPolygonLoopPdf(cx, cy, n, cutCircumR);
+    doc.setDrawColor(...CUT_COLOR);
+    doc.setLineWidth(0.07);
+    strokeLoopPdf(doc, outerPts);
+  } else {
+    doc.setDrawColor(...CUT_COLOR);
+    doc.setLineWidth(0.07);
+    strokeLoopPdf(doc, innerPts);
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(30, 41, 59);
+  const desc = n === 4
+    ? `${labelPrefix} Quadrado (${fmtCm(sideWidthCm)} × ${fmtCm(sideWidthCm)}) + Bainha ${fmtCm(bainhaCm)}`
+    : `${labelPrefix} ${n} Lados (lado ${fmtCm(sideWidthCm)}) + Bainha ${fmtCm(bainhaCm)}`;
+  doc.text(desc, cx, cy + outerExtentY + bainhaCm + 1.1, { align: 'center' });
 }
 
 function drawRulerH(
@@ -263,33 +380,48 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
   const c1x = p1W / 2;
   const c1y = mCm + rCutExtCm + 0.8;
 
+  const isTopTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'prato'));
   const hasTopDraw = Boolean(
     designState &&
-      (designState.pratoStrokes.length > 0 ||
+      (isTopTaqueado ||
+        designState.pratoStrokes.length > 0 ||
         designState.pratoFills.length > 0 ||
         (designState.biscoitoConfig?.biscoitoTopBaseColor &&
           designState.biscoitoConfig.biscoitoTopBaseColor !== '#1e293b'))
   );
   if (designState && hasTopDraw) {
-    if (!designState.vectorOnly) {
+    if (isTopTaqueado) {
       const topImg = document.createElement('canvas');
-      renderGaiolaPratoSurface(topImg, 'prato', designState, 900, { transparentOutside: true, omitGridHelpers: true });
+      const grid = getOrCreateTaqueadoGrid(designState, 'prato');
+      renderTaqueadoSurfaceToCanvas(topImg, 'prato', designState, 900, 900, {
+        transparentOutside: true,
+        omitGridHelpers: grid.showGrid === false,
+      });
       const drawR = rExtCm / 0.94;
       doc.addImage(topImg.toDataURL('image/png'), 'PNG', c1x - drawR, c1y - drawR, drawR * 2, drawR * 2);
-    }
-    for (const stroke of designState.pratoStrokes) {
-      doc.setDrawColor(designState.vectorOnly ? '#000000' : stroke.color || '#111827');
-      doc.setLineWidth(Math.max(0.03, stroke.width * 0.015));
-      for (const poly of strokeToPolylines(stroke, 'prato', designState.sides)) {
-        for (let i = 1; i < poly.length; i += 1) {
-          doc.line(
-            c1x + poly[i - 1][0] * rExtCm,
-            c1y + poly[i - 1][1] * rExtCm,
-            c1x + poly[i][0] * rExtCm,
-            c1y + poly[i][1] * rExtCm
-          );
+    } else {
+      if (!designState.vectorOnly) {
+        const topImg = document.createElement('canvas');
+        renderGaiolaPratoSurface(topImg, 'prato', designState, 900, { transparentOutside: true, omitGridHelpers: true });
+        const drawR = rExtCm / 0.94;
+        doc.addImage(topImg.toDataURL('image/png'), 'PNG', c1x - drawR, c1y - drawR, drawR * 2, drawR * 2);
+      }
+      for (const stroke of designState.pratoStrokes) {
+        doc.setDrawColor(designState.vectorOnly ? '#000000' : stroke.color || '#111827');
+        doc.setLineWidth(Math.max(0.03, stroke.width * 0.015));
+        applyStrokeStylePdf(doc, stroke.lineStyle);
+        for (const poly of strokeToPolylines(stroke, 'prato', getEffectivePolarSides(designState, 'prato'))) {
+          for (let i = 1; i < poly.length; i += 1) {
+            doc.line(
+              c1x + poly[i - 1][0] * rExtCm,
+              c1y + poly[i - 1][1] * rExtCm,
+              c1x + poly[i][0] * rExtCm,
+              c1y + poly[i][1] * rExtCm
+            );
+          }
         }
       }
+      setDash(doc, []);
     }
   }
 
@@ -447,36 +579,60 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
   const r3y = mCm + bainhaCm + 0.8;
   const tileW = pCm / biscoitoRepeats;
 
+  const isSideTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'gaiola_side'));
   const hasSideDraw = Boolean(
     designState &&
-      (designState.sideStrokes.length > 0 ||
+      (isSideTaqueado ||
+        designState.sideStrokes.length > 0 ||
         designState.sideFills.length > 0 ||
         (designState.biscoitoConfig && designState.biscoitoConfig.biscoitoBaseColor !== '#1e293b'))
   );
 
   if (designState && hasSideDraw) {
-    const tileImg = !designState.vectorOnly ? document.createElement('canvas') : null;
-    if (tileImg) {
-      renderGaiolaPratoSurface(tileImg, 'gaiola_side', designState, 600, { omitGridHelpers: true });
-    }
-    for (let s = 0; s < biscoitoRepeats; s += 1) {
-      const tx = r3x + s * tileW;
-      if (tileImg) {
-        doc.addImage(tileImg.toDataURL('image/png'), 'PNG', tx, r3y, tileW, hCm);
-      }
-      for (const stroke of designState.sideStrokes) {
-        doc.setDrawColor(designState.vectorOnly ? '#000000' : stroke.color || '#111827');
-        doc.setLineWidth(Math.max(0.025, stroke.width * 0.015));
-        for (const poly of strokeToPolylines(stroke, 'gaiola_side', designState.sides)) {
-          for (let i = 1; i < poly.length; i += 1) {
-            doc.line(
-              tx + poly[i - 1][0] * tileW,
-              r3y + (1 - poly[i - 1][1]) * hCm,
-              tx + poly[i][0] * tileW,
-              r3y + (1 - poly[i][1]) * hCm
-            );
+    if (isSideTaqueado) {
+      const sideGrid = getOrCreateTaqueadoGrid(designState, 'gaiola_side');
+      const totalCols = Math.max(1, sideGrid.repeats * sideGrid.tacosPorRep);
+      const cellW = pCm / totalCols;
+      const cellH = hCm / Math.max(1, sideGrid.tacosAltura);
+      for (let r = 0; r < sideGrid.tacosAltura; r += 1) {
+        for (let c = 0; c < totalCols; c += 1) {
+          const hex = sideGrid.cells[r * totalCols + c];
+          if (!hex && sideGrid.cutoutEmpty) continue;
+          doc.setFillColor(...hexToRgb(hex || '#ffffff'));
+          doc.rect(r3x + c * cellW, r3y + r * cellH, cellW, cellH, 'F');
+          if (sideGrid.showGrid !== false) {
+            doc.setDrawColor(148, 163, 184);
+            doc.setLineWidth(0.012);
+            doc.rect(r3x + c * cellW, r3y + r * cellH, cellW, cellH, 'S');
           }
         }
+      }
+    } else {
+      const tileImg = !designState.vectorOnly ? document.createElement('canvas') : null;
+      if (tileImg) {
+        renderGaiolaPratoSurface(tileImg, 'gaiola_side', designState, 600, { omitGridHelpers: true });
+      }
+      for (let s = 0; s < biscoitoRepeats; s += 1) {
+        const tx = r3x + s * tileW;
+        if (tileImg) {
+          doc.addImage(tileImg.toDataURL('image/png'), 'PNG', tx, r3y, tileW, hCm);
+        }
+        for (const stroke of designState.sideStrokes) {
+          doc.setDrawColor(designState.vectorOnly ? '#000000' : stroke.color || '#111827');
+          doc.setLineWidth(Math.max(0.025, stroke.width * 0.015));
+          applyStrokeStylePdf(doc, stroke.lineStyle);
+          for (const poly of strokeToPolylines(stroke, 'gaiola_side', designState.sides)) {
+            for (let i = 1; i < poly.length; i += 1) {
+              doc.line(
+                tx + poly[i - 1][0] * tileW,
+                r3y + (1 - poly[i - 1][1]) * hCm,
+                tx + poly[i][0] * tileW,
+                r3y + (1 - poly[i][1]) * hCm
+              );
+            }
+          }
+        }
+        setDash(doc, []);
       }
     }
   }
@@ -585,6 +741,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
       for (const stroke of designState.sideStrokes) {
         doc.setDrawColor(designState.vectorOnly ? '#000000' : stroke.color || '#111827');
         doc.setLineWidth(Math.max(0.03, stroke.width * 0.015));
+        applyStrokeStylePdf(doc, stroke.lineStyle);
         for (const poly of strokeToPolylines(stroke, 'gaiola_side', designState.sides)) {
           for (let i = 1; i < poly.length; i += 1) {
             doc.line(
@@ -596,6 +753,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
           }
         }
       }
+      setDash(doc, []);
     }
     if (bainhaCm > 0) {
       setDash(doc, [0.25, 0.18]);
@@ -616,57 +774,136 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
       drawRulerH(doc, u1x - bainhaCm, u1x + tileW + bainhaCm, u1y + hCm + bainhaCm + 2.3, `${fmtCm(tileW + bainhaCm * 2)} (Corte c/ bainha)`, RULER_CUT_RGB);
     }
 
-    // 4B. Unidade Gomo do Cesto de Golfier (Trapezio c/ Bainha)
+    // 4B. Unidade Gomo do Cesto de Golfier (Trapezio ou Pontas Agudas c/ Bainha)
     const u2x = u1x + tileW + bainhaCm * 2 + 5.0;
     const u2y = 2.8 + bainhaCm;
-    const tl = mapTrapPt(u2x, u2y, 0, 1);
-    const tr = mapTrapPt(u2x, u2y, 1, 1);
+    const cestoShape = designState?.biscoitoConfig?.cestoShape ?? 'round';
+    const cTipRatio = getCestoPointTipRatio(designState?.biscoitoConfig);
+    const tl = mapTrapPt(u2x, u2y, 0, cestoShape === 'pointed' ? 1 - cTipRatio : 1);
+    const tPeak = mapTrapPt(u2x, u2y, 0.5, 1);
+    const tr = mapTrapPt(u2x, u2y, 1, cestoShape === 'pointed' ? 1 - cTipRatio : 1);
     const br = mapTrapPt(u2x, u2y, 1, 0);
     const bl = mapTrapPt(u2x, u2y, 0, 0);
 
-    const cestoStrokes = designState?.biscoitoConfig?.cestoStrokes ?? [];
-    for (const stroke of cestoStrokes) {
-      doc.setDrawColor(designState?.vectorOnly ? '#000000' : stroke.color || '#111827');
-      doc.setLineWidth(Math.max(0.03, stroke.width * 0.015));
-      for (const poly of strokeToPolylines(stroke, 'cesto_cup', designState?.sides ?? 8)) {
-        for (let i = 1; i < poly.length; i += 1) {
-          const pA = mapTrapPt(u2x, u2y, poly[i - 1][0], poly[i - 1][1]);
-          const pB = mapTrapPt(u2x, u2y, poly[i][0], poly[i][1]);
-          doc.line(pA[0], pA[1], pB[0], pB[1]);
+    const isCestoTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'cesto_cup'));
+    const cestoTaqueadoGrid = isCestoTaqueado && designState ? getOrCreateTaqueadoGrid(designState, 'cesto_cup') : null;
+    const drawCestoTaqueadoTrapTile = (gx: number, gy: number, tileIdx: number) => {
+      if (!cestoTaqueadoGrid) return;
+      const totalCols = Math.max(1, cestoTaqueadoGrid.repeats * cestoTaqueadoGrid.tacosPorRep);
+      const colOffset = (tileIdx % cestoTaqueadoGrid.repeats) * cestoTaqueadoGrid.tacosPorRep;
+      const rows = Math.max(1, cestoTaqueadoGrid.tacosAltura);
+      const cols = Math.max(1, cestoTaqueadoGrid.tacosPorRep);
+      for (let r = 0; r < rows; r += 1) {
+        const v1 = 1 - r / rows;
+        const v0 = 1 - (r + 1) / rows;
+        for (let c = 0; c < cols; c += 1) {
+          const hex = cestoTaqueadoGrid.cells[r * totalCols + (colOffset + c)];
+          if (!hex && cestoTaqueadoGrid.cutoutEmpty) continue;
+          const u0 = c / cols;
+          const u1 = (c + 1) / cols;
+          const pTL = mapTrapPt(gx, gy, u0, v1);
+          const pTR = mapTrapPt(gx, gy, u1, v1);
+          const pBR = mapTrapPt(gx, gy, u1, v0);
+          const pBL = mapTrapPt(gx, gy, u0, v0);
+          doc.setFillColor(...hexToRgb(hex || '#ffffff'));
+          doc.lines(
+            [
+              [pTR[0] - pTL[0], pTR[1] - pTL[1]],
+              [pBR[0] - pTR[0], pBR[1] - pTR[1]],
+              [pBL[0] - pBR[0], pBL[1] - pBR[1]],
+              [pTL[0] - pBL[0], pTL[1] - pBL[1]],
+            ],
+            pTL[0],
+            pTL[1],
+            [1, 1],
+            cestoTaqueadoGrid.showGrid !== false ? 'FD' : 'F',
+            true
+          );
         }
       }
+    };
+
+    const cestoStrokes = designState?.biscoitoConfig?.cestoStrokes ?? [];
+    const cestoFills = designState?.biscoitoConfig?.cestoFills ?? [];
+    const hasCustomCestoImg = Boolean(
+      !isCestoTaqueado &&
+        designState &&
+        (cestoFills.length > 0 || cestoShape === 'custom') &&
+        !designState.vectorOnly &&
+        (cestoStrokes.length > 0 || cestoFills.length > 0)
+    );
+    const cestoCutoutDataUrl = hasCustomCestoImg
+      ? (() => {
+          const cImg = document.createElement('canvas');
+          renderGaiolaPratoSurface(cImg, 'cesto_cup', designState!, 600, {
+            omitGridHelpers: true,
+            transparentOutside: cestoShape === 'custom',
+          });
+          return cImg.toDataURL('image/png');
+        })()
+      : null;
+    if (isCestoTaqueado) {
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.012);
+      drawCestoTaqueadoTrapTile(u2x, u2y, 0);
+    } else {
+      if (cestoCutoutDataUrl) {
+        doc.addImage(cestoCutoutDataUrl, 'PNG', u2x, u2y, gomoTopW, cH);
+      }
+      for (const stroke of cestoStrokes) {
+        doc.setDrawColor(designState?.vectorOnly ? '#000000' : stroke.color || '#111827');
+        doc.setLineWidth(Math.max(0.03, stroke.width * 0.015));
+        applyStrokeStylePdf(doc, stroke.lineStyle);
+        for (const poly of strokeToPolylines(stroke, 'cesto_cup', designState?.sides ?? 8)) {
+          for (let i = 1; i < poly.length; i += 1) {
+            const pA = mapTrapPt(u2x, u2y, poly[i - 1][0], poly[i - 1][1]);
+            const pB = mapTrapPt(u2x, u2y, poly[i][0], poly[i][1]);
+            doc.line(pA[0], pA[1], pB[0], pB[1]);
+          }
+        }
+      }
+      setDash(doc, []);
     }
+
+    const gomoPolyPts: Array<[number, number]> =
+      cestoShape === 'pointed' ? [tl, tPeak, tr, br, bl] : [tl, tr, br, bl];
+    const drawLoopPts = (pts: Array<[number, number]>) => {
+      for (let i = 0; i < pts.length; i += 1) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        doc.line(a[0], a[1], b[0], b[1]);
+      }
+    };
 
     if (bainhaCm > 0) {
       setDash(doc, [0.25, 0.18]);
       doc.setDrawColor(...HEM_COLOR);
       doc.setLineWidth(0.04);
-      doc.line(tl[0], tl[1], tr[0], tr[1]);
-      doc.line(tr[0], tr[1], br[0], br[1]);
-      doc.line(br[0], br[1], bl[0], bl[1]);
-      doc.line(bl[0], bl[1], tl[0], tl[1]);
+      drawLoopPts(gomoPolyPts);
       setDash(doc, []);
 
       doc.setDrawColor(...CUT_COLOR);
       doc.setLineWidth(0.07);
-      const cutPoly: Array<[number, number]> = [
-        [tl[0] - bainhaCm, tl[1] - bainhaCm],
-        [tr[0] + bainhaCm, tr[1] - bainhaCm],
-        [br[0] + bainhaCm, br[1] + bainhaCm],
-        [bl[0] - bainhaCm, bl[1] + bainhaCm],
-      ];
-      for (let i = 0; i < 4; i += 1) {
-        const a = cutPoly[i];
-        const b = cutPoly[(i + 1) % 4];
-        doc.line(a[0], a[1], b[0], b[1]);
-      }
+      const cutPoly: Array<[number, number]> =
+        cestoShape === 'pointed'
+          ? [
+              [tl[0] - bainhaCm, tl[1] - bainhaCm],
+              [tPeak[0], tPeak[1] - bainhaCm],
+              [tr[0] + bainhaCm, tr[1] - bainhaCm],
+              [br[0] + bainhaCm, br[1] + bainhaCm],
+              [bl[0] - bainhaCm, bl[1] + bainhaCm],
+            ]
+          : [
+              [tl[0] - bainhaCm, tl[1] - bainhaCm],
+              [tr[0] + bainhaCm, tr[1] - bainhaCm],
+              [br[0] + bainhaCm, br[1] + bainhaCm],
+              [bl[0] - bainhaCm, bl[1] + bainhaCm],
+            ];
+      drawLoopPts(cutPoly);
     } else {
       doc.setDrawColor(...CUT_COLOR);
       doc.setLineWidth(0.07);
-      doc.line(tl[0], tl[1], tr[0], tr[1]);
-      doc.line(tr[0], tr[1], br[0], br[1]);
-      doc.line(br[0], br[1], bl[0], bl[1]);
-      doc.line(bl[0], bl[1], tl[0], tl[1]);
+      drawLoopPts(gomoPolyPts);
     }
     drawRulerH(doc, tl[0], tr[0], u2y + cH + bainhaCm + 1.1, `${fmtCm(gomoTopW)} topo / ${fmtCm(gomoBotW)} base`, RULER_UTIL_RGB);
     if (bainhaCm > 0) {
@@ -683,7 +920,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
     doc.setFontSize(9.5);
     doc.setTextColor(30, 41, 59);
     doc.text(
-      `PLOTTER 1:1 — PARTE 4: CESTO DE GOLFIER COPO (${cRep} gomos + Fundo Ø ${cBotD.toFixed(1)}cm) | BAINHA: ${bainhaCm} CM`,
+      `PLOTTER 1:1 — PARTE 4: CESTO DE GOLFIER (${cestoShape === 'pointed' ? 'PONTAS AGUDAS · ' : cestoShape === 'polygon' ? 'POLIGONAL · ' : ''}${cRep} gomos + Fundo Ø ${cBotD.toFixed(1)}cm) | BAINHA: ${bainhaCm} CM`,
       mCm,
       1.2
     );
@@ -693,27 +930,44 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
 
     for (let s = 0; s < cRep; s += 1) {
       const gx = cxStrip + s * gomoTopW;
-      const gtl = mapTrapPt(gx, cyStrip, 0, 1);
-      const gtr = mapTrapPt(gx, cyStrip, 1, 1);
+      const gtl = mapTrapPt(gx, cyStrip, 0, cestoShape === 'pointed' ? 1 - cTipRatio : 1);
+      const gtPeak = mapTrapPt(gx, cyStrip, 0.5, 1);
+      const gtr = mapTrapPt(gx, cyStrip, 1, cestoShape === 'pointed' ? 1 - cTipRatio : 1);
       const gbr = mapTrapPt(gx, cyStrip, 1, 0);
       const gbl = mapTrapPt(gx, cyStrip, 0, 0);
 
-      for (const stroke of cestoStrokes) {
-        doc.setDrawColor(designState?.vectorOnly ? '#000000' : stroke.color || '#111827');
-        doc.setLineWidth(Math.max(0.025, stroke.width * 0.015));
-        for (const poly of strokeToPolylines(stroke, 'cesto_cup', designState?.sides ?? 8)) {
-          for (let i = 1; i < poly.length; i += 1) {
-            const pA = mapTrapPt(gx, cyStrip, poly[i - 1][0], poly[i - 1][1]);
-            const pB = mapTrapPt(gx, cyStrip, poly[i][0], poly[i][1]);
-            doc.line(pA[0], pA[1], pB[0], pB[1]);
+      if (isCestoTaqueado) {
+        doc.setDrawColor(148, 163, 184);
+        doc.setLineWidth(0.012);
+        drawCestoTaqueadoTrapTile(gx, cyStrip, s);
+      } else {
+        if (cestoCutoutDataUrl) {
+          doc.addImage(cestoCutoutDataUrl, 'PNG', gx, cyStrip, gomoTopW, cH);
+        }
+        for (const stroke of cestoStrokes) {
+          doc.setDrawColor(designState?.vectorOnly ? '#000000' : stroke.color || '#111827');
+          doc.setLineWidth(Math.max(0.025, stroke.width * 0.015));
+          applyStrokeStylePdf(doc, stroke.lineStyle);
+          for (const poly of strokeToPolylines(stroke, 'cesto_cup', designState?.sides ?? 8)) {
+            for (let i = 1; i < poly.length; i += 1) {
+              const pA = mapTrapPt(gx, cyStrip, poly[i - 1][0], poly[i - 1][1]);
+              const pB = mapTrapPt(gx, cyStrip, poly[i][0], poly[i][1]);
+              doc.line(pA[0], pA[1], pB[0], pB[1]);
+            }
           }
         }
+        setDash(doc, []);
       }
 
       doc.setDrawColor(...HEM_COLOR);
       doc.setLineWidth(0.035);
       setDash(doc, [0.22, 0.16]);
-      doc.line(gtl[0], gtl[1], gtr[0], gtr[1]);
+      if (cestoShape === 'pointed') {
+        doc.line(gtl[0], gtl[1], gtPeak[0], gtPeak[1]);
+        doc.line(gtPeak[0], gtPeak[1], gtr[0], gtr[1]);
+      } else {
+        doc.line(gtl[0], gtl[1], gtr[0], gtr[1]);
+      }
       doc.line(gtr[0], gtr[1], gbr[0], gbr[1]);
       doc.line(gbr[0], gbr[1], gbl[0], gbl[1]);
       doc.line(gbl[0], gbl[1], gtl[0], gtl[1]);
@@ -722,7 +976,12 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
       if (bainhaCm > 0) {
         doc.setDrawColor(...CUT_COLOR);
         doc.setLineWidth(0.06);
-        doc.line(gtl[0], gtl[1] - bainhaCm, gtr[0], gtr[1] - bainhaCm);
+        if (cestoShape === 'pointed') {
+          doc.line(gtl[0], gtl[1] - bainhaCm, gtPeak[0], gtPeak[1] - bainhaCm);
+          doc.line(gtPeak[0], gtPeak[1] - bainhaCm, gtr[0], gtr[1] - bainhaCm);
+        } else {
+          doc.line(gtl[0], gtl[1] - bainhaCm, gtr[0], gtr[1] - bainhaCm);
+        }
         doc.line(gbl[0], gbl[1] + bainhaCm, gbr[0], gbr[1] + bainhaCm);
         if (s === 0) doc.line(gtl[0] - bainhaCm, gtl[1] - bainhaCm, gbl[0] - bainhaCm, gbl[1] + bainhaCm);
         if (s === cRep - 1) doc.line(gtr[0] + bainhaCm, gtr[1] - bainhaCm, gbr[0] + bainhaCm, gbr[1] + bainhaCm);
@@ -731,28 +990,681 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
 
     drawRulerH(doc, cxStrip, cxStrip + cestoTotalStripW, cyStrip + cH + bainhaCm + 1.1, `${fmtCm(topPerim)} boca / ${fmtCm(botPerim)} base`, RULER_UTIL_RGB);
 
-    // Fundo Redondo do Cesto ao lado
+    // Fundo do Cesto ao lado (Redondo ou Quadrado/Poligonal conforme formato do Cesto)
+    const isCestoRound = cestoShape === 'round';
     const fundCx = cxStrip + cestoTotalStripW + bainhaCm * 2 + 3.5 + cBotR + bainhaCm;
     const fundCy = cyStrip + cBotR;
-    if (bainhaCm > 0) {
-      setDash(doc, [0.25, 0.18]);
-      doc.setDrawColor(...HEM_COLOR);
-      doc.setLineWidth(0.04);
-      doc.circle(fundCx, fundCy, cBotR, 'S');
-      setDash(doc, []);
-      doc.setDrawColor(...CUT_COLOR);
-      doc.setLineWidth(0.065);
-      doc.circle(fundCx, fundCy, cBotR + bainhaCm, 'S');
-    } else {
-      doc.setDrawColor(...CUT_COLOR);
-      doc.setLineWidth(0.065);
-      doc.circle(fundCx, fundCy, cBotR, 'S');
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(30, 41, 59);
-    doc.text(`Fundo do Cesto Ø ${fmtCm(cBotD)} (+ Bainha ${fmtCm(bainhaCm)})`, fundCx, fundCy + cBotR + bainhaCm + 1.1, { align: 'center' });
+    drawBottomPiecePdf({
+      doc,
+      cx: fundCx,
+      cy: fundCy,
+      isRound: isCestoRound,
+      sides: cRep,
+      sideWidthCm: gomoBotW,
+      roundRadiusCm: cBotR,
+      tacoCm,
+      bainhaCm,
+      labelPrefix: 'Fundo do Cesto',
+    });
   }
 
   return doc.output('blob');
+}
+
+/**
+ * Gera PDF do PROJETO para impressao em folha padrao A4 ou A3 (guia visual com mapa de tacos,
+ * repeticoes, medidas e tabela de cores para usar junto ao molde fisico).
+ */
+export function buildBiscoitoProjetoSheetPdf(
+  options: BiscoitoPdfOptions & { pageSize?: 'a4' | 'a3' }
+): Blob {
+  const pageSize = options.pageSize ?? 'a4';
+  const pageW = pageSize === 'a3' ? 29.7 : 21.0;
+  const pageH = pageSize === 'a3' ? 42.0 : 29.7;
+  const margin = 1.4;
+  const usableW = pageW - margin * 2;
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'cm',
+    format: [pageW, pageH],
+  });
+
+  const designState = options.designState;
+  const bCfg = designState?.biscoitoConfig;
+  const showBiscoito = bCfg?.biscoitoVisible !== false;
+  const cestoEnabled = Boolean(options.cestoEnabled && bCfg?.cestoEnabled !== false);
+  const scaleFactor = pageSize === 'a3' ? 1.25 : 1.0;
+
+  const drawSheetHeader = (subtitle: string) => {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, pageW, 2.3, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11 * scaleFactor);
+    doc.setTextColor(255, 255, 255);
+    doc.text(`PROJETO (${pageSize.toUpperCase()}) — ${options.nome || 'Biscoito & Cesto de Golfier'}`, margin, 1.05);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2 * scaleFactor);
+    doc.setTextColor(148, 163, 184);
+    doc.text(subtitle, margin, 1.8);
+  };
+
+  const drawColorTable = (
+    title: string,
+    summary: Array<{ color: string; count: number; pct: number }>,
+    x: number,
+    y: number
+  ): number => {
+    if (summary.length === 0) return y;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8 * scaleFactor);
+    doc.setTextColor(30, 41, 59);
+    doc.text(title, x, y);
+    let cy = y + 0.45;
+    let cx = x;
+    for (const item of summary) {
+      if (cx + 4.0 > pageW - margin) {
+        cx = x;
+        cy += 0.52;
+      }
+      doc.setFillColor(...hexToRgb(item.color));
+      doc.setDrawColor(100, 116, 139);
+      doc.rect(cx, cy - 0.28, 0.34, 0.34, 'FD');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.4 * scaleFactor);
+      doc.setTextColor(30, 41, 59);
+      doc.text(`${item.count} tacos (${item.pct}%)`, cx + 0.45, cy - 0.02);
+      cx += 4.1;
+    }
+    return cy + 0.55;
+  };
+
+  let curY = 2.9;
+  if (showBiscoito) {
+    drawSheetHeader(
+      `Folha ${pageSize.toUpperCase()} para acompanhamento no molde · Ø Biscoito ${fmtCm(options.diametroBiscoitoCm)} · Ø Boca ${fmtCm(options.diametroBocaCm)} · Alt. ${fmtCm(options.alturaBiscoitoCm)}`
+    );
+
+    const isTopTaq = Boolean(designState && isTaqueadoActiveForSurface(bCfg, 'prato'));
+    const isSideTaq = Boolean(designState && isTaqueadoActiveForSurface(bCfg, 'gaiola_side'));
+
+    // Bloco 1: Tampo
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9 * scaleFactor);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `1. Tampo Superior (${isTopTaq ? 'Taqueado em Tacos' : 'Desenho Geométrico'}) — ${bCfg?.biscoitoRepeats ?? 8} repetições`,
+      margin,
+      curY
+    );
+    curY += 0.3;
+
+    const discBoxCm = Math.min(usableW * 0.46, pageSize === 'a3' ? 12.5 : 8.6);
+    const topImg = document.createElement('canvas');
+    if (designState && isTopTaq) {
+      renderTaqueadoSurfaceToCanvas(topImg, 'prato', designState, 800, 800, { transparentOutside: false });
+    } else if (designState) {
+      renderGaiolaPratoSurface(topImg, 'prato', designState, 800, { omitGridHelpers: false });
+    }
+    doc.addImage(topImg.toDataURL('image/png'), 'PNG', margin, curY, discBoxCm, discBoxCm);
+
+    // Especificacoes ao lado do tampo
+    const specX = margin + discBoxCm + 0.7;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2 * scaleFactor);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Medidas do Biscoito:', specX, curY + 0.6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8 * scaleFactor);
+    const specs = [
+      `• Diâmetro Externo: ${fmtCm(options.diametroBiscoitoCm)}`,
+      `• Furo da Boca: ${fmtCm(options.diametroBocaCm)}`,
+      `• Largura da Borda: ${fmtCm(options.larguraBordaCm)}`,
+      `• Altura Lateral: ${fmtCm(options.alturaBiscoitoCm)}`,
+      `• Perímetro Total: ${fmtCm(options.perimetroBiscoitoCm)}`,
+      `• Repetições em volta: ${bCfg?.biscoitoRepeats ?? 8}×`,
+      `• Bainha prevista: ${fmtCm(options.bainhaCm ?? 1)}`,
+    ];
+    specs.forEach((line, idx) => {
+      doc.text(line, specX, curY + 1.2 + idx * 0.52);
+    });
+    curY += discBoxCm + 0.6;
+
+    if (designState && isTopTaq) {
+      const topGrid = getOrCreateTaqueadoGrid(designState, 'prato');
+      curY = drawColorTable(
+        `Cores do Tampo (${topGrid.repeats} rep. × ${topGrid.tacosPorRep} tacos × ${topGrid.tacosAltura} anéis):`,
+        summarizeTaqueadoColors(topGrid),
+        margin,
+        curY
+      );
+    }
+
+    // Bloco 2: Lateral do Biscoito
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9 * scaleFactor);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      `2. Faixa Lateral do Biscoito (${isSideTaq ? 'Taqueado' : 'Geométrico'} — ${bCfg?.biscoitoRepeats ?? 8} repetições em volta)`,
+      margin,
+      curY
+    );
+    curY += 0.35;
+
+    const sideImg = document.createElement('canvas');
+    const sideH = Math.min(pageH - curY - 4.2, pageSize === 'a3' ? 7.2 : 5.0);
+    if (designState && isSideTaq) {
+      const sideGrid = getOrCreateTaqueadoGrid(designState, 'gaiola_side');
+      renderTaqueadoSurfaceToCanvas(sideImg, 'gaiola_side', { ...designState, biscoitoConfig: { ...designState.biscoitoConfig!, sideTaqueado: { ...sideGrid, showNumbers: true } } }, 1400, 480);
+      doc.addImage(sideImg.toDataURL('image/png'), 'PNG', margin, curY, usableW, sideH);
+      curY += sideH + 0.5;
+      curY = drawColorTable(
+        `Cores da Lateral (${sideGrid.repeats} rep. × ${sideGrid.tacosPorRep} tacos × ${sideGrid.tacosAltura} alt.):`,
+        summarizeTaqueadoColors(sideGrid),
+        margin,
+        curY
+      );
+    } else if (designState) {
+      const reps = Math.max(2, bCfg?.biscoitoRepeats ?? 8);
+      const tileW = usableW / reps;
+      const tileCanvas = document.createElement('canvas');
+      renderGaiolaPratoSurface(tileCanvas, 'gaiola_side', designState, 400);
+      const dataUrl = tileCanvas.toDataURL('image/png');
+      for (let i = 0; i < reps; i += 1) {
+        doc.addImage(dataUrl, 'PNG', margin + i * tileW, curY, tileW, Math.min(sideH, tileW * 1.1));
+      }
+      curY += Math.min(sideH, tileW * 1.1) + 0.5;
+    }
+  }
+
+  // Bloco Cesto (nova pagina se Biscoito ja usou a Pagina 1)
+  if (cestoEnabled && designState) {
+    if (showBiscoito) {
+      doc.addPage([pageW, pageH], 'portrait');
+      curY = 2.9;
+    }
+    const isCestoTaq = isTaqueadoActiveForSurface(bCfg, 'cesto_cup');
+    const cestoShape = bCfg?.cestoShape ?? 'round';
+    const cestoLabel = isCestoTaq
+      ? 'Taqueado em Tacos'
+      : cestoShape === 'custom'
+        ? 'Formato do Desenho (Recorte)'
+        : cestoShape === 'pointed'
+          ? 'Pontas Agudas'
+          : cestoShape === 'polygon'
+            ? 'Poligonal'
+            : 'Redondo';
+
+    drawSheetHeader(
+      `Projeto Cesto de Golfier (${cestoLabel}) · Boca Ø ${fmtCm(options.cestoTopDiametroCm ?? 42)} · Base Ø ${fmtCm(options.cestoBottomDiametroCm ?? 28)} · Alt. ${fmtCm(options.cestoAlturaCm ?? 38)}`
+    );
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9 * scaleFactor);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`Cesto de Golfier — Mapa Completo (${bCfg?.cestoRepeats ?? 8} repetições)`, margin, curY);
+    curY += 0.35;
+
+    const cestoStripH = pageSize === 'a3' ? 8.2 : 5.6;
+    if (isCestoTaq) {
+      const cestoGrid = getOrCreateTaqueadoGrid(designState, 'cesto_cup');
+      const fullCanvas = document.createElement('canvas');
+      renderTaqueadoSurfaceToCanvas(
+        fullCanvas,
+        'cesto_cup',
+        { ...designState, biscoitoConfig: { ...designState.biscoitoConfig!, cestoTaqueado: { ...cestoGrid, showNumbers: true } } },
+        1400,
+        520
+      );
+      doc.addImage(fullCanvas.toDataURL('image/png'), 'PNG', margin, curY, usableW, cestoStripH);
+      curY += cestoStripH + 0.6;
+
+      // Zoom da 1a repeticao numerada para facilitar a montagem
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.6 * scaleFactor);
+      doc.text(`Zoom da Repetição 1 (${cestoGrid.tacosPorRep} tacos × ${cestoGrid.tacosAltura} altura):`, margin, curY);
+      curY += 0.35;
+      const zoomCanvas = document.createElement('canvas');
+      renderTaqueadoSurfaceToCanvas(
+        zoomCanvas,
+        'cesto_cup',
+        { ...designState, biscoitoConfig: { ...designState.biscoitoConfig!, cestoTaqueado: { ...cestoGrid, showNumbers: true } } },
+        720,
+        520,
+        { tileIndex: 0 }
+      );
+      const zoomBoxW = Math.min(usableW * 0.55, 11.5 * scaleFactor);
+      const zoomBoxH = Math.min(7.5 * scaleFactor, zoomBoxW * (cestoGrid.tacosAltura / Math.max(1, cestoGrid.tacosPorRep)));
+      doc.addImage(zoomCanvas.toDataURL('image/png'), 'PNG', margin, curY, zoomBoxW, zoomBoxH);
+      curY += zoomBoxH + 0.6;
+
+      curY = drawColorTable(
+        `Cores do Cesto (${cestoGrid.repeats} rep. × ${cestoGrid.tacosPorRep} tacos × ${cestoGrid.tacosAltura} alt.):`,
+        summarizeTaqueadoColors(cestoGrid),
+        margin,
+        curY
+      );
+    } else {
+      const reps = Math.max(2, bCfg?.cestoRepeats ?? 8);
+      const tileW = usableW / reps;
+      const tileH = Math.min(cestoStripH, tileW * 1.4);
+      const tileCanvas = document.createElement('canvas');
+      renderGaiolaPratoSurface(tileCanvas, 'cesto_cup', designState, 512, {
+        omitGridHelpers: false,
+        transparentOutside: cestoShape === 'custom',
+      });
+      const dataUrl = tileCanvas.toDataURL('image/png');
+      for (let i = 0; i < reps; i += 1) {
+        doc.addImage(dataUrl, 'PNG', margin + i * tileW, curY, tileW, tileH);
+      }
+      curY += tileH + 0.6;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5 * scaleFactor);
+      doc.text(`Módulo Unitário (1/${reps} — Zoom):`, margin, curY);
+      curY += 0.35;
+      const unitSize = 6.5 * scaleFactor;
+      doc.addImage(dataUrl, 'PNG', margin, curY, unitSize, unitSize);
+    }
+  }
+
+  return doc.output('blob');
+}
+
+/**
+ * Gera o Molde Taqueado PRONTO para cortar e colar em Escala Real 1:1,
+ * já incluindo as medidas solicitadas do taco, bainha de colagem, bainha entre tacos e numeração.
+ */
+export function buildBiscoitoMoldeTaqueadoPdf(options: BiscoitoPdfOptions): Blob {
+  const designState = options.designState ?? null;
+  const bCfg = designState?.biscoitoConfig;
+  const showBiscoito = bCfg?.biscoitoVisible !== false;
+  const cestoEnabled = Boolean(options.cestoEnabled && bCfg?.cestoEnabled !== false);
+  const tacoCm = Math.max(0.5, options.tacoCm || 5);
+  const bainhaCm = Math.max(0, options.bainhaCm ?? 1);
+  const tacoSeamCm = Math.max(0, options.tacoSeamCm ?? 0.5);
+  const mCm = 2.2;
+
+  const dExtCm = Math.max(1, options.diametroBiscoitoCm);
+  const dBocaCm = Math.max(0.5, options.diametroBocaCm);
+  const hCm = Math.max(0.5, options.alturaBiscoitoCm);
+  const pCm = Math.max(1, options.perimetroBiscoitoCm);
+  const biscoitoRepeats = Math.max(2, bCfg?.biscoitoRepeats ?? 8);
+
+  let doc: jsPDF | null = null;
+  const ensureDocPage = (w: number, h: number): jsPDF => {
+    const safeW = Math.max(24, Math.min(480, w));
+    const safeH = Math.max(24, Math.min(480, h));
+    const orient = safeW > safeH ? 'l' : 'p';
+    if (!doc) {
+      doc = new jsPDF({ orientation: orient, unit: 'cm', format: [safeW, safeH] });
+    } else {
+      doc.addPage([safeW, safeH], orient);
+    }
+    return doc;
+  };
+
+  if (showBiscoito) {
+    const rExtCm = dExtCm / 2;
+    const rBocaCm = dBocaCm / 2;
+    const rCutExtCm = rExtCm + bainhaCm;
+    const p1W = Math.max(30, rCutExtCm * 4 + mCm * 2 + 6);
+    const p1H = Math.max(30, rCutExtCm * 2 + mCm * 2 + 6.5);
+    const pdf = ensureDocPage(p1W, p1H);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9.5);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(
+      `MOLDE TAQUEADO 1:1 — ${options.nome || 'Biscoito'} | TAMPO & FUNDO | TACO: ${fmtCm(tacoCm)} | BAINHA: ${fmtCm(bainhaCm)} | SOBREPOSIÇÃO TACO: ${fmtCm(tacoSeamCm)}`,
+      p1W / 2,
+      1.15,
+      { align: 'center' }
+    );
+
+    const c1x = mCm + rCutExtCm;
+    const c1y = mCm + rCutExtCm + 1.0;
+    const isTopTaq = Boolean(designState && isTaqueadoActiveForSurface(bCfg, 'prato'));
+
+    if (designState && isTopTaq) {
+      const topImg = document.createElement('canvas');
+      renderTaqueadoSurfaceToCanvas(topImg, 'prato', designState, 900, 900, { transparentOutside: true });
+      const drawR = rExtCm / 0.94;
+      pdf.addImage(topImg.toDataURL('image/png'), 'PNG', c1x - drawR, c1y - drawR, drawR * 2, drawR * 2);
+    }
+
+    // Grade quadrada de taco no Tampo + Bainha de corte
+    pdf.setLineWidth(0.02);
+    pdf.setDrawColor(6, 182, 212);
+    for (let x = c1x - rExtCm; x <= c1x + rExtCm; x += tacoCm) pdf.line(x, c1y - rExtCm, x, c1y + rExtCm);
+    for (let y = c1y - rExtCm; y <= c1y + rExtCm; y += tacoCm) pdf.line(c1x - rExtCm, y, c1x + rExtCm, y);
+    if (bainhaCm > 0) {
+      setDash(pdf, [0.24, 0.18]);
+      pdf.setDrawColor(...HEM_COLOR);
+      pdf.setLineWidth(0.045);
+      pdf.circle(c1x, c1y, rExtCm, 'S');
+      pdf.circle(c1x, c1y, rBocaCm, 'S');
+      setDash(pdf, []);
+      pdf.setDrawColor(...CUT_COLOR);
+      pdf.setLineWidth(0.07);
+      pdf.circle(c1x, c1y, rCutExtCm, 'S');
+      if (rBocaCm > bainhaCm + 0.5) pdf.circle(c1x, c1y, rBocaCm - bainhaCm, 'S');
+    } else {
+      pdf.setDrawColor(...CUT_COLOR);
+      pdf.setLineWidth(0.07);
+      pdf.circle(c1x, c1y, rExtCm, 'S');
+      pdf.circle(c1x, c1y, rBocaCm, 'S');
+    }
+    drawRulerH(pdf, c1x - rExtCm, c1x + rExtCm, c1y + rCutExtCm + 1.1, `Tampo Ø ${fmtCm(dExtCm)} (Boca ${fmtCm(dBocaCm)})`, RULER_UTIL_RGB, c1y);
+
+    // Fundo ao lado na mesma pagina
+    const c2x = c1x + rCutExtCm * 2 + 4.0;
+    const c2y = c1y;
+    pdf.setLineWidth(0.02);
+    pdf.setDrawColor(34, 197, 94);
+    for (let x = c2x - rExtCm; x <= c2x + rExtCm; x += tacoCm) pdf.line(x, c2y - rExtCm, x, c2y + rExtCm);
+    for (let y = c2y - rExtCm; y <= c2y + rExtCm; y += tacoCm) pdf.line(c2x - rExtCm, y, c2x + rExtCm, y);
+    if (bainhaCm > 0) {
+      setDash(pdf, [0.24, 0.18]);
+      pdf.setDrawColor(...HEM_COLOR);
+      pdf.setLineWidth(0.045);
+      pdf.circle(c2x, c2y, rExtCm, 'S');
+      setDash(pdf, []);
+      pdf.setDrawColor(...CUT_COLOR);
+      pdf.setLineWidth(0.07);
+      pdf.circle(c2x, c2y, rCutExtCm, 'S');
+    } else {
+      pdf.setDrawColor(...CUT_COLOR);
+      pdf.setLineWidth(0.07);
+      pdf.circle(c2x, c2y, rExtCm, 'S');
+    }
+    drawRulerH(pdf, c2x - rExtCm, c2x + rExtCm, c2y + rCutExtCm + 1.1, `Fundo Ø ${fmtCm(dExtCm)} + Bainha ${fmtCm(bainhaCm)}`, RULER_CUT_RGB, c2y);
+
+    // Pagina 2: Lateral Unitaria (1 repeticao) + Faixa Completa Taqueada (1:1 c/ bainha e bainha de taco)
+    const tileW = pCm / biscoitoRepeats;
+    const sideGrid = designState && isTaqueadoActiveForSurface(bCfg, 'gaiola_side')
+      ? getOrCreateTaqueadoGrid(designState, 'gaiola_side')
+      : null;
+    const sColsRep = sideGrid ? sideGrid.tacosPorRep : Math.max(1, Math.round(tileW / tacoCm));
+    const sRows = sideGrid ? sideGrid.tacosAltura : Math.max(1, Math.round(hCm / tacoCm));
+    const cellW = tileW / sColsRep;
+    const cellH = hCm / sRows;
+
+    const p2W = Math.max(30, tileW + pCm + bainhaCm * 4 + mCm * 2 + 6);
+    const p2H = Math.max(24, hCm + bainhaCm * 2 + mCm * 2 + 6);
+    const pdf2 = ensureDocPage(p2W, p2H);
+
+    pdf2.setFont('helvetica', 'bold');
+    pdf2.setFontSize(9.5);
+    pdf2.setTextColor(15, 23, 42);
+    pdf2.text(
+      `MOLDE TAQUEADO 1:1 — LATERAL (${biscoitoRepeats} rep. × ${sColsRep}×${sRows} tacos) | TACO: ${fmtCm(cellW)}×${fmtCm(cellH)} | BAINHA: ${fmtCm(bainhaCm)}`,
+      mCm,
+      1.2
+    );
+
+    const drawSideBlock = (ox: number, oy: number, repsToDraw: number, label: string) => {
+      const bw = tileW * repsToDraw;
+      for (let rep = 0; rep < repsToDraw; rep += 1) {
+        const rx = ox + rep * tileW;
+        for (let r = 0; r < sRows; r += 1) {
+          for (let c = 0; c < sColsRep; c += 1) {
+            const cx = rx + c * cellW;
+            const cy = oy + r * cellH;
+            if (sideGrid) {
+              const totalCols = sideGrid.repeats * sideGrid.tacosPorRep;
+              const colIdx = (rep % sideGrid.repeats) * sideGrid.tacosPorRep + c;
+              const hex = sideGrid.cells[r * totalCols + colIdx];
+              if (hex) {
+                pdf2.setFillColor(...hexToRgb(hex));
+                pdf2.rect(cx, cy, cellW, cellH, 'F');
+              }
+            }
+            pdf2.setDrawColor(148, 163, 184);
+            pdf2.setLineWidth(0.015);
+            pdf2.rect(cx, cy, cellW, cellH, 'S');
+            if (tacoSeamCm > 0 && cellW > tacoSeamCm * 2 && cellH > tacoSeamCm * 2) {
+              setDash(pdf2, [0.14, 0.14]);
+              pdf2.setDrawColor(...HEM_COLOR);
+              pdf2.rect(cx + tacoSeamCm * 0.5, cy + tacoSeamCm * 0.5, cellW - tacoSeamCm, cellH - tacoSeamCm, 'S');
+              setDash(pdf2, []);
+            }
+            if (cellW >= 1.4 && cellH >= 1.1) {
+              pdf2.setFont('helvetica', 'bold');
+              pdf2.setFontSize(6.5);
+              pdf2.setTextColor(30, 41, 59);
+              pdf2.text(`${c + 1}.${r + 1}`, cx + cellW / 2, cy + cellH / 2 + 0.12, { align: 'center' });
+            }
+          }
+        }
+      }
+      if (bainhaCm > 0) {
+        setDash(pdf2, [0.24, 0.18]);
+        pdf2.setDrawColor(...HEM_COLOR);
+        pdf2.setLineWidth(0.045);
+        pdf2.rect(ox, oy, bw, hCm, 'S');
+        setDash(pdf2, []);
+        pdf2.setDrawColor(...CUT_COLOR);
+        pdf2.setLineWidth(0.07);
+        pdf2.rect(ox - bainhaCm, oy - bainhaCm, bw + bainhaCm * 2, hCm + bainhaCm * 2, 'S');
+      } else {
+        pdf2.setDrawColor(...CUT_COLOR);
+        pdf2.setLineWidth(0.07);
+        pdf2.rect(ox, oy, bw, hCm, 'S');
+      }
+      drawRulerH(pdf2, ox, ox + bw, oy + hCm + bainhaCm + 1.1, label, RULER_UTIL_RGB, oy + hCm);
+    };
+
+    const uX = mCm + bainhaCm;
+    const uY = mCm + bainhaCm + 0.9;
+    drawSideBlock(uX, uY, 1, `Molde Unitário (${fmtCm(tileW)} × ${fmtCm(hCm)})`);
+    drawSideBlock(uX + tileW + bainhaCm * 2 + 3.5, uY, biscoitoRepeats, `Faixa Completa (${fmtCm(pCm)} × ${fmtCm(hCm)})`);
+  }
+
+  if (cestoEnabled) {
+    const cTopD = Math.max(8, options.cestoTopDiametroCm ?? bCfg?.cestoTopDiametroCm ?? 42);
+    const cBotD = Math.max(5, Math.min(cTopD, options.cestoBottomDiametroCm ?? bCfg?.cestoBottomDiametroCm ?? 28));
+    const cH = Math.max(8, options.cestoAlturaCm ?? bCfg?.cestoAlturaCm ?? 38);
+    const cestoGrid = designState && isTaqueadoActiveForSurface(bCfg, 'cesto_cup')
+      ? getOrCreateTaqueadoGrid(designState, 'cesto_cup')
+      : null;
+    const cRep = cestoGrid ? cestoGrid.repeats : Math.max(2, options.cestoRepeats ?? bCfg?.cestoRepeats ?? 8);
+    const cestoShape = bCfg?.cestoShape ?? 'round';
+    const cTipRatio = getCestoPointTipRatio(bCfg);
+
+    const topPerim = Math.PI * cTopD;
+    const botPerim = Math.PI * cBotD;
+    const gomoTopW = topPerim / cRep;
+    const gomoBotW = botPerim / cRep;
+    const colsPerRep = cestoGrid ? cestoGrid.tacosPorRep : Math.max(1, Math.round(gomoTopW / tacoCm));
+    const rows = cestoGrid ? cestoGrid.tacosAltura : Math.max(1, Math.round(cH / tacoCm));
+
+    const mapTrapPt = (gx: number, gy: number, u: number, v: number): [number, number] => {
+      const wAtV = gomoBotW + (gomoTopW - gomoBotW) * v;
+      const centerX = gx + gomoTopW * 0.5;
+      return [centerX + (u - 0.5) * wAtV, gy + (1 - v) * cH];
+    };
+
+    const drawCestoGomo = (pdfTarget: jsPDF, gx: number, gy: number, tileIdx: number) => {
+      for (let r = 0; r < rows; r += 1) {
+        const v1 = 1 - r / rows;
+        const v0 = 1 - (r + 1) / rows;
+        for (let c = 0; c < colsPerRep; c += 1) {
+          const u0 = c / colsPerRep;
+          const u1 = (c + 1) / colsPerRep;
+          const pTL = mapTrapPt(gx, gy, u0, v1);
+          const pTR = mapTrapPt(gx, gy, u1, v1);
+          const pBR = mapTrapPt(gx, gy, u1, v0);
+          const pBL = mapTrapPt(gx, gy, u0, v0);
+
+          let fillStyle: 'F' | 'FD' | 'S' = 'S';
+          if (cestoGrid) {
+            const totalCols = cestoGrid.repeats * cestoGrid.tacosPorRep;
+            const colIdx = (tileIdx % cestoGrid.repeats) * cestoGrid.tacosPorRep + c;
+            const hex = cestoGrid.cells[r * totalCols + colIdx];
+            if (hex) {
+              pdfTarget.setFillColor(...hexToRgb(hex));
+              fillStyle = 'FD';
+            } else if (cestoGrid.cutoutEmpty) {
+              continue;
+            }
+          }
+          pdfTarget.setDrawColor(148, 163, 184);
+          pdfTarget.setLineWidth(0.014);
+          pdfTarget.lines(
+            [
+              [pTR[0] - pTL[0], pTR[1] - pTL[1]],
+              [pBR[0] - pTR[0], pBR[1] - pTR[1]],
+              [pBL[0] - pBR[0], pBL[1] - pBR[1]],
+              [pTL[0] - pBL[0], pTL[1] - pBL[1]],
+            ],
+            pTL[0],
+            pTL[1],
+            [1, 1],
+            fillStyle,
+            true
+          );
+
+          if (tacoSeamCm > 0 && cH / rows > tacoSeamCm * 2) {
+            const insetFrac = Math.min(0.18, (tacoSeamCm * 0.5) / Math.max(1, gomoTopW / colsPerRep));
+            const sTL = mapTrapPt(gx, gy, u0 + insetFrac, v1 - insetFrac * 0.6);
+            const sTR = mapTrapPt(gx, gy, u1 - insetFrac, v1 - insetFrac * 0.6);
+            const sBR = mapTrapPt(gx, gy, u1 - insetFrac, v0 + insetFrac * 0.6);
+            const sBL = mapTrapPt(gx, gy, u0 + insetFrac, v0 + insetFrac * 0.6);
+            setDash(pdfTarget, [0.12, 0.12]);
+            pdfTarget.setDrawColor(...HEM_COLOR);
+            pdfTarget.lines(
+              [
+                [sTR[0] - sTL[0], sTR[1] - sTL[1]],
+                [sBR[0] - sTR[0], sBR[1] - sTR[1]],
+                [sBL[0] - sBR[0], sBL[1] - sBR[1]],
+                [sTL[0] - sBL[0], sTL[1] - sBL[1]],
+              ],
+              sTL[0],
+              sTL[1],
+              [1, 1],
+              'S',
+              true
+            );
+            setDash(pdfTarget, []);
+          }
+
+          const cellMid = mapTrapPt(gx, gy, (u0 + u1) * 0.5, (v0 + v1) * 0.5);
+          if (gomoTopW / colsPerRep >= 1.3 && cH / rows >= 1.1) {
+            pdfTarget.setFont('helvetica', 'bold');
+            pdfTarget.setFontSize(6.5);
+            pdfTarget.setTextColor(30, 41, 59);
+            pdfTarget.text(`${c + 1}.${r + 1}`, cellMid[0], cellMid[1] + 0.12, { align: 'center' });
+          }
+        }
+      }
+
+      const tl = mapTrapPt(gx, gy, 0, cestoShape === 'pointed' ? 1 - cTipRatio : 1);
+      const tPeak = mapTrapPt(gx, gy, 0.5, 1);
+      const tr = mapTrapPt(gx, gy, 1, cestoShape === 'pointed' ? 1 - cTipRatio : 1);
+      const br = mapTrapPt(gx, gy, 1, 0);
+      const bl = mapTrapPt(gx, gy, 0, 0);
+      const outline = cestoShape === 'pointed' ? [tl, tPeak, tr, br, bl] : [tl, tr, br, bl];
+
+      if (bainhaCm > 0) {
+        setDash(pdfTarget, [0.24, 0.18]);
+        pdfTarget.setDrawColor(...HEM_COLOR);
+        pdfTarget.setLineWidth(0.04);
+        for (let i = 0; i < outline.length; i += 1) {
+          const a = outline[i];
+          const b = outline[(i + 1) % outline.length];
+          pdfTarget.line(a[0], a[1], b[0], b[1]);
+        }
+        setDash(pdfTarget, []);
+
+        pdfTarget.setDrawColor(...CUT_COLOR);
+        pdfTarget.setLineWidth(0.07);
+        const cutOutline: Array<[number, number]> =
+          cestoShape === 'pointed'
+            ? [
+                [tl[0] - bainhaCm, tl[1] - bainhaCm],
+                [tPeak[0], tPeak[1] - bainhaCm],
+                [tr[0] + bainhaCm, tr[1] - bainhaCm],
+                [br[0] + bainhaCm, br[1] + bainhaCm],
+                [bl[0] - bainhaCm, bl[1] + bainhaCm],
+              ]
+            : [
+                [tl[0] - bainhaCm, tl[1] - bainhaCm],
+                [tr[0] + bainhaCm, tr[1] - bainhaCm],
+                [br[0] + bainhaCm, br[1] + bainhaCm],
+                [bl[0] - bainhaCm, bl[1] + bainhaCm],
+              ];
+        for (let i = 0; i < cutOutline.length; i += 1) {
+          const a = cutOutline[i];
+          const b = cutOutline[(i + 1) % cutOutline.length];
+          pdfTarget.line(a[0], a[1], b[0], b[1]);
+        }
+      } else {
+        pdfTarget.setDrawColor(...CUT_COLOR);
+        pdfTarget.setLineWidth(0.07);
+        for (let i = 0; i < outline.length; i += 1) {
+          const a = outline[i];
+          const b = outline[(i + 1) % outline.length];
+          pdfTarget.line(a[0], a[1], b[0], b[1]);
+        }
+      }
+    };
+
+    // Pagina Cesto A: Gomo Unitario 1:1 + Fundo do Cesto
+    const cBotR = cBotD / 2;
+    const pC1W = Math.max(28, gomoTopW + cBotD + bainhaCm * 4 + mCm * 2 + 7);
+    const pC1H = Math.max(28, Math.max(cH, cBotD) + bainhaCm * 2 + mCm * 2 + 6);
+    const pdfC1 = ensureDocPage(pC1W, pC1H);
+
+    pdfC1.setFont('helvetica', 'bold');
+    pdfC1.setFontSize(9.5);
+    pdfC1.setTextColor(15, 23, 42);
+    pdfC1.text(
+      `MOLDE TAQUEADO 1:1 — GOMO UNITÁRIO DO CESTO (${colsPerRep}×${rows} tacos) | TACO SOLICITADO: ${fmtCm(tacoCm)} | BAINHA: ${fmtCm(bainhaCm)}`,
+      mCm,
+      1.2
+    );
+
+    const cgX = mCm + bainhaCm;
+    const cgY = mCm + bainhaCm + 0.9;
+    drawCestoGomo(pdfC1, cgX, cgY, 0);
+    drawRulerH(pdfC1, cgX, cgX + gomoTopW, cgY + cH + bainhaCm + 1.1, `Topo ${fmtCm(gomoTopW)} / Base ${fmtCm(gomoBotW)} · Alt ${fmtCm(cH)}`, RULER_UTIL_RGB);
+
+    // Fundo do Cesto ao lado (Redondo ou Quadrado/Poligonal conforme formato)
+    const fCx = cgX + gomoTopW + bainhaCm * 2 + 4.0 + cBotR + bainhaCm;
+    const fCy = cgY + cBotR;
+    drawBottomPiecePdf({
+      doc: pdfC1,
+      cx: fCx,
+      cy: fCy,
+      isRound: cestoShape === 'round',
+      sides: cRep,
+      sideWidthCm: gomoBotW,
+      roundRadiusCm: cBotR,
+      tacoCm,
+      bainhaCm,
+      labelPrefix: 'Fundo do Cesto',
+    });
+
+    // Pagina Cesto B: Faixa Completa dos cRep Gomos (1:1 c/ Bainha)
+    const pC2W = Math.max(30, topPerim + bainhaCm * 2 + mCm * 2 + 4);
+    const pC2H = Math.max(26, cH + bainhaCm * 2 + mCm * 2 + 6);
+    const pdfC2 = ensureDocPage(pC2W, pC2H);
+
+    pdfC2.setFont('helvetica', 'bold');
+    pdfC2.setFontSize(9.5);
+    pdfC2.setTextColor(15, 23, 42);
+    pdfC2.text(
+      `MOLDE TAQUEADO 1:1 — FAIXA COMPLETA DO CESTO (${cRep} gomos × ${colsPerRep}×${rows} tacos) | TACO: ${fmtCm(tacoCm)} | BAINHA: ${fmtCm(bainhaCm)}`,
+      mCm,
+      1.2
+    );
+
+    const sx = mCm + bainhaCm;
+    const sy = mCm + bainhaCm + 0.9;
+    for (let s = 0; s < cRep; s += 1) {
+      drawCestoGomo(pdfC2, sx + s * gomoTopW, sy, s);
+    }
+    drawRulerH(pdfC2, sx, sx + topPerim, sy + cH + bainhaCm + 1.1, `Perímetro Boca ${fmtCm(topPerim)} / Base ${fmtCm(botPerim)}`, RULER_UTIL_RGB);
+  }
+
+  return (doc ?? ensureDocPage(21, 29.7)).output('blob');
 }

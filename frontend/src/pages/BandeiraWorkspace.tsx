@@ -1634,6 +1634,25 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                   </div>
                 ))}
               </div>
+              <div
+                className="bandeira-guide-box"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  marginTop: 8,
+                  fontWeight: 700,
+                  color: '#f8fafc',
+                }}
+              >
+                <span>Total geral da bandeira:</span>
+                <span>
+                  {tacoCountByColor.reduce((sum, entry) => sum + entry.tacos, 0).toLocaleString('pt-BR')} tacos ·{' '}
+                  {tacoCountByColor.reduce((sum, entry) => sum + entry.folhas, 0).toLocaleString('pt-BR')} folhas
+                </span>
+              </div>
               <p className="bandeira-hint">Essa tabela sai junto com a tabela de cores no PDF (aba Dividir folha).</p>
             </>
           ) : null}

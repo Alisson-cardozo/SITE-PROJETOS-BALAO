@@ -1921,6 +1921,12 @@ export async function buildPlotterTiledPdfBlob(
   for (const plan of plans) {
     const { piece, wMm, hMm, cols, rows, stepWmm, stepHmm, paper, activeGrid, activeCount } = plan;
     const extEnd = Math.min(geom.lengthCm, piece.yEnd + piece.joinTopCm);
+    const pieceTacos = taq.rows
+      .filter((row) => {
+        const mid = (row.a + row.b) / 2;
+        return mid >= piece.yStart - 1e-4 && mid < piece.yEnd + 1e-4;
+      })
+      .reduce((s, row) => s + row.cols, 0);
     let pieceSheetIdx = 0;
 
     for (let r = 0; r < rows; r++) {
@@ -1951,7 +1957,7 @@ export async function buildPlotterTiledPdfBlob(
         doc.setFontSize(8);
         doc.setTextColor(100, 116, 139);
         doc.text(
-          `Folha ${sheetCursor} de ${totalSheets} · Parte ${pieceSheetIdx}/${activeCount} da peça ${piece.label} · Linha ${r + 1}/${rows} Coluna ${c + 1}/${cols} (${paper.label})`,
+          `Folha ${sheetCursor} de ${totalSheets} · Parte ${pieceSheetIdx}/${activeCount} da peça ${piece.label} (${pieceTacos.toLocaleString('pt-BR')} tacos) · ${taq.totalTacosPerGomo.toLocaleString('pt-BR')} tacos/gomo · ${taq.totalTacosAllGomos.toLocaleString('pt-BR')} total (${geom.gomos} gomos) · ${paper.label}`,
           marginMm,
           12
         );

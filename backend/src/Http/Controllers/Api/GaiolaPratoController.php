@@ -136,8 +136,8 @@ final class GaiolaPratoController
         $alturaCm = (float) $request->input('altura_cm', 15);
         $state = $request->input('state', null);
 
-        if (!in_array($tipo, ['prato', 'gaiola', 'biscoito'], true)) {
-            return ['error' => 'Tipo invalido (use prato, gaiola ou biscoito).'];
+        if (!in_array($tipo, ['prato', 'gaiola', 'biscoito', 'pipa'], true)) {
+            return ['error' => 'Tipo invalido (use prato, gaiola, biscoito ou pipa).'];
         }
 
         if ($requireMeta) {

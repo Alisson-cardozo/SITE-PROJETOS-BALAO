@@ -287,31 +287,49 @@ function renderInfoPage(doc: jsPDF, options: BandeiraPdfOptions, pageWidthCm: nu
   doc.text(nome, contentX, y + ptToCm(19));
   y += ptToCm(19) + 0.5;
 
-  const statBoxH = 1.7;
+  const tacoPadraoAreaCm2 = CM_POR_PIXEL * CM_POR_PIXEL;
+  const tacosPerFolha = computeTacosPerFolha(options.tacoSizeCm);
+  let totalPixels = 0;
+  let totalTacos = 0;
+  let totalFolhas = 0;
+  const rowsWithCounts = colorSummary.map((entry) => {
+    const tacos = Math.round(entry.count / tacoPadraoAreaCm2);
+    const folhas = tacosPerFolha > 0 ? Math.ceil(tacos / tacosPerFolha) : 0;
+    totalPixels += entry.count;
+    totalTacos += tacos;
+    totalFolhas += folhas;
+    return { entry, tacos, folhas };
+  });
+
+  const statBoxH = 1.65;
   const statGap = 0.3;
-  const statBoxW = (contentW - statGap * 2) / 3;
+  const statBoxW = (contentW - statGap) / 2;
   const tacosPorFolhaInfo = computeTacosPerFolha(options.tacoSizeCm);
   const stats: Array<[string, string]> = [
     ['TAMANHO REAL', `${formatCm(larguraCm)} x ${formatCm(alturaCm)}`],
     ['TAMANHO DO TACO SOLICITADO', `${options.tacoSizeCm}cm (${tacosPorFolhaInfo}/folha)`],
     ['CORES DISTINTAS', String(colorSummary.length)],
+    ['TOTAL DE TACOS / FOLHAS', `${totalTacos.toLocaleString('pt-BR')} tacos · ${totalFolhas.toLocaleString('pt-BR')} fl`],
   ];
   stats.forEach(([label, value], index) => {
-    const boxX = contentX + index * (statBoxW + statGap);
+    const col = index % 2;
+    const row = Math.floor(index / 2);
+    const boxX = contentX + col * (statBoxW + statGap);
+    const boxY = y + row * (statBoxH + statGap);
     doc.setFillColor(...BG_LIGHT);
     doc.setDrawColor(...BORDER_LIGHT);
     doc.setLineWidth(0.01);
-    doc.roundedRect(boxX, y, statBoxW, statBoxH, 0.08, 0.08, 'FD');
+    doc.roundedRect(boxX, boxY, statBoxW, statBoxH, 0.08, 0.08, 'FD');
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(...TEXT_MUTED);
-    doc.text(label, boxX + 0.3, y + 0.55);
+    doc.text(label, boxX + 0.3, boxY + 0.55);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(11.5);
     doc.setTextColor(...TEXT_DARK);
-    doc.text(value, boxX + 0.3, y + 1.25);
+    doc.text(value, boxX + 0.3, boxY + 1.25);
   });
-  y += statBoxH + 0.6;
+  y += statBoxH * 2 + statGap + 0.6;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
@@ -325,10 +343,6 @@ function renderInfoPage(doc: jsPDF, options: BandeiraPdfOptions, pageWidthCm: nu
   const tacosColW = 2.1;
   const folhasColW = 2.1;
   const nameColW = contentW - numColW - swatchColW - pixelsColW - tacosColW - folhasColW;
-  // A quantidade de tacos e sempre no taco PADRAO (CM_POR_PIXEL) — nao muda
-  // com o tamanho escolhido pra cortar. So a quantidade de folhas muda.
-  const tacoPadraoAreaCm2 = CM_POR_PIXEL * CM_POR_PIXEL;
-  const tacosPerFolha = computeTacosPerFolha(options.tacoSizeCm);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(...TEXT_MUTED);
@@ -343,10 +357,8 @@ function renderInfoPage(doc: jsPDF, options: BandeiraPdfOptions, pageWidthCm: nu
   doc.line(contentX, y, contentX + contentW, y);
   y += 0.4;
 
-  colorSummary.forEach((entry, index) => {
+  rowsWithCounts.forEach(({ entry, tacos, folhas }, index) => {
     const rowY = y;
-    const tacos = Math.round(entry.count / tacoPadraoAreaCm2);
-    const folhas = tacosPerFolha > 0 ? Math.ceil(tacos / tacosPerFolha) : 0;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(...TEXT_DARK);
@@ -367,6 +379,16 @@ function renderInfoPage(doc: jsPDF, options: BandeiraPdfOptions, pageWidthCm: nu
     doc.setLineWidth(0.008);
     doc.line(contentX, y - 0.2, contentX + contentW, y - 0.2);
   });
+  doc.setFillColor(...BG_LIGHT);
+  doc.rect(contentX, y - 0.16, contentW, 0.62, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.2);
+  doc.setTextColor(...TEXT_DARK);
+  doc.text('TOTAL GERAL', contentX + numColW + swatchColW, y + 0.24);
+  doc.text(totalPixels.toLocaleString('pt-BR'), contentX + numColW + swatchColW + nameColW, y + 0.24);
+  doc.text(totalTacos.toLocaleString('pt-BR'), contentX + numColW + swatchColW + nameColW + pixelsColW, y + 0.24);
+  doc.text(totalFolhas.toLocaleString('pt-BR'), contentX + numColW + swatchColW + nameColW + pixelsColW + tacosColW, y + 0.24);
+  y += 0.68;
   y += 0.2 + MARGIN_CM - 0.4;
   return y;
 }

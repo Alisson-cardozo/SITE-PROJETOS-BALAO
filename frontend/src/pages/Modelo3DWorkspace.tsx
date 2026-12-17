@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import { AlertTriangle, Box, Building2, ChevronLeft, Cloud, Cookie, Download, Eye, EyeOff, Film, Flag, ImagePlus, Lightbulb, Loader2, Moon, PaintBucket, RotateCcw, Sparkles, Sun, Triangle, X } from 'lucide-react';
+import { AlertTriangle, Box, Building2, ChevronLeft, Cloud, Cookie, Download, Eye, EyeOff, Film, Flag, Hexagon, ImagePlus, Lightbulb, Loader2, Moon, PaintBucket, RotateCcw, Sparkles, Sun, Triangle, X } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
@@ -1421,6 +1421,7 @@ export function Modelo3DWorkspace({
   const [appliedLanternaLabel, setAppliedLanternaLabel] = useState<string | null>(() => draft3D?.appliedLanternaLabel ?? null);
   const [lanternaBalloonHeightM, setLanternaBalloonHeightM] = useState<number>(12);
   const [lanternaShowWireGrid, setLanternaShowWireGrid] = useState<boolean>(true);
+  const [lanternaLit, setLanternaLit] = useState<boolean>(() => draft3D?.lanternaLit ?? true);
   const [lanternaShape, setLanternaShape] = useState<'lanterna' | 'led'>('lanterna');
   const [lanternaSpacingCmInfo, setLanternaSpacingCmInfo] = useState<number | null>(null);
   const [lanternaRowsInfo, setLanternaRowsInfo] = useState<number>(0);
@@ -1447,11 +1448,16 @@ export function Modelo3DWorkspace({
   const [selectedGaiolaProjectId, setSelectedGaiolaProjectId] = useState<number | null>(() => draft3D?.selectedGaiolaProjectId ?? null);
   const [selectedPratoProjectId, setSelectedPratoProjectId] = useState<number | null>(() => draft3D?.selectedPratoProjectId ?? null);
 
-  // Biscoito de Golfier 3D acoplado na boca do balao
+  // Biscoito e Cesto de Golfier 3D acoplados na boca do balao (Cesto funciona com ou sem Biscoito)
   const [biscoitoActive, setBiscoitoActive] = useState(() => draft3D?.biscoitoActive ?? false);
   const [biscoitoDiametroCm, setBiscoitoDiametroCm] = useState(() => draft3D?.biscoitoDiametroCm ?? 60);
   const [biscoitoAlturaCm, setBiscoitoAlturaCm] = useState(() => draft3D?.biscoitoAlturaCm ?? 15);
   const [biscoitoBalloonHeightM, setBiscoitoBalloonHeightM] = useState<number>(() => draft3D?.biscoitoBalloonHeightM ?? 12);
+  const [cestoActive, setCestoActive] = useState<boolean>(() => draft3D?.cestoActive ?? false);
+  const [cestoTopDiametroCm, setCestoTopDiametroCm] = useState<number>(() => draft3D?.cestoTopDiametroCm ?? 42);
+  const [cestoBottomDiametroCm, setCestoBottomDiametroCm] = useState<number>(() => draft3D?.cestoBottomDiametroCm ?? 28);
+  const [cestoAlturaCm, setCestoAlturaCm] = useState<number>(() => draft3D?.cestoAlturaCm ?? 38);
+  const [cestoGapCm, setCestoGapCm] = useState<number>(() => draft3D?.cestoGapCm ?? 22);
   const [selectedBiscoitoProjectId, setSelectedBiscoitoProjectId] = useState<number | null>(() => draft3D?.selectedBiscoitoProjectId ?? null);
   const biscoitoGroupRef = useRef<THREE.Group | null>(null);
 
@@ -1480,7 +1486,7 @@ export function Modelo3DWorkspace({
 
   const [currentCategory, setCurrentCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  type ThreeDTab = 'imagem' | 'lek' | 'lanternagem' | 'bandeira' | 'biscoito' | 'fogos' | 'exportar' | 'modelos';
+  type ThreeDTab = 'imagem' | 'lek' | 'lanternagem' | 'bandeira' | 'biscoito' | 'cesto' | 'fogos' | 'exportar' | 'modelos';
   const [threeDTab, setThreeDTab] = useState<ThreeDTab>(() => draft3D?.threeDTab ?? 'imagem');
   const [showingTex, setShowingTex] = useState(false);
 
@@ -1516,6 +1522,8 @@ export function Modelo3DWorkspace({
   // texMesh (que so serve pra "Subir imagem"/foto do balao inteiro).
   const lanternaMeshRef = useRef<THREE.Mesh | null>(null);
   const lanternaTextureRef = useRef<THREE.Texture | null>(null);
+  const lanternaGlowMeshRef = useRef<THREE.Mesh | null>(null);
+  const lanternaGlowTextureRef = useRef<THREE.Texture | null>(null);
   const lanternaGridRef = useRef<{
     colors: string[];
     gridWidth: number;
@@ -1590,6 +1598,7 @@ export function Modelo3DWorkspace({
         bgColor,
         applyingLanternaId,
         appliedLanternaLabel,
+        lanternaLit,
         fogosActive,
         fogosGaiolas,
         fogosPratos,
@@ -1602,6 +1611,11 @@ export function Modelo3DWorkspace({
         biscoitoDiametroCm,
         biscoitoAlturaCm,
         biscoitoBalloonHeightM,
+        cestoActive,
+        cestoTopDiametroCm,
+        cestoBottomDiametroCm,
+        cestoAlturaCm,
+        cestoGapCm,
         selectedBiscoitoProjectId,
         timeOfDay,
         environmentType,
@@ -1619,6 +1633,7 @@ export function Modelo3DWorkspace({
     bgColor,
     applyingLanternaId,
     appliedLanternaLabel,
+    lanternaLit,
     fogosActive,
     fogosGaiolas,
     fogosPratos,
@@ -1631,6 +1646,11 @@ export function Modelo3DWorkspace({
     biscoitoDiametroCm,
     biscoitoAlturaCm,
     biscoitoBalloonHeightM,
+    cestoActive,
+    cestoTopDiametroCm,
+    cestoBottomDiametroCm,
+    cestoAlturaCm,
+    cestoGapCm,
     selectedBiscoitoProjectId,
     timeOfDay,
     environmentType,
@@ -1793,6 +1813,14 @@ export function Modelo3DWorkspace({
         }
       }
       lanternaTextureRef.current?.dispose();
+      if (lanternaGlowMeshRef.current) {
+        scene.remove(lanternaGlowMeshRef.current);
+        lanternaGlowMeshRef.current.geometry.dispose();
+        if (lanternaGlowMeshRef.current.material instanceof THREE.Material) {
+          lanternaGlowMeshRef.current.material.dispose();
+        }
+      }
+      lanternaGlowTextureRef.current?.dispose();
 
       if (bannerGroupRef.current) {
         scene.remove(bannerGroupRef.current);
@@ -1964,6 +1992,16 @@ export function Modelo3DWorkspace({
       }
       lanternaMeshRef.current = null;
     }
+    if (lanternaGlowMeshRef.current) {
+      scene?.remove(lanternaGlowMeshRef.current);
+      lanternaGlowMeshRef.current.geometry.dispose();
+      if (lanternaGlowMeshRef.current.material instanceof THREE.Material) {
+        lanternaGlowMeshRef.current.material.dispose();
+      }
+      lanternaGlowMeshRef.current = null;
+    }
+    lanternaGlowTextureRef.current?.dispose();
+    lanternaGlowTextureRef.current = null;
 
     const grid = lanternaGridRef.current;
     const points = profilePointsRef.current;
@@ -2008,8 +2046,8 @@ export function Modelo3DWorkspace({
     const cellHWorld = skirtHeight / Math.max(1, grid.gridHeight);
     const cellAspect = cellHWorld / Math.max(1e-5, cellWWorld);
 
-    let pxW = Math.max(18, Math.min(44, Math.floor(4096 / Math.max(1, grid.gridWidth))));
-    let pxH = Math.max(18, Math.round(pxW * cellAspect));
+    let pxW = Math.max(22, Math.min(56, Math.floor(4096 / Math.max(1, grid.gridWidth))));
+    let pxH = Math.max(22, Math.round(pxW * cellAspect));
     if (pxH * grid.gridHeight > 4096) {
       const shrink = 4096 / (pxH * grid.gridHeight);
       pxH = Math.max(12, Math.floor(pxH * shrink));
@@ -2024,10 +2062,10 @@ export function Modelo3DWorkspace({
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Grade branca dos fios verticais e aneis horizontais (nitida em qualquer angulo)
+    // Malha bem fininha (estilo linha de barbante) para nao engrossar sobre as lanternas
     if (lanternaShowWireGrid) {
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(2, Math.min(pxW, pxH) * 0.12);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.72)';
+      ctx.lineWidth = Math.max(0.8, Math.min(pxW, pxH) * 0.022);
       ctx.beginPath();
       for (let x = 0; x <= grid.gridWidth; x++) {
         const px = Math.min(canvas.width - 0.5, x * pxW + 0.5);
@@ -2042,16 +2080,39 @@ export function Modelo3DWorkspace({
       ctx.stroke();
     }
 
+    let glowCanvas: HTMLCanvasElement | null = null;
+    let glowCtx: CanvasRenderingContext2D | null = null;
+    if (lanternaLit) {
+      glowCanvas = document.createElement('canvas');
+      glowCanvas.width = canvas.width;
+      glowCanvas.height = canvas.height;
+      glowCtx = glowCanvas.getContext('2d');
+    }
+
     // Desenha cada lanterna sem distorcao (lanterninha em 3 degraus ou redondinha igual LED)
     const iconUnit = Math.min(pxW, pxH);
-    const tierTopW = Math.max(9, Math.round(iconUnit * 0.80));
-    const tierTotalH = Math.max(7, Math.round(iconUnit * 0.68));
+    const tierTopW = Math.max(9, Math.round(iconUnit * 0.78));
+    const tierTotalH = Math.max(7, Math.round(iconUnit * 0.66));
     const tier1H = Math.max(2, Math.round(tierTotalH * 0.24));
     const tier2W = Math.max(5, Math.round(tierTopW * 0.66));
     const tier2H = Math.max(3, Math.round(tierTotalH * 0.50));
     const tier3W = Math.max(3, Math.round(tierTopW * 0.34));
     const tier3H = Math.max(2, tierTotalH - tier1H - tier2H);
     const ledRadius = Math.max(3.2, iconUnit * 0.34);
+    const haloRadius = Math.max(10, iconUnit * 0.54);
+
+    const paintHalo = (gx: number, gy: number, rgb: { r: number; g: number; b: number }) => {
+      if (!glowCtx) return;
+      const grad = glowCtx.createRadialGradient(gx, gy, 0.5, gx, gy, haloRadius);
+      grad.addColorStop(0, 'rgba(255, 252, 230, 0.92)');
+      grad.addColorStop(0.28, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.78)`);
+      grad.addColorStop(0.65, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.28)`);
+      grad.addColorStop(1, `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`);
+      glowCtx.fillStyle = grad;
+      glowCtx.beginPath();
+      glowCtx.arc(gx, gy, haloRadius, 0, Math.PI * 2);
+      glowCtx.fill();
+    };
 
     for (let y = 0; y < grid.gridHeight; y++) {
       for (let x = 0; x < grid.gridWidth; x++) {
@@ -2059,29 +2120,44 @@ export function Modelo3DWorkspace({
         if (!hex || hex.toLowerCase() === '#000000') continue;
         const cx = x * pxW + pxW / 2;
         const cy = y * pxH + pxH / 2;
+        const rgb = hexToRgb(hex);
+
+        if (lanternaLit && glowCtx) {
+          paintHalo(cx, cy, rgb);
+          if (x === 0) paintHalo(cx + canvas.width, cy, rgb);
+          if (x === grid.gridWidth - 1) paintHalo(cx - canvas.width, cy, rgb);
+        }
 
         if (lanternaShape === 'led') {
-          // Halo suave ao redor da bolinha LED
           ctx.save();
-          ctx.globalAlpha = 0.42;
-          ctx.strokeStyle = hex;
-          ctx.lineWidth = Math.max(1.2, ledRadius * 0.28);
+          ctx.globalAlpha = lanternaLit ? 0.58 : 0.36;
+          ctx.strokeStyle = lanternaLit ? '#fef9c3' : hex;
+          ctx.lineWidth = Math.max(1.1, ledRadius * 0.24);
           ctx.beginPath();
           ctx.arc(cx, cy, ledRadius * 1.12, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
 
-          // Bolinha redonda do LED
           ctx.fillStyle = hex;
           ctx.beginPath();
           ctx.arc(cx, cy, ledRadius, 0, Math.PI * 2);
           ctx.fill();
 
-          // Ponto luminoso central do LED
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
-          ctx.beginPath();
-          ctx.arc(cx - ledRadius * 0.14, cy - ledRadius * 0.14, ledRadius * 0.4, 0, Math.PI * 2);
-          ctx.fill();
+          if (lanternaLit) {
+            const innerGrad = ctx.createRadialGradient(cx, cy, 0.2, cx, cy, ledRadius * 0.92);
+            innerGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            innerGrad.addColorStop(0.45, 'rgba(254, 240, 138, 0.72)');
+            innerGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = innerGrad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, ledRadius * 0.92, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.beginPath();
+            ctx.arc(cx - ledRadius * 0.14, cy - ledRadius * 0.14, ledRadius * 0.38, 0, Math.PI * 2);
+            ctx.fill();
+          }
         } else {
           // Desenho classico em 3 degraus: aba larga no topo, corpo medio no meio e base fina embaixo
           ctx.fillStyle = hex;
@@ -2089,6 +2165,19 @@ export function Modelo3DWorkspace({
           ctx.fillRect(Math.round(cx - tierTopW / 2), y0, tierTopW, tier1H);
           ctx.fillRect(Math.round(cx - tier2W / 2), y0 + tier1H, tier2W, tier2H);
           ctx.fillRect(Math.round(cx - tier3W / 2), y0 + tier1H + tier2H, tier3W, tier3H);
+
+          // Chama / brilho interno iluminando o centro da lanterninha acesa
+          if (lanternaLit) {
+            const flameY = y0 + tier1H + tier2H * 0.52;
+            const flameGrad = ctx.createRadialGradient(cx, flameY, 0.2, cx, flameY, Math.max(3, tier2W * 0.62));
+            flameGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            flameGrad.addColorStop(0.48, 'rgba(254, 249, 195, 0.78)');
+            flameGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+            ctx.fillStyle = flameGrad;
+            ctx.beginPath();
+            ctx.arc(cx, flameY, Math.max(3, tier2W * 0.62), 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }
@@ -2099,14 +2188,8 @@ export function Modelo3DWorkspace({
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
     texture.anisotropy = rendererRef.current ? rendererRef.current.capabilities.getMaxAnisotropy() : 16;
-    if (lanternaShape === 'lanterna') {
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.LinearFilter;
-      texture.generateMipmaps = false;
-    } else {
-      texture.minFilter = THREE.LinearMipmapLinearFilter;
-      texture.magFilter = THREE.LinearFilter;
-    }
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     lanternaTextureRef.current = texture;
 
@@ -2115,14 +2198,40 @@ export function Modelo3DWorkspace({
       map: texture,
       transparent: true,
       side: THREE.DoubleSide,
-      alphaTest: lanternaShape === 'led' ? 0.25 : 0.35,
+      alphaTest: 0.08,
     });
 
     const mesh = new THREE.Mesh(skirtGeometry, material);
     mesh.position.y = ringWorldY - skirtHeight / 2;
     scene.add(mesh);
     lanternaMeshRef.current = mesh;
-  }, [lanternaBalloonHeightM, lanternaShowWireGrid, lanternaShape]);
+
+    if (lanternaLit && glowCanvas) {
+      const glowTexture = new THREE.CanvasTexture(glowCanvas);
+      glowTexture.colorSpace = THREE.SRGBColorSpace;
+      glowTexture.wrapS = THREE.RepeatWrapping;
+      glowTexture.wrapT = THREE.ClampToEdgeWrapping;
+      glowTexture.minFilter = THREE.LinearFilter;
+      glowTexture.magFilter = THREE.LinearFilter;
+      glowTexture.needsUpdate = true;
+      lanternaGlowTextureRef.current = glowTexture;
+
+      const glowMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(cylRadius * 1.006, cylRadius * 1.006, skirtHeight, 72, 1, true),
+        new THREE.MeshBasicMaterial({
+          map: glowTexture,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      glowMesh.position.y = ringWorldY - skirtHeight / 2;
+      scene.add(glowMesh);
+      lanternaGlowMeshRef.current = glowMesh;
+    }
+  }, [lanternaBalloonHeightM, lanternaShowWireGrid, lanternaShape, lanternaLit]);
 
   // Effect B: Rebuild geometry when selectedMoldKey or data changes
   useEffect(() => {
@@ -2572,7 +2681,7 @@ export function Modelo3DWorkspace({
       biscoitoGroupRef.current = null;
     }
 
-    if (!biscoitoActive) return;
+    if (!biscoitoActive && !cestoActive) return;
 
     const points = profilePointsRef.current;
     if (points.length === 0) return;
@@ -2587,6 +2696,9 @@ export function Modelo3DWorkspace({
         ? gaiolaPratoProjects.find((p) => p.id === selectedBiscoitoProjectId && p.tipo === 'biscoito') ?? null
         : null;
 
+    const effectiveMode: 'full' | 'biscoito_only' | 'cesto_only' =
+      biscoitoActive && cestoActive ? 'full' : biscoitoActive ? 'biscoito_only' : 'cesto_only';
+
     const group = buildBiscoitoAndCesto3DGroup({
       tipWorldY,
       mouthRadius,
@@ -2595,6 +2707,14 @@ export function Modelo3DWorkspace({
       cmToWorld,
       designState: biscoitoProj?.state ?? null,
       lineColor: contrastingLineColor(bgColor),
+      mode: effectiveMode,
+      attachToMouth: true,
+      defaultCestoConfig: {
+        cestoTopDiametroCm: Math.max(8, cestoTopDiametroCm || 42),
+        cestoBottomDiametroCm: Math.max(6, cestoBottomDiametroCm || 28),
+        cestoAlturaCm: Math.max(8, cestoAlturaCm || 38),
+        cestoGapCm: Math.max(4, cestoGapCm || 22),
+      },
     });
     scene.add(group);
     biscoitoGroupRef.current = group;
@@ -2611,6 +2731,11 @@ export function Modelo3DWorkspace({
     biscoitoDiametroCm,
     biscoitoAlturaCm,
     biscoitoBalloonHeightM,
+    cestoActive,
+    cestoTopDiametroCm,
+    cestoBottomDiametroCm,
+    cestoAlturaCm,
+    cestoGapCm,
     selectedBiscoitoProjectId,
     gaiolaPratoProjects,
     selectedMoldKey,
@@ -2710,8 +2835,25 @@ export function Modelo3DWorkspace({
   useEffect(() => {
     if (!initialFogosSelection) return;
     if (initialFogosSelection.tipo === 'biscoito') {
-      setThreeDTab('biscoito');
-      setBiscoitoActive(true);
+      const matched = gaiolaPratoProjects.find((p) => p.id === initialFogosSelection.id && p.tipo === 'biscoito');
+      const cfg = matched?.state?.biscoitoConfig;
+      if (cfg) {
+        setBiscoitoDiametroCm(Math.round(cfg.diametroBiscoitoCm));
+        setBiscoitoAlturaCm(Math.round(cfg.alturaBiscoitoCm));
+        setCestoTopDiametroCm(Math.round(cfg.cestoTopDiametroCm || 42));
+        setCestoBottomDiametroCm(Math.round(cfg.cestoBottomDiametroCm || 28));
+        setCestoAlturaCm(Math.round(cfg.cestoAlturaCm || 38));
+        setCestoGapCm(Math.round(cfg.cestoGapCm || 22));
+      }
+      if (cfg && cfg.biscoitoVisible === false && cfg.cestoEnabled) {
+        setThreeDTab('cesto');
+        setCestoActive(true);
+        setBiscoitoActive(false);
+      } else {
+        setThreeDTab('biscoito');
+        setBiscoitoActive(true);
+        setCestoActive(Boolean(cfg?.cestoEnabled));
+      }
       setSelectedBiscoitoProjectId(initialFogosSelection.id);
     } else {
       setThreeDTab('fogos');
@@ -2776,6 +2918,8 @@ export function Modelo3DWorkspace({
     lanternaGridRef.current = null;
     lanternaTextureRef.current?.dispose();
     lanternaTextureRef.current = null;
+    lanternaGlowTextureRef.current?.dispose();
+    lanternaGlowTextureRef.current = null;
     rebuildLanternaSkirt();
     setAppliedLanternaLabel(null);
     setLanternaSpacingCmInfo(null);
@@ -3012,12 +3156,16 @@ export function Modelo3DWorkspace({
       title: '6. Biscoito de Golfier',
       desc: 'Ative e ajuste o diâmetro e a altura do biscoito acoplado diretamente na boca do balão 3D.',
     },
+    cesto: {
+      title: '7. Cesto de Golfier',
+      desc: 'Use o cesto pendurado sozinho na boca do balão (sem biscoito) ou combinado abaixo do biscoito.',
+    },
     fogos: {
-      title: '7. Fogos / Gaiolas e Pratos',
+      title: '8. Fogos / Gaiolas e Pratos',
       desc: 'Simule fogos pendurados abaixo do balão definindo a quantidade de gaiolas e pratos.',
     },
     exportar: {
-      title: '8. Cenário, Foto e Vídeo 3D',
+      title: '9. Cenário, Foto e Vídeo 3D',
       desc: 'Escolha o fundo (Dia, Noite, Cidade ou Nuvens), baixe uma foto em alta qualidade ou grave um vídeo de 10s.',
     },
   };
@@ -3028,7 +3176,7 @@ export function Modelo3DWorkspace({
         <div className="m3d-header">
           <div className="m3d-header-title">
             <h2>3D e Fotos — Estúdio do Balão</h2>
-            <p>Monte o balão completo em 3D com imagem, lanternagem, bandeira, biscoito e fogos.</p>
+            <p>Monte o balão completo em 3D com imagem, lanternagem, bandeira, biscoito, cesto e fogos.</p>
           </div>
           <div className="m3d-active-badges">
             <span className="m3d-badge accent">
@@ -3039,6 +3187,7 @@ export function Modelo3DWorkspace({
             {appliedLanternaLabel && <span className="m3d-badge active">Lanternagem: {appliedLanternaLabel}</span>}
             {bannerFile && <span className="m3d-badge active">Bandeira ativa</span>}
             {biscoitoActive && <span className="m3d-badge active">Biscoito ativo</span>}
+            {cestoActive && <span className="m3d-badge active">Cesto ativo</span>}
             {fogosActive && <span className="m3d-badge active">Fogos ativos</span>}
           </div>
         </div>
@@ -3126,6 +3275,15 @@ export function Modelo3DWorkspace({
             {biscoitoActive && <span className="m3d-tool-dot" />}
             <Cookie size={16} />
             <span>Biscoito</span>
+          </button>
+          <button
+            type="button"
+            className={`m3d-tool-btn ${threeDTab === 'cesto' ? 'active' : ''}`}
+            onClick={() => setThreeDTab('cesto')}
+          >
+            {cestoActive && <span className="m3d-tool-dot" />}
+            <Hexagon size={16} />
+            <span>Cesto</span>
           </button>
           <button
             type="button"
@@ -3313,7 +3471,15 @@ export function Modelo3DWorkspace({
                         checked={lanternaShowWireGrid}
                         onChange={(e) => setLanternaShowWireGrid(e.target.checked)}
                       />
-                      Mostrar grade branca (fios da lanternagem)
+                      Mostrar malha fina (fios da lanternagem)
+                    </label>
+                    <label className="bandeira-toolbar-check" style={{ margin: 0, fontSize: '0.78rem' }}>
+                      <input
+                        type="checkbox"
+                        checked={lanternaLit}
+                        onChange={(e) => setLanternaLit(e.target.checked)}
+                      />
+                      Lanternas acesas (brilho luminoso)
                     </label>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginTop: 2 }}>
                       <span style={{ fontSize: '0.74rem', color: '#cbd5e1', fontWeight: 600 }}>
@@ -3389,7 +3555,7 @@ export function Modelo3DWorkspace({
                   onChange={(e) => setBiscoitoActive(e.target.checked)}
                 />
                 <Cookie size={16} style={{ color: '#eab308', flexShrink: 0 }} />
-                <span>Acoplar Biscoito + Cesto de Golfier na Boca do Balão 3D</span>
+                <span>Acoplar Biscoito de Golfier na Boca do Balão 3D</span>
               </label>
 
               {biscoitoActive ? (
@@ -3403,6 +3569,15 @@ export function Modelo3DWorkspace({
                     minWidth: 0,
                   }}
                 >
+                  <label className="bandeira-toolbar-check" style={{ gridColumn: '1 / -1', width: '100%', minWidth: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={cestoActive}
+                      onChange={(e) => setCestoActive(e.target.checked)}
+                    />
+                    <Hexagon size={15} style={{ color: '#38bdf8', flexShrink: 0 }} />
+                    <span>Incluir Cesto de Golfier junto embaixo do Biscoito</span>
+                  </label>
                   <label style={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Balão (m) — Escala real</span>
                     <input
@@ -3460,11 +3635,16 @@ export function Modelo3DWorkspace({
                         if (proj?.state?.biscoitoConfig) {
                           setBiscoitoDiametroCm(Math.round(proj.state.biscoitoConfig.diametroBiscoitoCm));
                           setBiscoitoAlturaCm(Math.round(proj.state.biscoitoConfig.alturaBiscoitoCm));
+                          setCestoTopDiametroCm(Math.round(proj.state.biscoitoConfig.cestoTopDiametroCm || 42));
+                          setCestoBottomDiametroCm(Math.round(proj.state.biscoitoConfig.cestoBottomDiametroCm || 28));
+                          setCestoAlturaCm(Math.round(proj.state.biscoitoConfig.cestoAlturaCm || 38));
+                          setCestoGapCm(Math.round(proj.state.biscoitoConfig.cestoGapCm || 22));
+                          if (proj.state.biscoitoConfig.cestoEnabled) setCestoActive(true);
                         }
                       }}
                       style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', textOverflow: 'ellipsis' }}
                     >
-                      <option value="">Padrão (Sem desenho / Sem cesto)</option>
+                      <option value="">Padrão (Sem desenho)</option>
                       {gaiolaPratoProjects
                         .filter((p) => p.tipo === 'biscoito')
                         .map((p) => (
@@ -3480,6 +3660,195 @@ export function Modelo3DWorkspace({
                     onClick={handleRefreshGaiolaPrato}
                     disabled={loadingGaiolaPrato}
                     title="Atualizar lista de modelos salvos em Biscoito de Golfier"
+                    style={{ gridColumn: '1 / -1', width: '100%', justifyContent: 'center' }}
+                  >
+                    <RotateCcw size={14} />
+                    {loadingGaiolaPrato ? 'Atualizando...' : 'Atualizar modelos salvos'}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {threeDTab === 'cesto' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', width: '100%', minWidth: 0 }}>
+              <label className="bandeira-toolbar-check" style={{ width: '100%', minWidth: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={cestoActive}
+                  onChange={(e) => setCestoActive(e.target.checked)}
+                />
+                <Hexagon size={16} style={{ color: '#38bdf8', flexShrink: 0 }} />
+                <span>Acoplar Cesto de Golfier na Boca do Balão 3D</span>
+              </label>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCestoActive(true);
+                    setBiscoitoActive(false);
+                  }}
+                  style={{
+                    flex: '1 1 120px',
+                    padding: '6px 10px',
+                    borderRadius: 7,
+                    border: cestoActive && !biscoitoActive ? '1px solid #38bdf8' : '1px solid #334155',
+                    background: cestoActive && !biscoitoActive ? 'rgba(56, 189, 248, 0.22)' : '#0f172a',
+                    color: cestoActive && !biscoitoActive ? '#bae6fd' : '#94a3b8',
+                    fontSize: '0.76rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Só Cesto (Sem Biscoito)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCestoActive(true);
+                    setBiscoitoActive(true);
+                  }}
+                  style={{
+                    flex: '1 1 120px',
+                    padding: '6px 10px',
+                    borderRadius: 7,
+                    border: cestoActive && biscoitoActive ? '1px solid #eab308' : '1px solid #334155',
+                    background: cestoActive && biscoitoActive ? 'rgba(234, 179, 8, 0.2)' : '#0f172a',
+                    color: cestoActive && biscoitoActive ? '#fef08a' : '#94a3b8',
+                    fontSize: '0.76rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cesto + Biscoito
+                </button>
+              </div>
+
+              {cestoActive ? (
+                <div
+                  className="modelo3d-biscoito-grid"
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: '10px',
+                    width: '100%',
+                    minWidth: 0,
+                  }}
+                >
+                  <label style={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Balão (m) — Escala real</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={80}
+                      step={0.5}
+                      value={biscoitoBalloonHeightM || ''}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setBiscoitoBalloonHeightM(e.target.value ? Number(e.target.value) : 1)}
+                      placeholder="12"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                    />
+                  </label>
+                  <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Ø Boca Sup. Cesto (cm)</span>
+                    <input
+                      type="number"
+                      min={8}
+                      value={cestoTopDiametroCm === 0 ? '' : cestoTopDiametroCm}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '') setCestoTopDiametroCm(0);
+                        else setCestoTopDiametroCm(parseInt(v, 10) || 0);
+                      }}
+                      placeholder="42"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                    />
+                  </label>
+                  <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Ø Base Inf. Cesto (cm)</span>
+                    <input
+                      type="number"
+                      min={6}
+                      value={cestoBottomDiametroCm === 0 ? '' : cestoBottomDiametroCm}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '') setCestoBottomDiametroCm(0);
+                        else setCestoBottomDiametroCm(parseInt(v, 10) || 0);
+                      }}
+                      placeholder="28"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                    />
+                  </label>
+                  <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Altura Cesto (cm)</span>
+                    <input
+                      type="number"
+                      min={8}
+                      value={cestoAlturaCm === 0 ? '' : cestoAlturaCm}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '') setCestoAlturaCm(0);
+                        else setCestoAlturaCm(parseInt(v, 10) || 0);
+                      }}
+                      placeholder="38"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                    />
+                  </label>
+                  <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Distância abaixo (cm)</span>
+                    <input
+                      type="number"
+                      min={4}
+                      value={cestoGapCm === 0 ? '' : cestoGapCm}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === '') setCestoGapCm(0);
+                        else setCestoGapCm(parseInt(v, 10) || 0);
+                      }}
+                      placeholder="22"
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                    />
+                  </label>
+                  <label style={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <span style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>Modelo desenhado (Cesto / Biscoito)</span>
+                    <select
+                      value={selectedBiscoitoProjectId ?? ''}
+                      onChange={(e) => {
+                        const nextId = e.target.value ? Number(e.target.value) : null;
+                        setSelectedBiscoitoProjectId(nextId);
+                        const proj = nextId != null ? gaiolaPratoProjects.find((p) => p.id === nextId && p.tipo === 'biscoito') : null;
+                        if (proj?.state?.biscoitoConfig) {
+                          setBiscoitoDiametroCm(Math.round(proj.state.biscoitoConfig.diametroBiscoitoCm));
+                          setBiscoitoAlturaCm(Math.round(proj.state.biscoitoConfig.alturaBiscoitoCm));
+                          setCestoTopDiametroCm(Math.round(proj.state.biscoitoConfig.cestoTopDiametroCm || 42));
+                          setCestoBottomDiametroCm(Math.round(proj.state.biscoitoConfig.cestoBottomDiametroCm || 28));
+                          setCestoAlturaCm(Math.round(proj.state.biscoitoConfig.cestoAlturaCm || 38));
+                          setCestoGapCm(Math.round(proj.state.biscoitoConfig.cestoGapCm || 22));
+                        }
+                      }}
+                      style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', textOverflow: 'ellipsis' }}
+                    >
+                      <option value="">Cesto Padrão (Sem desenho salvo)</option>
+                      {gaiolaPratoProjects
+                        .filter((p) => p.tipo === 'biscoito')
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.nome}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="mold-secondary-button"
+                    onClick={handleRefreshGaiolaPrato}
+                    disabled={loadingGaiolaPrato}
+                    title="Atualizar lista de modelos salvos em Biscoito e Cesto de Golfier"
                     style={{ gridColumn: '1 / -1', width: '100%', justifyContent: 'center' }}
                   >
                     <RotateCcw size={14} />
@@ -3981,6 +4350,18 @@ export function Modelo3DWorkspace({
         >
           <Cookie size={17} />
           <span>Biscoito</span>
+        </button>
+        <button
+          type="button"
+          className={`mobile-bar-btn ${threeDTab === 'cesto' ? 'active' : ''}`}
+          onClick={() => {
+            setThreeDTab('cesto');
+            document.querySelector('.modelo3d-actions-row')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          title="Aba Cesto de Golfier"
+        >
+          <Hexagon size={17} />
+          <span>Cesto</span>
         </button>
         <button
           type="button"
