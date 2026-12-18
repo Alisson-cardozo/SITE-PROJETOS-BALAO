@@ -1,7 +1,174 @@
-import type { BiscoitoCestoConfig, GaiolaPratoFill, GaiolaPratoState, GaiolaPratoStroke, GaiolaPratoTipo } from '../types';
+import type {
+  BiscoitoCestoConfig,
+  BiscoitoLateralModelType,
+  GaiolaPratoFill,
+  GaiolaPratoState,
+  GaiolaPratoStroke,
+  GaiolaPratoTipo,
+} from '../types';
 import { getPresetNormalizedSegments, type TacoPatternId } from './gomoWizardEngine';
+import { drawSurfaceUrlOverlay, getCachedSurfaceOverlayEntry } from './surfaceUrlOverlay';
 
 export type EditorSurface = 'prato' | 'gaiola_side' | 'gaiola_hat' | 'cesto_cup';
+
+export interface BiscoitoLateralBandBounds {
+  bandBottomV: number;
+  bandTopV: number;
+  is3DCutout: boolean;
+  meshHeightMultiplier: number;
+  meshCenterOffsetMult: number;
+  modelType: BiscoitoLateralModelType;
+}
+
+export function getBiscoitoLateralBandBounds(state?: GaiolaPratoState | null): BiscoitoLateralBandBounds {
+  const cfg = state?.tipo === 'biscoito' ? state.biscoitoConfig : undefined;
+  const modelType: BiscoitoLateralModelType = cfg?.biscoitoLateralModel ?? 'reto';
+  if (!cfg || modelType === 'reto') {
+    return {
+      bandBottomV: 0,
+      bandTopV: 1,
+      is3DCutout: false,
+      meshHeightMultiplier: 1,
+      meshCenterOffsetMult: 0,
+      modelType: 'reto',
+    };
+  }
+  const topPad = Math.max(0.28, Math.min(1.4, cfg.biscoitoProtrudeRatio ?? (modelType === 'faixa_arte_3d' ? 0.78 : 0.65)));
+  const bottomPad =
+    modelType === 'medalhao_3d' || modelType === 'livre_recorte' || modelType === 'faixa_arte_3d' ? 0.22 : 0.12;
+  const totalSpan = 1 + topPad + bottomPad;
+  const bandBottomV = bottomPad / totalSpan;
+  const bandTopV = (bottomPad + 1) / totalSpan;
+  return {
+    bandBottomV,
+    bandTopV,
+    is3DCutout: true,
+    meshHeightMultiplier: totalSpan,
+    meshCenterOffsetMult: (topPad - bottomPad) * 0.5,
+    modelType,
+  };
+}
+
+/** Gera os poligonos da silhueta 3D da lateral do biscoito em coordenadas normalizadas [0..1] x [0..1]. */
+export function getBiscoito3DSilhouettePolygons(
+  bounds: BiscoitoLateralBandBounds
+): Array<Array<[number, number]>> {
+  const { bandBottomV, bandTopV, modelType } = bounds;
+  if (modelType === 'reto' || modelType === 'livre_recorte') return [];
+  const baseRect: Array<[number, number]> = [
+    [0, bandBottomV],
+    [1, bandBottomV],
+    [1, bandTopV],
+    [0, bandTopV],
+  ];
+  if (modelType === 'faixa_arte_3d') {
+    return [baseRect];
+  }
+
+  const topHead = 0.96;
+  if (modelType === 'estrela_3d') {
+    // Estrela 5 pontas centrada exatamente sobre a faixa retangular (conforme diagrama enviado)
+    const cx = 0.5;
+    const cy = bandBottomV + (topHead - bandBottomV) * 0.44;
+    const outerR = Math.min(0.36, (topHead - bandBottomV) * 0.6);
+    const innerR = outerR * 0.4;
+    const starPts: Array<[number, number]> = [];
+    for (let i = 0; i < 10; i += 1) {
+      const a = Math.PI / 2 + (i * Math.PI) / 5;
+      const r = i % 2 === 0 ? outerR : innerR;
+      starPts.push([
+        Math.max(0.02, Math.min(0.98, cx + Math.cos(a) * r * 1.12)),
+        Math.max(0.02, Math.min(0.98, cy + Math.sin(a) * r)),
+      ]);
+    }
+    return [baseRect, starPts];
+  }
+
+  if (modelType === 'coroa_3d') {
+    const midPeak = bandTopV + (topHead - bandTopV) * 0.56;
+    const crownPoly: Array<[number, number]> = [
+      [0.08, bandTopV],
+      [0.2, midPeak],
+      [0.34, bandTopV + 0.02],
+      [0.5, topHead],
+      [0.66, bandTopV + 0.02],
+      [0.8, midPeak],
+      [0.92, bandTopV],
+    ];
+    return [baseRect, crownPoly];
+  }
+
+  if (modelType === 'arcos_3d') {
+    const archPts: Array<[number, number]> = [[0.1, bandTopV]];
+    const steps = 16;
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps;
+      const x = 0.1 + t * 0.8;
+      const y = bandTopV + Math.sin(t * Math.PI) * (topHead - bandTopV);
+      archPts.push([x, y]);
+    }
+    archPts.push([0.9, bandTopV]);
+    return [baseRect, archPts];
+  }
+
+  if (modelType === 'medalhao_3d') {
+    const shieldPts: Array<[number, number]> = [];
+    const steps = 20;
+    const cy = (bandBottomV + topHead) * 0.5 - 0.04;
+    const rx = 0.3;
+    const ry = (topHead - 0.04) * 0.5;
+    for (let i = 0; i < steps; i += 1) {
+      const a = (i / steps) * Math.PI * 2;
+      shieldPts.push([
+        Math.max(0.02, Math.min(0.98, 0.5 + Math.cos(a) * rx)),
+        Math.max(0.02, Math.min(0.98, cy + Math.sin(a) * ry)),
+      ]);
+    }
+    return [baseRect, shieldPts];
+  }
+
+  // chamas_3d
+  const flamePoly: Array<[number, number]> = [
+    [0.06, bandTopV],
+    [0.2, bandTopV + (topHead - bandTopV) * 0.55],
+    [0.32, bandTopV + (topHead - bandTopV) * 0.15],
+    [0.5, topHead],
+    [0.68, bandTopV + (topHead - bandTopV) * 0.15],
+    [0.8, bandTopV + (topHead - bandTopV) * 0.55],
+    [0.94, bandTopV],
+  ];
+  return [baseRect, flamePoly];
+}
+
+/** Re-escala tracos e baldes verticais entre duas janelas de faixa (ex.: Faixa Reta 0..1 <-> Arte Saindo 3D). */
+export function remapBiscoitoBandStrokesAndFills(
+  strokes: GaiolaPratoStroke[],
+  fills: GaiolaPratoFill[],
+  fromBounds: BiscoitoLateralBandBounds,
+  toBounds: BiscoitoLateralBandBounds
+): { strokes: GaiolaPratoStroke[]; fills: GaiolaPratoFill[] } {
+  const fromSpan = Math.max(0.05, fromBounds.bandTopV - fromBounds.bandBottomV);
+  const toSpan = Math.max(0.05, toBounds.bandTopV - toBounds.bandBottomV);
+  if (
+    Math.abs(fromBounds.bandBottomV - toBounds.bandBottomV) < 0.002 &&
+    Math.abs(fromBounds.bandTopV - toBounds.bandTopV) < 0.002
+  ) {
+    return { strokes, fills };
+  }
+  const mapY = (v: number) => toBounds.bandBottomV + ((v - fromBounds.bandBottomV) / fromSpan) * toSpan;
+  const scaleRatio = toSpan / fromSpan;
+  return {
+    strokes: strokes.map((s) => ({
+      ...s,
+      points: s.points.map(([u, v]) => [u, mapY(v)]),
+      radius: s.radius != null ? s.radius * scaleRatio : s.radius,
+    })),
+    fills: fills.map((f) => ({
+      ...f,
+      point: [f.point[0], mapY(f.point[1])],
+    })),
+  };
+}
 
 export function getEffectiveInnerRatio(state: GaiolaPratoState): number {
   if (state.tipo === 'biscoito') {
@@ -32,6 +199,51 @@ export function getCestoPointTipRatio(cfg?: BiscoitoCestoConfig | null): number 
 
 export function isSquareSurface(surface: EditorSurface): boolean {
   return surface === 'gaiola_side' || surface === 'cesto_cup';
+}
+
+/** Retorna a proporcao fisica real (Largura / Altura) de um modulo de superficie quadrada. */
+export function getSquareSurfaceAspectRatio(state: GaiolaPratoState, surface: EditorSurface): number {
+  if (surface === 'cesto_cup') {
+    const cfg = state.biscoitoConfig;
+    const topD = Math.max(8, cfg?.cestoTopDiametroCm ?? 42);
+    const botD = Math.max(6, cfg?.cestoBottomDiametroCm ?? 28);
+    const midPerim = Math.PI * ((topD + botD) * 0.5);
+    const reps = Math.max(2, cfg?.cestoRepeats ?? 8);
+    const h = Math.max(8, cfg?.cestoAlturaCm ?? 38);
+    return Math.max(0.55, Math.min(2.2, midPerim / reps / h));
+  }
+  if (surface === 'gaiola_side' && state.tipo === 'biscoito') {
+    const cfg = state.biscoitoConfig;
+    const diam = Math.max(10, cfg?.diametroBiscoitoCm ?? 60);
+    const perim = Math.PI * diam;
+    const reps = Math.max(2, cfg?.biscoitoRepeats ?? 8);
+    const bounds = getBiscoitoLateralBandBounds(state);
+    const h = Math.max(4, cfg?.alturaBiscoitoCm ?? 15) * bounds.meshHeightMultiplier;
+    return Math.max(0.55, Math.min(2.35, perim / reps / h));
+  }
+  if (surface === 'gaiola_side') {
+    const sides = state.sides >= 24 ? 8 : Math.max(3, state.sides);
+    const faceW =
+      state.sides >= 24
+        ? (Math.PI * Math.max(10, state.gaiolaLarguraCm)) / sides
+        : 2 * (Math.max(10, state.gaiolaLarguraCm) * 0.5) * Math.sin(Math.PI / sides);
+    const h = Math.max(10, state.gaiolaAlturaCm);
+    return Math.max(0.55, Math.min(2.2, faceW / h));
+  }
+  return 1;
+}
+
+export function getSquareSurfaceCanvasSize(
+  state: GaiolaPratoState,
+  surface: EditorSurface,
+  baseWidthPx = 520
+): { widthPx: number; heightPx: number } {
+  if (!isSquareSurface(surface)) {
+    return { widthPx: baseWidthPx, heightPx: baseWidthPx };
+  }
+  const aspect = getSquareSurfaceAspectRatio(state, surface);
+  const heightPx = Math.max(220, Math.min(620, Math.round(baseWidthPx / aspect)));
+  return { widthPx: baseWidthPx, heightPx };
 }
 
 export const SHAPE_OPTIONS: Array<{ sides: number; label: string; desc: string }> = [
@@ -68,6 +280,8 @@ export function createDefaultBiscoitoConfig(): BiscoitoCestoConfig {
     biscoitoVisible: true,
     biscoitoShape: 'round',
     biscoitoSides: 8,
+    biscoitoLateralModel: 'reto',
+    biscoitoProtrudeRatio: 0.65,
     cestoEnabled: true,
     cestoShape: 'round',
     cestoSides: 8,
@@ -1800,16 +2014,31 @@ export function canvasPxToPolar(px: number, py: number, sizePx: number, padRatio
   return [(px - half) / rScale, (py - half) / rScale];
 }
 
-export function squareToCanvasPx(pt: [number, number], sizePx: number, padRatio = 0.03): [number, number] {
-  const pad = sizePx * padRatio;
-  const span = sizePx - pad * 2;
-  return [pad + pt[0] * span, pad + (1 - pt[1]) * span];
+export function squareToCanvasPx(
+  pt: [number, number],
+  widthPx: number,
+  padRatio = 0.03,
+  heightPx = widthPx
+): [number, number] {
+  const padX = widthPx * padRatio;
+  const padY = heightPx * padRatio;
+  const spanX = widthPx - padX * 2;
+  const spanY = heightPx - padY * 2;
+  return [padX + pt[0] * spanX, padY + (1 - pt[1]) * spanY];
 }
 
-export function canvasPxToSquare(px: number, py: number, sizePx: number, padRatio = 0.03): [number, number] {
-  const pad = sizePx * padRatio;
-  const span = sizePx - pad * 2;
-  return [(px - pad) / span, 1 - (py - pad) / span];
+export function canvasPxToSquare(
+  px: number,
+  py: number,
+  widthPx: number,
+  padRatio = 0.03,
+  heightPx = widthPx
+): [number, number] {
+  const padX = widthPx * padRatio;
+  const padY = heightPx * padRatio;
+  const spanX = widthPx - padX * 2;
+  const spanY = heightPx - padY * 2;
+  return [(px - padX) / spanX, 1 - (py - padY) / spanY];
 }
 
 function drawPolygonPath(ctx: CanvasRenderingContext2D, verts: Array<[number, number]>) {
@@ -1826,10 +2055,12 @@ function drawStructuralLines(
   ctx: CanvasRenderingContext2D,
   surface: EditorSurface,
   state: GaiolaPratoState,
-  sizePx: number,
+  widthPx: number,
   color: string,
   lineWidth: number,
-  forWallMask: boolean
+  forWallMask: boolean,
+  heightPx = widthPx,
+  omitOuterTileBorder = false
 ) {
   ctx.save();
   ctx.strokeStyle = color;
@@ -1841,13 +2072,13 @@ function drawStructuralLines(
     const outerRadius = 1.0;
     const n = getEffectivePolarSides(state, surface);
     if (n >= 24) {
-      const [cx, cy] = polarToCanvasPx([0, 0], sizePx);
-      const [rx] = polarToCanvasPx([outerRadius, 0], sizePx);
+      const [cx, cy] = polarToCanvasPx([0, 0], widthPx);
+      const [rx] = polarToCanvasPx([outerRadius, 0], widthPx);
       ctx.beginPath();
       ctx.arc(cx, cy, Math.abs(rx - cx), 0, Math.PI * 2);
       ctx.stroke();
     } else {
-      const outerVerts = polygonVerticesNormalized(n, outerRadius).map((p) => polarToCanvasPx(p, sizePx));
+      const outerVerts = polygonVerticesNormalized(n, outerRadius).map((p) => polarToCanvasPx(p, widthPx));
       drawPolygonPath(ctx, outerVerts);
       ctx.stroke();
     }
@@ -1855,13 +2086,13 @@ function drawStructuralLines(
     if (surface === 'prato') {
       const innerRadius = getEffectiveInnerRatio(state);
       if (n >= 24) {
-        const [cx, cy] = polarToCanvasPx([0, 0], sizePx);
-        const [rx] = polarToCanvasPx([innerRadius, 0], sizePx);
+        const [cx, cy] = polarToCanvasPx([0, 0], widthPx);
+        const [rx] = polarToCanvasPx([innerRadius, 0], widthPx);
         ctx.beginPath();
         ctx.arc(cx, cy, Math.abs(rx - cx), 0, Math.PI * 2);
         ctx.stroke();
       } else {
-        const innerVerts = polygonVerticesNormalized(n, innerRadius).map((p) => polarToCanvasPx(p, sizePx));
+        const innerVerts = polygonVerticesNormalized(n, innerRadius).map((p) => polarToCanvasPx(p, widthPx));
         drawPolygonPath(ctx, innerVerts);
         ctx.stroke();
       }
@@ -1870,8 +2101,8 @@ function drawStructuralLines(
     // Raios estruturais do poligono (no Prato ou no Chapeu) se ligados
     if (state.showStructuralGrid || forWallMask) {
       const rayCount = n >= 24 ? 12 : n;
-      const verts = polygonVerticesNormalized(rayCount, outerRadius).map((p) => polarToCanvasPx(p, sizePx));
-      const [cx, cy] = polarToCanvasPx([0, 0], sizePx);
+      const verts = polygonVerticesNormalized(rayCount, outerRadius).map((p) => polarToCanvasPx(p, widthPx));
+      const [cx, cy] = polarToCanvasPx([0, 0], widthPx);
       if (!forWallMask) {
         ctx.save();
         ctx.globalAlpha = surface === 'gaiola_hat' ? 0.55 : 0.25;
@@ -1889,16 +2120,50 @@ function drawStructuralLines(
     }
   } else {
     // gaiola_side | cesto_cup
-    const [x0, y1] = squareToCanvasPx([0, 0], sizePx);
-    const [x1, y0] = squareToCanvasPx([1, 1], sizePx);
-    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    const biscoitoBounds =
+      surface === 'gaiola_side' && state.tipo === 'biscoito' ? getBiscoitoLateralBandBounds(state) : null;
+    if (biscoitoBounds?.is3DCutout) {
+      if (!omitOuterTileBorder || forWallMask) {
+        const [bx0, by1] = squareToCanvasPx([0, biscoitoBounds.bandBottomV], widthPx, 0.03, heightPx);
+        const [bx1, by0] = squareToCanvasPx([1, biscoitoBounds.bandTopV], widthPx, 0.03, heightPx);
+        ctx.save();
+        ctx.strokeStyle = forWallMask ? color : '#38bdf8';
+        ctx.lineWidth = lineWidth;
+        if (biscoitoBounds.modelType === 'livre_recorte' && !forWallMask) {
+          ctx.setLineDash([5, 4]);
+        }
+        ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+        ctx.restore();
+      }
+
+      if (!omitOuterTileBorder || forWallMask || state.vectorOnly) {
+        const polys = getBiscoito3DSilhouettePolygons(biscoitoBounds);
+        for (let pi = 1; pi < polys.length; pi += 1) {
+          const poly = polys[pi];
+          if (poly.length < 3) continue;
+          ctx.beginPath();
+          const first = squareToCanvasPx(poly[0], widthPx, 0.03, heightPx);
+          ctx.moveTo(first[0], first[1]);
+          for (let k = 1; k < poly.length; k += 1) {
+            const pt = squareToCanvasPx(poly[k], widthPx, 0.03, heightPx);
+            ctx.lineTo(pt[0], pt[1]);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+    } else if (!omitOuterTileBorder || forWallMask) {
+      const [x0, y1] = squareToCanvasPx([0, 0], widthPx, 0.03, heightPx);
+      const [x1, y0] = squareToCanvasPx([1, 1], widthPx, 0.03, heightPx);
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    }
 
     if (surface === 'cesto_cup' && state.biscoitoConfig?.cestoShape === 'pointed' && state.showStructuralGrid && !forWallMask) {
       const tipRatio = getCestoPointTipRatio(state.biscoitoConfig);
       const valleyV = 1 - tipRatio;
-      const [vx0, vy] = squareToCanvasPx([0, valleyV], sizePx);
-      const [pxMid, pyTop] = squareToCanvasPx([0.5, 1], sizePx);
-      const [vx1] = squareToCanvasPx([1, valleyV], sizePx);
+      const [vx0, vy] = squareToCanvasPx([0, valleyV], widthPx, 0.03, heightPx);
+      const [pxMid, pyTop] = squareToCanvasPx([0.5, 1], widthPx, 0.03, heightPx);
+      const [vx1] = squareToCanvasPx([1, valleyV], widthPx, 0.03, heightPx);
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = Math.max(1.8, lineWidth * 0.9);
@@ -1921,12 +2186,14 @@ function drawStructuralLines(
       if (surface === 'cesto_cup' || state.tipo === 'biscoito') {
         ctx.globalAlpha = 0.22;
       }
+      const [gx0] = squareToCanvasPx([0, 0], widthPx, 0.03, heightPx);
+      const [gx1] = squareToCanvasPx([1, 1], widthPx, 0.03, heightPx);
       const divs = Math.max(1, Math.min(12, Math.round(state.gaiolaDivisoes)));
       for (let i = 1; i < divs; i += 1) {
-        const [, py] = squareToCanvasPx([0, i / divs], sizePx);
+        const [, py] = squareToCanvasPx([0, i / divs], widthPx, 0.03, heightPx);
         ctx.beginPath();
-        ctx.moveTo(x0, py);
-        ctx.lineTo(x1, py);
+        ctx.moveTo(gx0, py);
+        ctx.lineTo(gx1, py);
         ctx.stroke();
       }
       ctx.restore();
@@ -1940,10 +2207,11 @@ function drawStrokesLayer(
   surface: EditorSurface,
   state: GaiolaPratoState,
   strokes: GaiolaPratoStroke[],
-  sizePx: number,
-  forceBlack: boolean
+  widthPx: number,
+  forceBlack: boolean,
+  heightPx = widthPx
 ) {
-  const scaleFactor = sizePx / 420;
+  const scaleFactor = Math.min(widthPx, heightPx) / 420;
   const effectiveSides = getEffectivePolarSides(state, surface);
   for (const stroke of strokes) {
     const polylines = strokeToPolylines(stroke, surface, effectiveSides);
@@ -1969,11 +2237,11 @@ function drawStrokesLayer(
       if (poly.length < 2) continue;
       ctx.beginPath();
       const first =
-        isSquareSurface(surface) ? squareToCanvasPx(poly[0], sizePx) : polarToCanvasPx(poly[0], sizePx);
+        isSquareSurface(surface) ? squareToCanvasPx(poly[0], widthPx, 0.03, heightPx) : polarToCanvasPx(poly[0], widthPx);
       ctx.moveTo(first[0], first[1]);
       for (let i = 1; i < poly.length; i += 1) {
         const pt =
-          isSquareSurface(surface) ? squareToCanvasPx(poly[i], sizePx) : polarToCanvasPx(poly[i], sizePx);
+          isSquareSurface(surface) ? squareToCanvasPx(poly[i], widthPx, 0.03, heightPx) : polarToCanvasPx(poly[i], widthPx);
         ctx.lineTo(pt[0], pt[1]);
       }
       ctx.stroke();
@@ -1989,34 +2257,36 @@ function applyFloodFills(
   state: GaiolaPratoState,
   strokes: GaiolaPratoStroke[],
   fills: GaiolaPratoFill[],
-  sizePx: number
+  widthPx: number,
+  heightPx = widthPx
 ) {
   if (fills.length === 0) return;
 
   const maskCanvas = document.createElement('canvas');
-  maskCanvas.width = sizePx;
-  maskCanvas.height = sizePx;
+  maskCanvas.width = widthPx;
+  maskCanvas.height = heightPx;
   const maskCtx = maskCanvas.getContext('2d');
   if (!maskCtx) return;
 
-  maskCtx.clearRect(0, 0, sizePx, sizePx);
+  maskCtx.clearRect(0, 0, widthPx, heightPx);
   // Parede estrutural ligeiramente mais espessa para fechar cantos de rabiscos/quadrados sem vazar cor
-  const wallWidth = Math.max(3, (state.strokeWidth || 3) * (sizePx / 420) + 1.5);
-  drawStructuralLines(maskCtx, surface, state, sizePx, '#000000', wallWidth, true);
+  const wallWidth = Math.max(3, (state.strokeWidth || 3) * (Math.min(widthPx, heightPx) / 420) + 1.5);
+  drawStructuralLines(maskCtx, surface, state, widthPx, '#000000', wallWidth, true, heightPx);
   // Garante paredes solidas no mask com largura extra para evitar frestas de 1px em encontros de rabisco
   const thickenedStrokes = strokes.map((s) => ({ ...s, width: Math.max(2.5, (s.width || 3) + 1.4) }));
-  drawStrokesLayer(maskCtx, surface, state, thickenedStrokes, sizePx, true);
+  drawStrokesLayer(maskCtx, surface, state, thickenedStrokes, widthPx, true, heightPx);
 
-  const maskData = maskCtx.getImageData(0, 0, sizePx, sizePx).data;
-  const walls = new Uint8Array(sizePx * sizePx);
-  for (let i = 0; i < sizePx * sizePx; i += 1) {
+  const maskData = maskCtx.getImageData(0, 0, widthPx, heightPx).data;
+  const total = widthPx * heightPx;
+  const walls = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) {
     if (maskData[i * 4 + 3] > 20) walls[i] = 1;
   }
 
-  const targetImg = ctx.getImageData(0, 0, sizePx, sizePx);
+  const targetImg = ctx.getImageData(0, 0, widthPx, heightPx);
   const pixels = targetImg.data;
-  const visited = new Uint8Array(sizePx * sizePx);
-  const stack = new Int32Array(sizePx * sizePx);
+  const visited = new Uint8Array(total);
+  const stack = new Int32Array(total);
 
   const effectiveSides = getEffectivePolarSides(state, surface);
   for (const fill of fills) {
@@ -2029,11 +2299,13 @@ function applyFloodFills(
     for (const seedNorm of seedPoints) {
       if (!isPointInsideSurface(seedNorm, surface, effectiveSides)) continue;
       const [pxF, pyF] =
-        isSquareSurface(surface) ? squareToCanvasPx(seedNorm, sizePx) : polarToCanvasPx(seedNorm, sizePx);
+        isSquareSurface(surface)
+          ? squareToCanvasPx(seedNorm, widthPx, 0.03, heightPx)
+          : polarToCanvasPx(seedNorm, widthPx);
       const sx = Math.round(pxF);
       const sy = Math.round(pyF);
-      if (sx < 0 || sy < 0 || sx >= sizePx || sy >= sizePx) continue;
-      const startIdx = sy * sizePx + sx;
+      if (sx < 0 || sy < 0 || sx >= widthPx || sy >= heightPx) continue;
+      const startIdx = sy * widthPx + sx;
       if (walls[startIdx]) continue;
 
       visited.fill(0);
@@ -2049,8 +2321,8 @@ function applyFloodFills(
         pixels[pOff + 2] = rgba[2];
         pixels[pOff + 3] = 255;
 
-        const x = idx % sizePx;
-        const y = (idx - x) / sizePx;
+        const x = idx % widthPx;
+        const y = (idx - x) / widthPx;
 
         if (x > 0) {
           const n = idx - 1;
@@ -2059,7 +2331,7 @@ function applyFloodFills(
             stack[top++] = n;
           }
         }
-        if (x + 1 < sizePx) {
+        if (x + 1 < widthPx) {
           const n = idx + 1;
           if (!visited[n] && !walls[n]) {
             visited[n] = 1;
@@ -2067,14 +2339,14 @@ function applyFloodFills(
           }
         }
         if (y > 0) {
-          const n = idx - sizePx;
+          const n = idx - widthPx;
           if (!visited[n] && !walls[n]) {
             visited[n] = 1;
             stack[top++] = n;
           }
         }
-        if (y + 1 < sizePx) {
-          const n = idx + sizePx;
+        if (y + 1 < heightPx) {
+          const n = idx + widthPx;
           if (!visited[n] && !walls[n]) {
             visited[n] = 1;
             stack[top++] = n;
@@ -2087,39 +2359,72 @@ function applyFloodFills(
   ctx.putImageData(targetImg, 0, 0);
 }
 
-/** Calcula mascara de recorte externo (`1` = fora do desenho fechado / preenchido). */
+/** Calcula mascara de recorte externo (`1` = fora do desenho fechado / preenchido / silhueta 3D). */
 function computeCustomExteriorMask(
   surface: EditorSurface,
   state: GaiolaPratoState,
   strokes: GaiolaPratoStroke[],
   fills: GaiolaPratoFill[],
-  sizePx: number
+  widthPx: number,
+  heightPx = widthPx
 ): Uint8Array | null {
-  if (strokes.length === 0 && fills.length === 0) return null;
+  const biscoitoBounds =
+    surface === 'gaiola_side' && state.tipo === 'biscoito' ? getBiscoitoLateralBandBounds(state) : null;
+  const isModelCutout = Boolean(biscoitoBounds?.is3DCutout && biscoitoBounds.modelType !== 'livre_recorte');
+  const overlayEntry = getCachedSurfaceOverlayEntry(state.surfaceOverlays?.[surface], false);
+  const hasReadyOverlay = Boolean(overlayEntry?.status === 'ready' && overlayEntry.img);
+
+  if (strokes.length === 0 && fills.length === 0 && !isModelCutout && !hasReadyOverlay) return null;
 
   const wallCanvas = document.createElement('canvas');
-  wallCanvas.width = sizePx;
-  wallCanvas.height = sizePx;
+  wallCanvas.width = widthPx;
+  wallCanvas.height = heightPx;
   const wallCtx = wallCanvas.getContext('2d');
   if (!wallCtx) return null;
 
   const thickenedStrokes = strokes.map((s) => ({ ...s, width: Math.max(2.5, (s.width || 3) + 1.5) }));
-  drawStrokesLayer(wallCtx, surface, state, thickenedStrokes, sizePx, true);
-  const wallData = wallCtx.getImageData(0, 0, sizePx, sizePx).data;
+  drawStrokesLayer(wallCtx, surface, state, thickenedStrokes, widthPx, true, heightPx);
+  if (isModelCutout && biscoitoBounds) {
+    const polys = getBiscoito3DSilhouettePolygons(biscoitoBounds);
+    wallCtx.save();
+    wallCtx.fillStyle = '#000000';
+    wallCtx.strokeStyle = '#000000';
+    wallCtx.lineWidth = Math.max(2.5, (state.strokeWidth || 3) * (Math.min(widthPx, heightPx) / 420));
+    for (const poly of polys) {
+      if (poly.length < 3) continue;
+      wallCtx.beginPath();
+      const first = squareToCanvasPx(poly[0], widthPx, 0.03, heightPx);
+      wallCtx.moveTo(first[0], first[1]);
+      for (let i = 1; i < poly.length; i += 1) {
+        const pt = squareToCanvasPx(poly[i], widthPx, 0.03, heightPx);
+        wallCtx.lineTo(pt[0], pt[1]);
+      }
+      wallCtx.closePath();
+      wallCtx.fill();
+      wallCtx.stroke();
+    }
+    wallCtx.restore();
+  }
+  const wallData = wallCtx.getImageData(0, 0, widthPx, heightPx).data;
 
   let fillData: Uint8ClampedArray | null = null;
-  if (fills.length > 0 && !state.vectorOnly) {
+  if ((fills.length > 0 && !state.vectorOnly) || hasReadyOverlay) {
     const fillsCanvas = document.createElement('canvas');
-    fillsCanvas.width = sizePx;
-    fillsCanvas.height = sizePx;
+    fillsCanvas.width = widthPx;
+    fillsCanvas.height = heightPx;
     const fillsCtx = fillsCanvas.getContext('2d');
     if (fillsCtx) {
-      applyFloodFills(fillsCtx, surface, state, strokes, fills, sizePx);
-      fillData = fillsCtx.getImageData(0, 0, sizePx, sizePx).data;
+      if (fills.length > 0 && !state.vectorOnly) {
+        applyFloodFills(fillsCtx, surface, state, strokes, fills, widthPx, heightPx);
+      }
+      if (hasReadyOverlay) {
+        drawSurfaceUrlOverlay(fillsCtx, surface, state, widthPx, heightPx, 0.03);
+      }
+      fillData = fillsCtx.getImageData(0, 0, widthPx, heightPx).data;
     }
   }
 
-  const total = sizePx * sizePx;
+  const total = widthPx * heightPx;
   const solid = new Uint8Array(total);
   for (let i = 0; i < total; i += 1) {
     if (wallData[i * 4 + 3] > 20 || (fillData && fillData[i * 4 + 3] > 20)) {
@@ -2132,26 +2437,26 @@ function computeCustomExteriorMask(
   let top = 0;
 
   const seed = (x: number, y: number) => {
-    const idx = y * sizePx + x;
+    const idx = y * widthPx + x;
     if (!solid[idx] && !exterior[idx]) {
       exterior[idx] = 1;
       stack[top++] = idx;
     }
   };
 
-  for (let x = 0; x < sizePx; x += 1) {
+  for (let x = 0; x < widthPx; x += 1) {
     seed(x, 0);
-    seed(x, sizePx - 1);
+    seed(x, heightPx - 1);
   }
-  for (let y = 0; y < sizePx; y += 1) {
+  for (let y = 0; y < heightPx; y += 1) {
     seed(0, y);
-    seed(sizePx - 1, y);
+    seed(widthPx - 1, y);
   }
 
   while (top > 0) {
     const idx = stack[--top];
-    const x = idx % sizePx;
-    const y = (idx - x) / sizePx;
+    const x = idx % widthPx;
+    const y = (idx - x) / widthPx;
 
     if (x > 0) {
       const n = idx - 1;
@@ -2160,7 +2465,7 @@ function computeCustomExteriorMask(
         stack[top++] = n;
       }
     }
-    if (x + 1 < sizePx) {
+    if (x + 1 < widthPx) {
       const n = idx + 1;
       if (!exterior[n] && !solid[n]) {
         exterior[n] = 1;
@@ -2168,14 +2473,14 @@ function computeCustomExteriorMask(
       }
     }
     if (y > 0) {
-      const n = idx - sizePx;
+      const n = idx - widthPx;
       if (!exterior[n] && !solid[n]) {
         exterior[n] = 1;
         stack[top++] = n;
       }
     }
-    if (y + 1 < sizePx) {
-      const n = idx + sizePx;
+    if (y + 1 < heightPx) {
+      const n = idx + widthPx;
       if (!exterior[n] && !solid[n]) {
         exterior[n] = 1;
         stack[top++] = n;
@@ -2190,13 +2495,13 @@ function computeCustomExteriorMask(
 export function getCestoCustomTopRatio(state: GaiolaPratoState, sizePx = 128): number {
   const cfg = state.biscoitoConfig;
   if (!cfg) return 1;
-  const exterior = computeCustomExteriorMask('cesto_cup', state, cfg.cestoStrokes ?? [], cfg.cestoFills ?? [], sizePx);
+  const exterior = computeCustomExteriorMask('cesto_cup', state, cfg.cestoStrokes ?? [], cfg.cestoFills ?? [], sizePx, sizePx);
   if (!exterior) return 1;
 
   for (let y = 0; y < sizePx; y += 1) {
     for (let x = 0; x < sizePx; x += 1) {
       if (!exterior[y * sizePx + x]) {
-        const vNorm = canvasPxToSquare(x, y, sizePx)[1];
+        const vNorm = canvasPxToSquare(x, y, sizePx, 0.03, sizePx)[1];
         return Math.max(0.35, Math.min(1, vNorm));
       }
     }
@@ -2213,11 +2518,13 @@ export function renderGaiolaPratoSurface(
   surface: EditorSurface,
   state: GaiolaPratoState,
   sizePx = 512,
-  options?: { transparentOutside?: boolean; omitGridHelpers?: boolean }
+  options?: { transparentOutside?: boolean; omitGridHelpers?: boolean; omitOuterTileBorder?: boolean; heightPx?: number }
 ) {
-  if (canvas.width !== sizePx || canvas.height !== sizePx) {
-    canvas.width = sizePx;
-    canvas.height = sizePx;
+  const wPx = sizePx;
+  const hPx = options?.heightPx ?? sizePx;
+  if (canvas.width !== wPx || canvas.height !== hPx) {
+    canvas.width = wPx;
+    canvas.height = hPx;
   }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -2246,43 +2553,52 @@ export function renderGaiolaPratoSurface(
         : surface === 'prato' && state.tipo === 'biscoito'
           ? (state.biscoitoConfig?.biscoitoTopBaseColor ?? state.baseColor)
           : state.baseColor;
+  const overlayLayer = state.surfaceOverlays?.[surface]?.layerOrder === 'back' ? 'back' : 'front';
 
-  ctx.clearRect(0, 0, sizePx, sizePx);
+  ctx.clearRect(0, 0, wPx, hPx);
 
   if (surface === 'prato' || surface === 'gaiola_hat') {
     const polarSides = getEffectivePolarSides(state, surface);
     // Area FORA do prato / chapeu fica sempre escura e bloqueada (nao se pinta fora!)
     if (!options?.transparentOutside) {
       ctx.fillStyle = '#0b1220';
-      ctx.fillRect(0, 0, sizePx, sizePx);
+      ctx.fillRect(0, 0, wPx, wPx);
     }
     ctx.save();
     if (polarSides >= 24) {
-      const [cx, cy] = polarToCanvasPx([0, 0], sizePx);
-      const [rx] = polarToCanvasPx([1, 0], sizePx);
+      const [cx, cy] = polarToCanvasPx([0, 0], wPx);
+      const [rx] = polarToCanvasPx([1, 0], wPx);
       ctx.beginPath();
       ctx.arc(cx, cy, Math.abs(rx - cx), 0, Math.PI * 2);
       ctx.clip();
     } else {
-      const outerVerts = polygonVerticesNormalized(polarSides, 1.0).map((p) => polarToCanvasPx(p, sizePx));
+      const outerVerts = polygonVerticesNormalized(polarSides, 1.0).map((p) => polarToCanvasPx(p, wPx));
       drawPolygonPath(ctx, outerVerts);
       ctx.clip();
     }
     ctx.fillStyle = state.vectorOnly ? '#ffffff' : effectiveBaseColor || '#ffffff';
-    ctx.fillRect(0, 0, sizePx, sizePx);
+    ctx.fillRect(0, 0, wPx, wPx);
     if (!state.vectorOnly) {
-      applyFloodFills(ctx, surface, state, strokes, fills, sizePx);
+      applyFloodFills(ctx, surface, state, strokes, fills, wPx, wPx);
+    }
+    if (overlayLayer === 'back') {
+      drawSurfaceUrlOverlay(ctx, surface, state, wPx, wPx, 0.06);
     }
     drawStructuralLines(
       ctx,
       surface,
       options?.omitGridHelpers ? { ...state, showStructuralGrid: false } : state,
-      sizePx,
+      wPx,
       state.vectorOnly ? '#000000' : '#1e293b',
-      Math.max(2, (state.strokeWidth || 2.5) * (sizePx / 420)),
-      false
+      Math.max(2, (state.strokeWidth || 2.5) * (wPx / 420)),
+      false,
+      wPx,
+      Boolean(options?.omitOuterTileBorder)
     );
-    drawStrokesLayer(ctx, surface, state, strokes, sizePx, state.vectorOnly);
+    drawStrokesLayer(ctx, surface, state, strokes, wPx, state.vectorOnly, wPx);
+    if (overlayLayer === 'front') {
+      drawSurfaceUrlOverlay(ctx, surface, state, wPx, wPx, 0.06);
+    }
     ctx.restore();
 
     // Contorno externo nitido por cima do clip para destacar exatamente o limite do prato/chapeu
@@ -2290,28 +2606,77 @@ export function renderGaiolaPratoSurface(
       ctx,
       surface,
       { ...state, showStructuralGrid: false },
-      sizePx,
+      wPx,
       state.vectorOnly ? '#000000' : '#38bdf8',
-      Math.max(2, (state.strokeWidth || 2.5) * (sizePx / 420)),
-      false
+      Math.max(2, (state.strokeWidth || 2.5) * (wPx / 420)),
+      false,
+      wPx,
+      Boolean(options?.omitOuterTileBorder)
     );
     return;
   }
 
+  const biscoitoBounds =
+    surface === 'gaiola_side' && state.tipo === 'biscoito' ? getBiscoitoLateralBandBounds(state) : null;
   const isCustomCutoutCesto = surface === 'cesto_cup' && state.biscoitoConfig?.cestoShape === 'custom';
-  const cutoutMask = isCustomCutoutCesto
-    ? computeCustomExteriorMask(surface, state, strokes, fills, sizePx)
-    : null;
+  const is3DCutoutBiscoito = Boolean(biscoitoBounds?.is3DCutout);
+  const cutoutMask =
+    isCustomCutoutCesto || is3DCutoutBiscoito
+      ? computeCustomExteriorMask(surface, state, strokes, fills, wPx, hPx)
+      : null;
 
-  ctx.fillStyle = state.vectorOnly ? '#ffffff' : effectiveBaseColor || '#ffffff';
-  ctx.fillRect(0, 0, sizePx, sizePx);
+  if (is3DCutoutBiscoito && biscoitoBounds && biscoitoBounds.modelType !== 'livre_recorte') {
+    const polys = getBiscoito3DSilhouettePolygons(biscoitoBounds);
+    ctx.save();
+    ctx.fillStyle = state.vectorOnly ? '#ffffff' : effectiveBaseColor || '#ffffff';
+    for (const poly of polys) {
+      if (poly.length < 3) continue;
+      ctx.beginPath();
+      const first = squareToCanvasPx(poly[0], wPx, 0.03, hPx);
+      ctx.moveTo(first[0], first[1]);
+      for (let i = 1; i < poly.length; i += 1) {
+        const pt = squareToCanvasPx(poly[i], wPx, 0.03, hPx);
+        ctx.lineTo(pt[0], pt[1]);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (!is3DCutoutBiscoito) {
+    ctx.fillStyle = state.vectorOnly ? '#ffffff' : effectiveBaseColor || '#ffffff';
+    ctx.fillRect(0, 0, wPx, hPx);
+  }
 
   if (!state.vectorOnly) {
-    applyFloodFills(ctx, surface, state, strokes, fills, sizePx);
+    applyFloodFills(ctx, surface, state, strokes, fills, wPx, hPx);
+  }
+  if (overlayLayer === 'back') {
+    drawSurfaceUrlOverlay(ctx, surface, state, wPx, hPx, 0.03);
+  }
+
+  const suppressStructForTransparent =
+    options?.transparentOutside &&
+    (isCustomCutoutCesto || biscoitoBounds?.modelType === 'livre_recorte');
+  if (!suppressStructForTransparent) {
+    drawStructuralLines(
+      ctx,
+      surface,
+      options?.omitGridHelpers ? { ...state, showStructuralGrid: false } : state,
+      wPx,
+      state.vectorOnly ? '#000000' : '#1e293b',
+      Math.max(2, (state.strokeWidth || 2.5) * (Math.min(wPx, hPx) / 420)),
+      false,
+      hPx,
+      Boolean(options?.omitOuterTileBorder)
+    );
+  }
+  drawStrokesLayer(ctx, surface, state, strokes, wPx, state.vectorOnly, hPx);
+  if (overlayLayer === 'front') {
+    drawSurfaceUrlOverlay(ctx, surface, state, wPx, hPx, 0.03);
   }
 
   if (cutoutMask) {
-    const img = ctx.getImageData(0, 0, sizePx, sizePx);
+    const img = ctx.getImageData(0, 0, wPx, hPx);
     const data = img.data;
     if (options?.transparentOutside) {
       for (let i = 0; i < cutoutMask.length; i += 1) {
@@ -2321,9 +2686,9 @@ export function renderGaiolaPratoSurface(
       }
     } else {
       // No editor 2D, mostra quadriculado escuro discreto indicando area recortada no 3D
-      for (let y = 0; y < sizePx; y += 1) {
-        for (let x = 0; x < sizePx; x += 1) {
-          const idx = y * sizePx + x;
+      for (let y = 0; y < hPx; y += 1) {
+        for (let x = 0; x < wPx; x += 1) {
+          const idx = y * wPx + x;
           if (cutoutMask[idx]) {
             const checker = ((x >> 3) + (y >> 3)) & 1;
             const off = idx * 4;
@@ -2337,19 +2702,6 @@ export function renderGaiolaPratoSurface(
     }
     ctx.putImageData(img, 0, 0);
   }
-
-  if (!(isCustomCutoutCesto && options?.transparentOutside)) {
-    drawStructuralLines(
-      ctx,
-      surface,
-      options?.omitGridHelpers ? { ...state, showStructuralGrid: false } : state,
-      sizePx,
-      state.vectorOnly ? '#000000' : '#1e293b',
-      Math.max(2, (state.strokeWidth || 2.5) * (sizePx / 420)),
-      false
-    );
-  }
-  drawStrokesLayer(ctx, surface, state, strokes, sizePx, state.vectorOnly);
 }
 
 /** Gera SVG vetorial puro em escala real (cm / mm) para corte, riscagem ou leque do prato/gaiola. */

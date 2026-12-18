@@ -14,6 +14,7 @@ import {
   Hexagon,
   Loader2,
   Minus,
+  Move,
   PaintBucket,
   Pencil,
   Plus,
@@ -27,6 +28,16 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { SurfaceUrlOverlayBox } from '../components/SurfaceUrlOverlayBox';
+import {
+  drawOverlayTransformGizmo,
+  getSurfaceOverlayDrawBox,
+  hitTestOverlayHandle,
+  preloadStateSurfaceOverlays,
+  sanitizeSurfaceOverlaysForSave,
+  subscribeSurfaceOverlayUpdates,
+  type OverlayHandleHit,
+} from '../lib/surfaceUrlOverlay';
 import {
   getOrCreateTaqueadoGrid,
   isTaqueadoActiveForSurface,
@@ -48,6 +59,7 @@ import {
   COLORED_POLAR_MODELS,
   COLORED_SQUARE_MODELS,
   createInitialGaiolaPratoState,
+  getSquareSurfaceCanvasSize,
   isPointInsideSurface,
   POLAR_PRESET_ITEMS,
   polarToCanvasPx,
@@ -103,7 +115,33 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
   const [tacoSeamCm, setTacoSeamCm] = useState<number>(0.5);
 
   // Ferramenta ativa e auxiliares de desenho
-  const [tool, setTool] = useState<GaiolaPratoTool>('line');
+  const [tool, setTool] = useState<GaiolaPratoTool | 'move_image'>('line');
+  const [canvasEditMode, setCanvasEditMode] = useState<'transform' | 'crop'>('transform');
+  const [activeOverlayHandle, setActiveOverlayHandle] = useState<string | null>(null);
+  const overlayDragRef = useRef<{
+    hit: OverlayHandleHit;
+    startPx: number;
+    startPy: number;
+    startScale: number;
+    startOffsetX: number;
+    startOffsetY: number;
+    startRotDeg: number;
+    startCrop: { top: number; right: number; bottom: number; left: number };
+    boxW: number;
+    boxH: number;
+    cx: number;
+    cy: number;
+    usableW: number;
+    usableH: number;
+  } | null>(null);
+  const { widthPx: canvasW, heightPx: canvasH } = useMemo(
+    () =>
+      activeSurface === 'gaiola_side'
+        ? getSquareSurfaceCanvasSize(state, 'gaiola_side', CANVAS_SIZE)
+        : { widthPx: CANVAS_SIZE, heightPx: CANVAS_SIZE },
+    [activeSurface, state]
+  );
+  const hasActiveUrlImage = Boolean(state.surfaceOverlays?.[activeSurface]?.sourceUrl?.trim());
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [radialSymmetry, setRadialSymmetry] = useState(true);
   const [bucketRepeatSymmetry, setBucketRepeatSymmetry] = useState(false);
@@ -123,6 +161,9 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
   const [loadingSaved, setLoadingSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [overlayTick, setOverlayTick] = useState(0);
+
+  useEffect(() => subscribeSurfaceOverlayUpdates(() => setOverlayTick((v) => v + 1)), []);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -184,6 +225,7 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
       sides: proj.lados || proj.state?.sides || 6,
     };
     setState(merged);
+    void preloadStateSurfaceOverlays(merged, token);
     setUndoStack([]);
     setPendingPts([]);
     setGaiolaTab('gaiola_side');
@@ -200,18 +242,29 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     return buildPolarSnapPoints(state.sides, innerR);
   }, [activeSurface, state.gaiolaDivisoes, state.sides, state.pratoBordaRatio]);
 
+  const getCanvasPixelPoint = useCallback(
+    (clientX: number, clientY: number): [number, number] => {
+      const canvas = canvasRef.current;
+      if (!canvas) return [canvasW * 0.5, canvasH * 0.5];
+      const rect = canvas.getBoundingClientRect();
+      return [
+        ((clientX - rect.left) / Math.max(1, rect.width)) * canvasW,
+        ((clientY - rect.top) / Math.max(1, rect.height)) * canvasH,
+      ];
+    },
+    [canvasW, canvasH]
+  );
+
   const getRawNormalizedPoint = useCallback(
     (clientX: number, clientY: number): [number, number] => {
       const canvas = canvasRef.current;
       if (!canvas) return [0, 0];
-      const rect = canvas.getBoundingClientRect();
-      const px = ((clientX - rect.left) / rect.width) * CANVAS_SIZE;
-      const py = ((clientY - rect.top) / rect.height) * CANVAS_SIZE;
+      const [px, py] = getCanvasPixelPoint(clientX, clientY);
       return activeSurface === 'gaiola_side'
-        ? canvasPxToSquare(px, py, CANVAS_SIZE)
-        : canvasPxToPolar(px, py, CANVAS_SIZE);
+        ? canvasPxToSquare(px, py, canvasW, 0.03, canvasH)
+        : canvasPxToPolar(px, py, canvasW);
     },
-    [activeSurface]
+    [activeSurface, getCanvasPixelPoint, canvasW, canvasH]
   );
 
   const resolveNormalizedPoint = useCallback(
@@ -219,7 +272,7 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
       const raw = getRawNormalizedPoint(clientX, clientY);
       const clamped = clampPointToSurface(raw, activeSurface, state.sides);
 
-      const useSnap = forceSnap ?? (snapEnabled && tool !== 'freehand' && tool !== 'bucket');
+      const useSnap = forceSnap ?? (snapEnabled && tool !== 'freehand' && tool !== 'bucket' && tool !== 'move_image');
       if (!useSnap) return clamped;
 
       let best: [number, number] | null = null;
@@ -241,18 +294,26 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     if (viewMode !== 'editor') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderGaiolaPratoSurface(canvas, activeSurface, state, CANVAS_SIZE);
+    renderGaiolaPratoSurface(canvas, activeSurface, state, canvasW, { heightPx: canvasH });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    if (tool === 'move_image' && hasActiveUrlImage) {
+      const pad = activeSurface === 'gaiola_side' ? 0.03 : 0.06;
+      const box = getSurfaceOverlayDrawBox(activeSurface, state, canvasW, canvasH, pad);
+      if (box) {
+        drawOverlayTransformGizmo(ctx, box, canvasEditMode, activeOverlayHandle);
+      }
+    }
+
     // Pontos guia de encaixe (snap)
-    if (snapEnabled && tool !== 'bucket') {
+    if (snapEnabled && tool !== 'bucket' && tool !== 'move_image') {
       ctx.save();
       for (const sp of snapPoints) {
         const [sx, sy] =
           activeSurface === 'gaiola_side'
-            ? squareToCanvasPx(sp, CANVAS_SIZE)
-            : polarToCanvasPx(sp, CANVAS_SIZE);
+            ? squareToCanvasPx(sp, canvasW, 0.03, canvasH)
+            : polarToCanvasPx(sp, canvasW);
         const isHovered = hoverPt && Math.hypot(sp[0] - hoverPt[0], sp[1] - hoverPt[1]) < 0.025;
         ctx.beginPath();
         ctx.arc(sx, sy, isHovered ? 6 : 3.2, 0, Math.PI * 2);
@@ -263,15 +324,15 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     }
 
     // Indicador de pre-visualizacao da ferramenta em andamento
-    if (pendingPts.length > 0 && hoverPt) {
+    if (pendingPts.length > 0 && hoverPt && tool !== 'move_image') {
       ctx.save();
       ctx.strokeStyle = '#0284c7';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
       const toPx = (pt: [number, number]) =>
         activeSurface === 'gaiola_side'
-          ? squareToCanvasPx(pt, CANVAS_SIZE)
-          : polarToCanvasPx(pt, CANVAS_SIZE);
+          ? squareToCanvasPx(pt, canvasW, 0.03, canvasH)
+          : polarToCanvasPx(pt, canvasW);
       const p0 = toPx(pendingPts[0]);
       const ph = toPx(hoverPt);
       if (tool === 'line' || tool === 'half_circle' || (tool === 'curve' && pendingPts.length === 1)) {
@@ -307,46 +368,73 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     if (freehandPts.length > 1) {
       ctx.save();
       ctx.strokeStyle = state.vectorOnly ? '#000000' : state.strokeColor;
-      ctx.lineWidth = Math.max(2, state.strokeWidth * (CANVAS_SIZE / 420));
+      ctx.lineWidth = Math.max(2, state.strokeWidth * (Math.min(canvasW, canvasH) / 420));
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
       const f0 =
         activeSurface === 'gaiola_side'
-          ? squareToCanvasPx(freehandPts[0], CANVAS_SIZE)
-          : polarToCanvasPx(freehandPts[0], CANVAS_SIZE);
+          ? squareToCanvasPx(freehandPts[0], canvasW, 0.03, canvasH)
+          : polarToCanvasPx(freehandPts[0], canvasW);
       ctx.moveTo(f0[0], f0[1]);
       for (let i = 1; i < freehandPts.length; i += 1) {
         const fi =
           activeSurface === 'gaiola_side'
-            ? squareToCanvasPx(freehandPts[i], CANVAS_SIZE)
-            : polarToCanvasPx(freehandPts[i], CANVAS_SIZE);
+            ? squareToCanvasPx(freehandPts[i], canvasW, 0.03, canvasH)
+            : polarToCanvasPx(freehandPts[i], canvasW);
         ctx.lineTo(fi[0], fi[1]);
       }
       ctx.stroke();
       ctx.restore();
     }
 
-    // Tira de N faces lado a lado (Gaiola)
+    // Tira de N faces lado a lado (Gaiola) sem margem extra
     if (state.tipo === 'gaiola' && sideStripCanvasRef.current) {
       const n = state.sides >= 24 ? 8 : Math.max(3, state.sides);
+      const { widthPx: rW, heightPx: rH } = getSquareSurfaceCanvasSize(state, 'gaiola_side', 150);
       const tileCanvas = document.createElement('canvas');
-      renderGaiolaPratoSurface(tileCanvas, 'gaiola_side', state, 140);
+      renderGaiolaPratoSurface(tileCanvas, 'gaiola_side', state, rW, {
+        heightPx: rH,
+        omitGridHelpers: true,
+        omitOuterTileBorder: true,
+      });
+      const padX = Math.round(rW * 0.03);
+      const padY = Math.round(rH * 0.03);
+      const cropW = Math.max(8, rW - padX * 2);
+      const cropH = Math.max(8, rH - padY * 2);
       const strip = sideStripCanvasRef.current;
-      strip.width = n * 96;
-      strip.height = 96;
+      const cellW = 84;
+      const cellH = Math.max(52, Math.round((cellW * cropH) / cropW));
+      strip.width = n * cellW;
+      strip.height = cellH;
       const sctx = strip.getContext('2d');
       if (sctx) {
         sctx.clearRect(0, 0, strip.width, strip.height);
         for (let i = 0; i < n; i += 1) {
-          sctx.drawImage(tileCanvas, i * 96, 0, 96, 96);
-          sctx.strokeStyle = '#38bdf8';
-          sctx.lineWidth = 1.5;
-          sctx.strokeRect(i * 96 + 0.5, 0.5, 95, 95);
+          sctx.drawImage(tileCanvas, padX, padY, cropW, cropH, i * cellW, 0, cellW, cellH);
+          sctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+          sctx.lineWidth = 1;
+          sctx.strokeRect(i * cellW + 0.5, 0.5, cellW - 1, cellH - 1);
         }
       }
     }
-  }, [viewMode, state, activeSurface, snapEnabled, snapPoints, tool, hoverPt, pendingPts, freehandPts]);
+  }, [
+    viewMode,
+    state,
+    activeSurface,
+    snapEnabled,
+    snapPoints,
+    tool,
+    hoverPt,
+    pendingPts,
+    freehandPts,
+    overlayTick,
+    canvasW,
+    canvasH,
+    hasActiveUrlImage,
+    canvasEditMode,
+    activeOverlayHandle,
+  ]);
 
   const addStrokeToSurface = (stroke: GaiolaPratoStroke) => {
     commitState((prev) => {
@@ -401,6 +489,43 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
+
+    const currentOv = state.surfaceOverlays?.[activeSurface];
+    if (tool === 'move_image' && currentOv?.sourceUrl?.trim()) {
+      const [px, py] = getCanvasPixelPoint(e.clientX, e.clientY);
+      const pad = activeSurface === 'gaiola_side' ? 0.03 : 0.06;
+      const box = getSurfaceOverlayDrawBox(activeSurface, state, canvasW, canvasH, pad);
+      if (box) {
+        const hit = hitTestOverlayHandle(px, py, box, canvasEditMode) ?? 'move';
+        setActiveOverlayHandle(hit);
+        overlayDragRef.current = {
+          hit,
+          startPx: px,
+          startPy: py,
+          startScale: currentOv.scale || 1,
+          startOffsetX: currentOv.offsetX || 0,
+          startOffsetY: currentOv.offsetY || 0,
+          startRotDeg: currentOv.rotationDeg || 0,
+          startCrop: {
+            top: currentOv.crop?.top ?? 0,
+            right: currentOv.crop?.right ?? 0,
+            bottom: currentOv.crop?.bottom ?? 0,
+            left: currentOv.crop?.left ?? 0,
+          },
+          boxW: box.drawW,
+          boxH: box.drawH,
+          cx: box.cx,
+          cy: box.cy,
+          usableW: box.usableW,
+          usableH: box.usableH,
+        };
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {}
+        return;
+      }
+    }
+
     const rawUnclamped = getRawNormalizedPoint(e.clientX, e.clientY);
     // Bloqueia qualquer clique/pintura FORA do prato ou do chapeu
     if ((tool === 'bucket' || tool === 'freehand' || tool === 'dot') && !isPointInsideSurface(rawUnclamped, activeSurface, state.sides)) {
@@ -510,6 +635,63 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (overlayDragRef.current) {
+      const drag = overlayDragRef.current;
+      const currentOv = state.surfaceOverlays?.[activeSurface];
+      if (!currentOv) return;
+      const [px, py] = getCanvasPixelPoint(e.clientX, e.clientY);
+      const dx = px - drag.startPx;
+      const dy = py - drag.startPy;
+
+      if (drag.hit === 'move') {
+        const nextOffX = Math.max(-1.4, Math.min(1.4, drag.startOffsetX + dx / (drag.usableW * 0.5)));
+        const nextOffY = Math.max(-1.4, Math.min(1.4, drag.startOffsetY - dy / (drag.usableH * 0.5)));
+        setState((prev) => ({
+          ...prev,
+          surfaceOverlays: {
+            ...(prev.surfaceOverlays ?? {}),
+            [activeSurface]: { ...currentOv, offsetX: nextOffX, offsetY: nextOffY },
+          },
+        }));
+      } else if (drag.hit === 'rotate') {
+        const ang0 = Math.atan2(drag.startPy - drag.cy, drag.startPx - drag.cx);
+        const ang1 = Math.atan2(py - drag.cy, px - drag.cx);
+        const deg = Math.round(drag.startRotDeg + ((ang1 - ang0) * 180) / Math.PI);
+        setState((prev) => ({
+          ...prev,
+          surfaceOverlays: {
+            ...(prev.surfaceOverlays ?? {}),
+            [activeSurface]: { ...currentOv, rotationDeg: ((deg + 540) % 360) - 180 },
+          },
+        }));
+      } else if (drag.hit.startsWith('scale_')) {
+        const d0 = Math.max(12, Math.hypot(drag.startPx - drag.cx, drag.startPy - drag.cy));
+        const d1 = Math.max(12, Math.hypot(px - drag.cx, py - drag.cy));
+        const nextScale = Math.max(0.18, Math.min(3.0, Number((drag.startScale * (d1 / d0)).toFixed(3))));
+        setState((prev) => ({
+          ...prev,
+          surfaceOverlays: {
+            ...(prev.surfaceOverlays ?? {}),
+            [activeSurface]: { ...currentOv, scale: nextScale },
+          },
+        }));
+      } else if (drag.hit.startsWith('crop_')) {
+        const crop = { ...drag.startCrop };
+        if (drag.hit === 'crop_top') crop.top = Math.max(0, Math.min(0.45 - crop.bottom, drag.startCrop.top + dy / Math.max(40, drag.boxH)));
+        if (drag.hit === 'crop_bottom') crop.bottom = Math.max(0, Math.min(0.45 - crop.top, drag.startCrop.bottom - dy / Math.max(40, drag.boxH)));
+        if (drag.hit === 'crop_left') crop.left = Math.max(0, Math.min(0.45 - crop.right, drag.startCrop.left + dx / Math.max(40, drag.boxW)));
+        if (drag.hit === 'crop_right') crop.right = Math.max(0, Math.min(0.45 - crop.left, drag.startCrop.right - dx / Math.max(40, drag.boxW)));
+        setState((prev) => ({
+          ...prev,
+          surfaceOverlays: {
+            ...(prev.surfaceOverlays ?? {}),
+            [activeSurface]: { ...currentOv, crop },
+          },
+        }));
+      }
+      return;
+    }
+
     const pt = resolveNormalizedPoint(e.clientX, e.clientY);
     setHoverPt(pt);
     if (drawingFreehandRef.current && tool === 'freehand') {
@@ -525,6 +707,11 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
   };
 
   const finishFreehand = () => {
+    if (overlayDragRef.current) {
+      overlayDragRef.current = null;
+      setActiveOverlayHandle(null);
+      return;
+    }
     if (!drawingFreehandRef.current) return;
     drawingFreehandRef.current = false;
     if (freehandPts.length >= 2) {
@@ -541,6 +728,21 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
       });
     }
     setFreehandPts([]);
+  };
+
+  const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const currentOv = state.surfaceOverlays?.[activeSurface];
+    if (tool !== 'move_image' || !currentOv?.sourceUrl?.trim()) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.07 : 0.93;
+    const nextScale = Math.max(0.18, Math.min(3.0, Number(((currentOv.scale || 1) * factor).toFixed(3))));
+    setState((prev) => ({
+      ...prev,
+      surfaceOverlays: {
+        ...(prev.surfaceOverlays ?? {}),
+        [activeSurface]: { ...currentOv, scale: nextScale },
+      },
+    }));
   };
 
   const handleApplyPreset = (preset: PolarPresetId | SquarePresetId) => {
@@ -610,13 +812,17 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     setFeedback(null);
     setErrorMsg(null);
     try {
+      const cleanState: GaiolaPratoState = {
+        ...state,
+        surfaceOverlays: sanitizeSurfaceOverlaysForSave(state.surfaceOverlays),
+      };
       const payload = {
         nome: nome.trim() || (state.tipo === 'gaiola' ? 'Gaiola Personalizada' : 'Prato Personalizado'),
         tipo: state.tipo,
         lados: state.sides,
         largura_cm: state.tipo === 'prato' ? state.pratoDiametroCm : state.gaiolaLarguraCm,
         altura_cm: state.tipo === 'prato' ? state.pratoAlturaCm : state.gaiolaAlturaCm,
-        state,
+        state: cleanState,
       };
       const res = projectId
         ? await api.updateGaiolaPratoProject(projectId, payload, token)
@@ -639,12 +845,14 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     downloadBlob(blob, `${slugifyFilename(nome || state.tipo)}-vetor.svg`);
   };
 
-  const handleDownloadPdf = (targetState = state, targetName = nome) => {
+  const handleDownloadPdf = async (targetState = state, targetName = nome) => {
+    await preloadStateSurfaceOverlays(targetState, token);
     const blob = buildGaiolaPratoPdf(targetState, targetName);
     downloadBlob(blob, `${slugifyFilename(targetName || targetState.tipo)}-escala-real.pdf`);
   };
 
-  const handleDownloadProjetoSheet = (fmt: 'a4' | 'a3') => {
+  const handleDownloadProjetoSheet = async (fmt: 'a4' | 'a3') => {
+    await preloadStateSurfaceOverlays(state, token);
     const blob = buildGaiolaPratoProjetoSheetPdf(state, nome, fmt);
     downloadBlob(blob, `projeto-${fmt}-${slugifyFilename(nome || state.tipo)}.pdf`);
   };
@@ -1102,6 +1310,20 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
 
             {/* Barra de Ferramentas de Desenho */}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              {hasActiveUrlImage ? (
+                <button
+                  type="button"
+                  data-testid={`tool-move-image-${activeSurface}`}
+                  className={`gomo-wiz-btn ${tool === 'move_image' ? 'primary' : ''}`}
+                  style={{ padding: '6px 10px', fontSize: '0.78rem', borderColor: tool === 'move_image' ? '#a855f7' : undefined }}
+                  onClick={() => {
+                    setTool('move_image');
+                    setPendingPts([]);
+                  }}
+                >
+                  <Move size={14} /> Mover / Editar Imagem
+                </button>
+              ) : null}
               {(
                 [
                   { id: 'line', label: 'Linha Reta', icon: Minus },
@@ -1155,11 +1377,12 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
             <div style={{ display: 'flex', justifyContent: 'center', position: 'relative' }}>
               <canvas
                 ref={canvasRef}
-                width={CANVAS_SIZE}
-                height={CANVAS_SIZE}
+                width={canvasW}
+                height={canvasH}
                 onPointerDown={handleCanvasPointerDown}
                 onPointerMove={handleCanvasPointerMove}
                 onPointerUp={finishFreehand}
+                onWheel={handleCanvasWheel}
                 onPointerLeave={() => {
                   setHoverPt(null);
                   finishFreehand();
@@ -1167,10 +1390,10 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
                 style={{
                   width: '100%',
                   maxWidth: 520,
-                  aspectRatio: '1 / 1',
+                  aspectRatio: `${canvasW} / ${canvasH}`,
                   borderRadius: 10,
                   border: '1px solid #334155',
-                  cursor: tool === 'bucket' ? 'crosshair' : 'pointer',
+                  cursor: tool === 'move_image' ? 'move' : tool === 'bucket' ? 'crosshair' : 'pointer',
                   touchAction: 'none',
                   background: '#0b1220',
                 }}
@@ -1453,6 +1676,24 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
                   />
                 ))}
               </div>
+
+              {/* Imagem por URL + Vetorizacao (Leve) */}
+              <SurfaceUrlOverlayBox
+                surface={activeSurface}
+                state={state}
+                canvasEditMode={canvasEditMode}
+                onChangeCanvasEditMode={setCanvasEditMode}
+                isMoveToolActive={tool === 'move_image'}
+                onActivateMoveTool={() => setTool('move_image')}
+                onChangeOverlay={(nextOv) =>
+                  commitState((prev) => {
+                    const cur = { ...(prev.surfaceOverlays ?? {}) };
+                    if (nextOv) cur[activeSurface] = nextOv;
+                    else delete cur[activeSurface];
+                    return { ...prev, surfaceOverlays: Object.keys(cur).length > 0 ? cur : undefined };
+                  })
+                }
+              />
 
               {/* Modelos Coloridos Prontos (1 clique) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 10px', borderRadius: 10, background: 'rgba(30, 41, 59, 0.55)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>

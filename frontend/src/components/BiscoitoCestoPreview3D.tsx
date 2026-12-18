@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { GaiolaPratoState } from '../types';
 import { buildBiscoitoPreviewShowcaseGroup, disposeThreeObjectTree } from '../lib/gaiolaPrato3D';
+import { subscribeSurfaceOverlayUpdates } from '../lib/surfaceUrlOverlay';
 
 export type BiscoitoPreviewMode = 'full' | 'biscoito_only' | 'cesto_only';
 
@@ -29,6 +30,9 @@ export function BiscoitoCestoPreview3D({
   const autoSpinRef = useRef(true);
   const [autoSpin, setAutoSpin] = useState(true);
   const [nightBg, setNightBg] = useState(true);
+  const [overlayTick, setOverlayTick] = useState(0);
+
+  useEffect(() => subscribeSurfaceOverlayUpdates(() => setOverlayTick((v) => v + 1)), []);
 
   useEffect(() => {
     autoSpinRef.current = autoSpin;
@@ -132,18 +136,18 @@ export function BiscoitoCestoPreview3D({
       const box = new THREE.Box3().setFromObject(nextGroup);
       const size = box.getSize(new THREE.Vector3());
       const maxDim = Math.max(0.8, size.x, size.y, size.z);
-      const dist = maxDim * 1.9;
+      const dist = maxDim * 1.48;
       if (focusMode === 'biscoito_only') {
-        cameraRef.current.position.set(dist * 0.65, dist * 0.92, dist * 0.85);
+        cameraRef.current.position.set(dist * 0.52, dist * 0.48, dist * 0.78);
       } else if (focusMode === 'cesto_only') {
-        cameraRef.current.position.set(dist * 0.72, dist * 0.45, dist * 0.95);
+        cameraRef.current.position.set(dist * 0.68, dist * 0.4, dist * 0.92);
       } else {
-        cameraRef.current.position.set(dist * 0.76, dist * 0.36, dist * 0.96);
+        cameraRef.current.position.set(dist * 0.7, dist * 0.34, dist * 0.9);
       }
       controlsRef.current?.target.set(0, 0, 0);
       controlsRef.current?.update();
     }
-  }, [state, focusMode, nightBg]);
+  }, [state, focusMode, nightBg, overlayTick]);
 
   const cestoShape = state.biscoitoConfig?.cestoShape ?? 'round';
   const cestoShapeLabel =

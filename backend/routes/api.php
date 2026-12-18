@@ -89,6 +89,8 @@ $router->add('GET', '/api/health', static function () {
 
 $router->add('POST', '/api/auth/register', [AuthController::class, 'register']);
 $router->add('POST', '/api/auth/login', [AuthController::class, 'login']);
+$router->add('POST', '/api/auth/forgot-password', [AuthController::class, 'forgotPassword']);
+$router->add('POST', '/api/auth/reset-password', [AuthController::class, 'resetPassword']);
 $router->add('GET', '/api/public/planos', [PlanoPublicController::class, 'index']);
 
 // Solicitacao de molde sob encomenda — pagina PUBLICA (sem login).

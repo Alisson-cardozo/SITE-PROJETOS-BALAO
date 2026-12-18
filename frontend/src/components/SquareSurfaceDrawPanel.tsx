@@ -1,4 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SurfaceUrlOverlayBox } from './SurfaceUrlOverlayBox';
+import {
+  drawOverlayTransformGizmo,
+  getSurfaceOverlayDrawBox,
+  hitTestOverlayHandle,
+  subscribeSurfaceOverlayUpdates,
+  type OverlayHandleHit,
+} from '../lib/surfaceUrlOverlay';
 import type { GaiolaPratoFill, GaiolaPratoState, GaiolaPratoStroke, GaiolaPratoTool } from '../types';
 import {
   COLOR_PALETTE_SWATCHES,
@@ -16,11 +24,14 @@ import {
   canvasPxToSquare,
   clampPointToSurface,
   createDefaultBiscoitoConfig,
+  getBiscoitoLateralBandBounds,
   getEffectiveInnerRatio,
   getEffectivePolarSides,
+  getSquareSurfaceCanvasSize,
   isPointInsideSurface,
   isSquareSurface,
   polarToCanvasPx,
+  remapBiscoitoBandStrokesAndFills,
   renderGaiolaPratoSurface,
   squareToCanvasPx,
   type ColoredPolarModelId,
@@ -30,6 +41,7 @@ import {
 } from '../lib/gaiolaPratoEngine';
 
 export type SquareDrawSurface = 'prato' | 'gaiola_side' | 'cesto_cup';
+type SurfacePanelTool = GaiolaPratoTool | 'move_image';
 
 interface SquareSurfaceDrawPanelProps {
   surface: SquareDrawSurface;
@@ -50,7 +62,8 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   title,
   subtitle,
 }) => {
-  const [tool, setTool] = useState<GaiolaPratoTool>('line');
+  const [tool, setTool] = useState<SurfacePanelTool>('line');
+  const [canvasEditMode, setCanvasEditMode] = useState<'transform' | 'crop'>('transform');
   const [mirrorH, setMirrorH] = useState<boolean>(false);
   const [mirrorV, setMirrorV] = useState<boolean>(false);
   const [radialSymmetry, setRadialSymmetry] = useState<boolean>(true);
@@ -64,12 +77,37 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   const [hoverPt, setHoverPt] = useState<[number, number] | null>(null);
   const [freehandPts, setFreehandPts] = useState<Array<[number, number]>>([]);
   const [history, setHistory] = useState<GaiolaPratoState[]>([]);
+  const [overlayTick, setOverlayTick] = useState(0);
+
+  useEffect(() => subscribeSurfaceOverlayUpdates(() => setOverlayTick((v) => v + 1)), []);
 
   const drawingFreehandRef = useRef(false);
+  const overlayDragRef = useRef<{
+    hit: OverlayHandleHit;
+    startPx: number;
+    startPy: number;
+    startScale: number;
+    startOffsetX: number;
+    startOffsetY: number;
+    startRotDeg: number;
+    startCrop: { top: number; right: number; bottom: number; left: number };
+    boxW: number;
+    boxH: number;
+    cx: number;
+    cy: number;
+    usableW: number;
+    usableH: number;
+  } | null>(null);
+  const [activeOverlayHandle, setActiveOverlayHandle] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const isSq = isSquareSurface(surface);
+  const { widthPx: canvasW, heightPx: canvasH } = useMemo(
+    () => (isSq ? getSquareSurfaceCanvasSize(state, surface, CANVAS_SIZE) : { widthPx: CANVAS_SIZE, heightPx: CANVAS_SIZE }),
+    [isSq, state, surface]
+  );
+  const hasActiveUrlImage = Boolean(state.surfaceOverlays?.[surface]?.sourceUrl?.trim());
   const polarSides = getEffectivePolarSides(state, surface);
   const effectiveSides = polarSides >= 24 ? 12 : Math.max(3, polarSides || 12);
   const cfg = state.biscoitoConfig ?? createDefaultBiscoitoConfig();
@@ -113,20 +151,32 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   }, [isSq, effectiveSides, innerRatio, state.gaiolaDivisoes]);
 
   const toCanvasPx = useCallback(
-    (pt: [number, number]) => (isSq ? squareToCanvasPx(pt, CANVAS_SIZE) : polarToCanvasPx(pt, CANVAS_SIZE)),
-    [isSq]
+    (pt: [number, number]) =>
+      isSq ? squareToCanvasPx(pt, canvasW, 0.03, canvasH) : polarToCanvasPx(pt, canvasW),
+    [isSq, canvasW, canvasH]
+  );
+
+  const getCanvasPixelPoint = useCallback(
+    (clientX: number, clientY: number): [number, number] => {
+      const canvas = canvasRef.current;
+      if (!canvas) return [canvasW * 0.5, canvasH * 0.5];
+      const rect = canvas.getBoundingClientRect();
+      return [
+        ((clientX - rect.left) / Math.max(1, rect.width)) * canvasW,
+        ((clientY - rect.top) / Math.max(1, rect.height)) * canvasH,
+      ];
+    },
+    [canvasW, canvasH]
   );
 
   const getRawNormalizedPoint = useCallback(
     (clientX: number, clientY: number): [number, number] => {
       const canvas = canvasRef.current;
       if (!canvas) return isSq ? [0.5, 0.5] : [0, 0];
-      const rect = canvas.getBoundingClientRect();
-      const px = ((clientX - rect.left) / rect.width) * CANVAS_SIZE;
-      const py = ((clientY - rect.top) / rect.height) * CANVAS_SIZE;
-      return isSq ? canvasPxToSquare(px, py, CANVAS_SIZE) : canvasPxToPolar(px, py, CANVAS_SIZE);
+      const [px, py] = getCanvasPixelPoint(clientX, clientY);
+      return isSq ? canvasPxToSquare(px, py, canvasW, 0.03, canvasH) : canvasPxToPolar(px, py, canvasW);
     },
-    [isSq]
+    [isSq, getCanvasPixelPoint, canvasW, canvasH]
   );
 
   const resolveNormalizedPoint = useCallback(
@@ -134,7 +184,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
       const raw = getRawNormalizedPoint(clientX, clientY);
       const clamped = clampPointToSurface(raw, surface, polarSides);
 
-      const useSnap = forceSnap ?? (snapEnabled && tool !== 'freehand' && tool !== 'bucket');
+      const useSnap = forceSnap ?? (snapEnabled && tool !== 'freehand' && tool !== 'bucket' && tool !== 'move_image');
       if (!useSnap) return clamped;
 
       let best: [number, number] | null = null;
@@ -155,11 +205,19 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderGaiolaPratoSurface(canvas, surface, state, CANVAS_SIZE);
+    renderGaiolaPratoSurface(canvas, surface, state, canvasW, { heightPx: canvasH });
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    if (snapEnabled && tool !== 'bucket') {
+    if (tool === 'move_image' && hasActiveUrlImage) {
+      const pad = isSq ? 0.03 : 0.06;
+      const box = getSurfaceOverlayDrawBox(surface, state, canvasW, canvasH, pad);
+      if (box) {
+        drawOverlayTransformGizmo(ctx, box, canvasEditMode, activeOverlayHandle);
+      }
+    }
+
+    if (snapEnabled && tool !== 'bucket' && tool !== 'move_image') {
       ctx.save();
       for (const sp of snapPoints) {
         const [sx, sy] = toCanvasPx(sp);
@@ -172,7 +230,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
       ctx.restore();
     }
 
-    if (pendingPts.length > 0 && hoverPt) {
+    if (pendingPts.length > 0 && hoverPt && tool !== 'move_image') {
       ctx.save();
       ctx.strokeStyle = '#0284c7';
       ctx.lineWidth = 2;
@@ -216,7 +274,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     if (freehandPts.length > 1) {
       ctx.save();
       ctx.strokeStyle = state.vectorOnly ? '#000000' : state.strokeColor;
-      ctx.lineWidth = Math.max(2, state.strokeWidth * (CANVAS_SIZE / 420));
+      ctx.lineWidth = Math.max(2, state.strokeWidth * (Math.min(canvasW, canvasH) / 420));
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       if (lineStyle === 'dashed') ctx.setLineDash([8, 6]);
@@ -234,29 +292,60 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
 
     if (isSq && stripCanvasRef.current) {
       const n = Math.max(2, Math.min(24, Math.round(repeats || 8)));
+      const rawTileW = 180;
+      const rawTileH = Math.max(76, Math.round((rawTileW * canvasH) / canvasW));
       const tileCanvas = document.createElement('canvas');
       const isCustomCesto = surface === 'cesto_cup' && cfg.cestoShape === 'custom';
-      renderGaiolaPratoSurface(tileCanvas, surface, state, 140, {
+      const is3DCutoutBiscoito =
+        surface === 'gaiola_side' &&
+        state.tipo === 'biscoito' &&
+        Boolean(cfg.biscoitoLateralModel && cfg.biscoitoLateralModel !== 'reto');
+      renderGaiolaPratoSurface(tileCanvas, surface, state, rawTileW, {
+        heightPx: rawTileH,
         omitGridHelpers: true,
-        transparentOutside: isCustomCesto,
+        omitOuterTileBorder: true,
+        transparentOutside: isCustomCesto || is3DCutoutBiscoito,
       });
+      const padX = Math.round(rawTileW * 0.03);
+      const padY = Math.round(rawTileH * 0.03);
+      const cropW = Math.max(8, rawTileW - padX * 2);
+      const cropH = Math.max(8, rawTileH - padY * 2);
       const strip = stripCanvasRef.current;
       const tileW = Math.max(46, Math.round(620 / n));
-      const tileH = 82;
+      const tileH = Math.max(42, Math.min(96, Math.round((tileW * cropH) / cropW)));
       strip.width = n * tileW;
       strip.height = tileH;
       const sctx = strip.getContext('2d');
       if (sctx) {
         sctx.clearRect(0, 0, strip.width, strip.height);
         for (let i = 0; i < n; i += 1) {
-          sctx.drawImage(tileCanvas, i * tileW, 0, tileW, tileH);
-          sctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+          sctx.drawImage(tileCanvas, padX, padY, cropW, cropH, i * tileW, 0, tileW, tileH);
+          sctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
           sctx.lineWidth = 1;
           sctx.strokeRect(i * tileW + 0.5, 0.5, tileW - 1, tileH - 1);
         }
       }
     }
-  }, [surface, isSq, state, repeats, snapEnabled, snapPoints, toCanvasPx, tool, hoverPt, pendingPts, freehandPts, lineStyle]);
+  }, [
+    surface,
+    isSq,
+    state,
+    repeats,
+    snapEnabled,
+    snapPoints,
+    toCanvasPx,
+    tool,
+    hoverPt,
+    pendingPts,
+    freehandPts,
+    lineStyle,
+    overlayTick,
+    canvasW,
+    canvasH,
+    hasActiveUrlImage,
+    canvasEditMode,
+    activeOverlayHandle,
+  ]);
 
   const updateSurfaceStrokesAndFills = (
     prev: GaiolaPratoState,
@@ -343,6 +432,43 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
+
+    const currentOv = state.surfaceOverlays?.[surface];
+    if (tool === 'move_image' && currentOv?.sourceUrl?.trim()) {
+      const [px, py] = getCanvasPixelPoint(e.clientX, e.clientY);
+      const pad = isSq ? 0.03 : 0.06;
+      const box = getSurfaceOverlayDrawBox(surface, state, canvasW, canvasH, pad);
+      if (box) {
+        const hit = hitTestOverlayHandle(px, py, box, canvasEditMode) ?? 'move';
+        setActiveOverlayHandle(hit);
+        overlayDragRef.current = {
+          hit,
+          startPx: px,
+          startPy: py,
+          startScale: currentOv.scale || 1,
+          startOffsetX: currentOv.offsetX || 0,
+          startOffsetY: currentOv.offsetY || 0,
+          startRotDeg: currentOv.rotationDeg || 0,
+          startCrop: {
+            top: currentOv.crop?.top ?? 0,
+            right: currentOv.crop?.right ?? 0,
+            bottom: currentOv.crop?.bottom ?? 0,
+            left: currentOv.crop?.left ?? 0,
+          },
+          boxW: box.drawW,
+          boxH: box.drawH,
+          cx: box.cx,
+          cy: box.cy,
+          usableW: box.usableW,
+          usableH: box.usableH,
+        };
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {}
+        return;
+      }
+    }
+
     const raw = getRawNormalizedPoint(e.clientX, e.clientY);
     if ((tool === 'bucket' || tool === 'freehand' || tool === 'dot') && !isPointInsideSurface(raw, surface, polarSides)) {
       return;
@@ -443,6 +569,63 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (overlayDragRef.current) {
+      const drag = overlayDragRef.current;
+      const currentOv = state.surfaceOverlays?.[surface];
+      if (!currentOv) return;
+      const [px, py] = getCanvasPixelPoint(e.clientX, e.clientY);
+      const dx = px - drag.startPx;
+      const dy = py - drag.startPy;
+
+      if (drag.hit === 'move') {
+        const nextOffX = Math.max(-1.4, Math.min(1.4, drag.startOffsetX + dx / (drag.usableW * 0.5)));
+        const nextOffY = Math.max(-1.4, Math.min(1.4, drag.startOffsetY - dy / (drag.usableH * 0.5)));
+        onChangeState({
+          ...state,
+          surfaceOverlays: {
+            ...(state.surfaceOverlays ?? {}),
+            [surface]: { ...currentOv, offsetX: nextOffX, offsetY: nextOffY },
+          },
+        });
+      } else if (drag.hit === 'rotate') {
+        const ang0 = Math.atan2(drag.startPy - drag.cy, drag.startPx - drag.cx);
+        const ang1 = Math.atan2(py - drag.cy, px - drag.cx);
+        const deg = Math.round(drag.startRotDeg + ((ang1 - ang0) * 180) / Math.PI);
+        onChangeState({
+          ...state,
+          surfaceOverlays: {
+            ...(state.surfaceOverlays ?? {}),
+            [surface]: { ...currentOv, rotationDeg: ((deg + 540) % 360) - 180 },
+          },
+        });
+      } else if (drag.hit.startsWith('scale_')) {
+        const d0 = Math.max(12, Math.hypot(drag.startPx - drag.cx, drag.startPy - drag.cy));
+        const d1 = Math.max(12, Math.hypot(px - drag.cx, py - drag.cy));
+        const nextScale = Math.max(0.18, Math.min(3.0, Number((drag.startScale * (d1 / d0)).toFixed(3))));
+        onChangeState({
+          ...state,
+          surfaceOverlays: {
+            ...(state.surfaceOverlays ?? {}),
+            [surface]: { ...currentOv, scale: nextScale },
+          },
+        });
+      } else if (drag.hit.startsWith('crop_')) {
+        const crop = { ...drag.startCrop };
+        if (drag.hit === 'crop_top') crop.top = Math.max(0, Math.min(0.45 - crop.bottom, drag.startCrop.top + dy / Math.max(40, drag.boxH)));
+        if (drag.hit === 'crop_bottom') crop.bottom = Math.max(0, Math.min(0.45 - crop.top, drag.startCrop.bottom - dy / Math.max(40, drag.boxH)));
+        if (drag.hit === 'crop_left') crop.left = Math.max(0, Math.min(0.45 - crop.right, drag.startCrop.left + dx / Math.max(40, drag.boxW)));
+        if (drag.hit === 'crop_right') crop.right = Math.max(0, Math.min(0.45 - crop.left, drag.startCrop.right - dx / Math.max(40, drag.boxW)));
+        onChangeState({
+          ...state,
+          surfaceOverlays: {
+            ...(state.surfaceOverlays ?? {}),
+            [surface]: { ...currentOv, crop },
+          },
+        });
+      }
+      return;
+    }
+
     const pt = resolveNormalizedPoint(e.clientX, e.clientY);
     setHoverPt(pt);
 
@@ -458,6 +641,11 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
   };
 
   const finishFreehand = () => {
+    if (overlayDragRef.current) {
+      overlayDragRef.current = null;
+      setActiveOverlayHandle(null);
+      return;
+    }
     if (!drawingFreehandRef.current) return;
     drawingFreehandRef.current = false;
     if (freehandPts.length >= 2) {
@@ -477,17 +665,43 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     setFreehandPts([]);
   };
 
+  const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const currentOv = state.surfaceOverlays?.[surface];
+    if (tool !== 'move_image' || !currentOv?.sourceUrl?.trim()) return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.07 : 0.93;
+    const nextScale = Math.max(0.18, Math.min(3.0, Number(((currentOv.scale || 1) * factor).toFixed(3))));
+    onChangeState({
+      ...state,
+      surfaceOverlays: {
+        ...(state.surfaceOverlays ?? {}),
+        [surface]: { ...currentOv, scale: nextScale },
+      },
+    });
+  };
+
   const applySquarePreset = (preset: SquarePresetId) => {
-    const strokes = buildSidePresetStrokes(preset, state.strokeColor, state.strokeWidth).map((s) => ({
+    const rawStrokes = buildSidePresetStrokes(preset, state.strokeColor, state.strokeWidth).map((s) => ({
       ...s,
       mirrorH,
       mirrorV,
     }));
-    commitState((prev) =>
-      updateSurfaceStrokesAndFills(prev, (old) => ({
-        strokes: [...old, ...strokes],
-      }))
-    );
+    commitState((prev) => {
+      const toBounds =
+        surface === 'gaiola_side' && prev.tipo === 'biscoito' ? getBiscoitoLateralBandBounds(prev) : null;
+      const mapped =
+        toBounds && toBounds.is3DCutout
+          ? remapBiscoitoBandStrokesAndFills(
+              rawStrokes,
+              [],
+              { bandBottomV: 0, bandTopV: 1, is3DCutout: false, meshHeightMultiplier: 1, meshCenterOffsetMult: 0, modelType: 'reto' },
+              toBounds
+            ).strokes
+          : rawStrokes;
+      return updateSurfaceStrokesAndFills(prev, (old) => ({
+        strokes: [...old, ...mapped],
+      }));
+    });
   };
 
   const applyPolarPreset = (preset: PolarPresetId) => {
@@ -514,9 +728,20 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
           surface === 'cesto_cup'
             ? { ...prevCfg, cestoBaseColor: built.baseColor }
             : { ...prevCfg, biscoitoBaseColor: built.baseColor };
+        const toBounds =
+          surface === 'gaiola_side' && prev.tipo === 'biscoito' ? getBiscoitoLateralBandBounds(prev) : null;
+        const mapped =
+          toBounds && toBounds.is3DCutout
+            ? remapBiscoitoBandStrokesAndFills(
+                built.strokes,
+                built.fills,
+                { bandBottomV: 0, bandTopV: 1, is3DCutout: false, meshHeightMultiplier: 1, meshCenterOffsetMult: 0, modelType: 'reto' },
+                toBounds
+              )
+            : { strokes: built.strokes, fills: built.fills };
         return updateSurfaceStrokesAndFills(
           prev,
-          () => ({ strokes: built.strokes, fills: built.fills }),
+          () => ({ strokes: mapped.strokes, fills: mapped.fills }),
           { vectorOnly: false, biscoitoConfig: cfgPatch }
         );
       });
@@ -567,6 +792,25 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
 
         {/* Ferramentas */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+          {hasActiveUrlImage ? (
+            <button
+              type="button"
+              data-testid={`tool-move-image-${surface}`}
+              onClick={() => setTool('move_image')}
+              style={{
+                padding: '6px 10px',
+                borderRadius: '7px',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                border: tool === 'move_image' ? '1px solid #a855f7' : '1px solid #475569',
+                background: tool === 'move_image' ? 'rgba(168, 85, 247, 0.28)' : '#1e293b',
+                color: '#f3e8ff',
+              }}
+            >
+              Mover / Editar Imagem
+            </button>
+          ) : null}
           {(
             [
               ['line', 'Linha Reta'],
@@ -669,27 +913,38 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         <div style={{ display: 'flex', justifyContent: 'center', background: '#020617', padding: '10px', borderRadius: '10px', border: '1px solid #1e293b' }}>
           <canvas
             ref={canvasRef}
-            width={CANVAS_SIZE}
-            height={CANVAS_SIZE}
+            width={canvasW}
+            height={canvasH}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={finishFreehand}
+            onWheel={handleCanvasWheel}
             onPointerLeave={() => {
               setHoverPt(null);
               finishFreehand();
             }}
             style={{
               width: '100%',
-              maxWidth: '460px',
-              aspectRatio: '1 / 1',
+              maxWidth: '480px',
+              aspectRatio: `${canvasW} / ${canvasH}`,
               borderRadius: '8px',
-              cursor: tool === 'bucket' ? 'cell' : tool === 'erase' ? 'not-allowed' : 'crosshair',
+              cursor:
+                tool === 'move_image'
+                  ? activeOverlayHandle === 'rotate'
+                    ? 'grabbing'
+                    : 'move'
+                  : tool === 'bucket'
+                    ? 'cell'
+                    : tool === 'erase'
+                      ? 'not-allowed'
+                      : 'crosshair',
               touchAction: 'none',
             }}
           />
         </div>
 
         <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '8px', textAlign: 'center' }}>
+          {tool === 'move_image' && 'Arraste a imagem com o mouse, puxe os cantos para redimensionar, bolinha roxa para girar ou scroll para zoom.'}
           {tool === 'line' && 'Clique no ponto inicial e no ponto final (encaixe automático nos pontos azuis).'}
           {tool === 'rect' && 'Clique em 1 canto e depois no canto oposto para desenhar um quadrado/retângulo.'}
           {tool === 'curve' && 'Clique início → fim → ponto do arco para fazer a curva.'}
@@ -714,10 +969,94 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         )}
       </div>
 
-      {/* Direita: Cores, Formas prontas, Espelho e Vetorizacao */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px' }}>
-          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
+      {/* Direita: Edicao de Imagem (URL) -> Cores/Traco -> Simetria -> Modelos Prontos */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <SurfaceUrlOverlayBox
+          surface={surface}
+          state={state}
+          canvasEditMode={canvasEditMode}
+          onChangeCanvasEditMode={setCanvasEditMode}
+          isMoveToolActive={tool === 'move_image'}
+          onActivateMoveTool={() => setTool('move_image')}
+          biscoitoPopoutActive={
+            state.tipo === 'biscoito' &&
+            surface === 'gaiola_side' &&
+            Boolean(cfg.biscoitoLateralModel && cfg.biscoitoLateralModel !== 'reto')
+          }
+          onToggleBiscoitoPopout={
+            state.tipo === 'biscoito' && surface === 'gaiola_side'
+              ? () => {
+                  const isCurrently3D = Boolean(cfg.biscoitoLateralModel && cfg.biscoitoLateralModel !== 'reto');
+                  const nextStateWithCfg: GaiolaPratoState = {
+                    ...state,
+                    biscoitoConfig: {
+                      ...cfg,
+                      biscoitoLateralModel: isCurrently3D ? 'reto' : 'faixa_arte_3d',
+                    },
+                  };
+                  const fromBounds = getBiscoitoLateralBandBounds(state);
+                  const toBounds = getBiscoitoLateralBandBounds(nextStateWithCfg);
+                  const remapped = remapBiscoitoBandStrokesAndFills(
+                    state.sideStrokes,
+                    state.sideFills,
+                    fromBounds,
+                    toBounds
+                  );
+                  const curOv = state.surfaceOverlays?.[surface];
+                  onChangeState({
+                    ...nextStateWithCfg,
+                    sideStrokes: remapped.strokes,
+                    sideFills: remapped.fills,
+                    surfaceOverlays:
+                      !isCurrently3D && curOv
+                        ? {
+                            ...(state.surfaceOverlays ?? {}),
+                            [surface]: {
+                              ...curOv,
+                              offsetY: Math.abs(curOv.offsetY) < 0.05 ? 0.16 : curOv.offsetY,
+                            },
+                          }
+                        : state.surfaceOverlays,
+                  });
+                }
+              : undefined
+          }
+          onChangeOverlay={(nextOv, ovOpts) =>
+            commitState((prev) => {
+              const cur = { ...(prev.surfaceOverlays ?? {}) };
+              if (nextOv) cur[surface] = nextOv;
+              else delete cur[surface];
+              let nextState: GaiolaPratoState = {
+                ...prev,
+                surfaceOverlays: Object.keys(cur).length > 0 ? cur : undefined,
+              };
+              if (ovOpts?.enableBiscoitoPopout && prev.tipo === 'biscoito' && surface === 'gaiola_side') {
+                const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+                if (!prevCfg.biscoitoLateralModel || prevCfg.biscoitoLateralModel === 'reto') {
+                  const targetState: GaiolaPratoState = {
+                    ...nextState,
+                    biscoitoConfig: { ...prevCfg, biscoitoLateralModel: 'faixa_arte_3d' },
+                  };
+                  const remapped = remapBiscoitoBandStrokesAndFills(
+                    prev.sideStrokes,
+                    prev.sideFills,
+                    getBiscoitoLateralBandBounds(prev),
+                    getBiscoitoLateralBandBounds(targetState)
+                  );
+                  nextState = {
+                    ...targetState,
+                    sideStrokes: remapped.strokes,
+                    sideFills: remapped.fills,
+                  };
+                }
+              }
+              return nextState;
+            })
+          }
+        />
+
+        <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '12px' }}>
+          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f8fafc', marginBottom: '7px' }}>
             Cor do Traço / Balde e Fundo
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
@@ -766,63 +1105,62 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
           </label>
         </div>
 
-        <div style={{ background: '#0f172a', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '12px', padding: '14px' }}>
-          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#38bdf8', marginBottom: '8px' }}>
-            Desenhos Coloridos e Geométricos Prontos (1 clique)
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-            {(isSq ? COLORED_SQUARE_MODELS : COLORED_POLAR_MODELS).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="btn-secondary"
-                style={{ fontSize: '0.73rem', padding: '5px 9px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                onClick={() => applyColoredModel(item.id)}
-              >
-                <span style={{ display: 'inline-flex', gap: '2px' }}>
-                  {item.palette.map((c, idx) => (
-                    <span
-                      key={idx}
-                      style={{ width: '8px', height: '8px', borderRadius: '50%', background: c, border: '1px solid rgba(255,255,255,0.4)' }}
-                    />
+        <details style={{ background: '#0f172a', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '12px', padding: '10px 12px' }}>
+          <summary style={{ fontSize: '0.8rem', fontWeight: 700, color: '#38bdf8', cursor: 'pointer' }}>
+            Modelos Prontos Coloridos &amp; Geométricos (1 clique)
+          </summary>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '10px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+              {(isSq ? COLORED_SQUARE_MODELS : COLORED_POLAR_MODELS).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="btn-secondary"
+                  style={{ fontSize: '0.71rem', padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                  onClick={() => applyColoredModel(item.id)}
+                >
+                  <span style={{ display: 'inline-flex', gap: '2px' }}>
+                    {item.palette.map((c, idx) => (
+                      <span
+                        key={idx}
+                        style={{ width: '7px', height: '7px', borderRadius: '50%', background: c, border: '1px solid rgba(255,255,255,0.4)' }}
+                      />
+                    ))}
+                  </span>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#cbd5e1' }}>
+              Só risco / Estilo Balão:
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', maxHeight: '150px', overflowY: 'auto' }}>
+              {isSq
+                ? SQUARE_PRESET_ITEMS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="btn-secondary"
+                      style={{ fontSize: '0.71rem', padding: '4px 8px' }}
+                      onClick={() => applySquarePreset(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  ))
+                : POLAR_PRESET_ITEMS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="btn-secondary"
+                      style={{ fontSize: '0.71rem', padding: '4px 8px' }}
+                      onClick={() => applyPolarPreset(item.id)}
+                    >
+                      {item.label}
+                    </button>
                   ))}
-                </span>
-                {item.label}
-              </button>
-            ))}
+            </div>
           </div>
-        </div>
-
-        <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px' }}>
-          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
-            Modelos Geométricos Prontos (Só risco / Estilo Balão)
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', maxHeight: '175px', overflowY: 'auto' }}>
-            {isSq
-              ? SQUARE_PRESET_ITEMS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="btn-secondary"
-                    style={{ fontSize: '0.74rem', padding: '5px 9px' }}
-                    onClick={() => applySquarePreset(item.id)}
-                  >
-                    {item.label}
-                  </button>
-                ))
-              : POLAR_PRESET_ITEMS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="btn-secondary"
-                    style={{ fontSize: '0.74rem', padding: '5px 9px' }}
-                    onClick={() => applyPolarPreset(item.id)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-          </div>
-        </div>
+        </details>
 
         <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <label style={{ fontSize: '0.78rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '8px' }}>

@@ -114,6 +114,10 @@ export const api = {
     request<AuthResponse>('/auth/register', { method: 'POST', body: payload }),
   login: (payload: { email: string; password: string }) =>
     request<AuthResponse>('/auth/login', { method: 'POST', body: payload }),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; message?: string }>('/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (payload: { email: string; code: string; password: string }) =>
+    request<{ ok: boolean; message?: string }>('/auth/reset-password', { method: 'POST', body: payload }),
   me: (token: string) => request<{ user: User }>('/auth/me', { token }),
   changePassword: (payload: { current_password: string; new_password: string }, token: string) =>
     request<{ ok: boolean }>('/auth/password', { method: 'PUT', body: payload, token }),

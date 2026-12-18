@@ -10,11 +10,16 @@ import { hexToRgb } from '../lib/colorMath';
 import type { GaiolaPratoProject, LanternaProject } from '../types';
 import {
   buildBiscoitoAndCesto3DGroup,
+  buildBojoToBiscoitoCordsGroup,
   buildGaiolaMesh3D,
   buildPratoMesh3D,
   buildSavedProjectTextures,
   disposeThreeObjectTree,
 } from '../lib/gaiolaPrato3D';
+import {
+  preloadStateSurfaceOverlays,
+  subscribeSurfaceOverlayUpdates,
+} from '../lib/surfaceUrlOverlay';
 import './Modelo3DWorkspace.css';
 
 interface MoldData {
@@ -1137,7 +1142,7 @@ function dataURLtoFile(dataurl: string, filename: string): File | null {
  * claros/acinzentados contam como fundo.
  */
 function makeLekCutoutDataUrl(image: HTMLImageElement, tolerancePct: number): string | null {
-  const maxDim = 1400;
+  const maxDim = 2400;
   const scale = Math.min(1, maxDim / Math.max(image.naturalWidth || image.width, image.naturalHeight || image.height));
   const w = Math.max(1, Math.round((image.naturalWidth || image.width) * scale));
   const h = Math.max(1, Math.round((image.naturalHeight || image.height) * scale));
@@ -1147,6 +1152,8 @@ function makeLekCutoutDataUrl(image: HTMLImageElement, tolerancePct: number): st
   canvas.height = h;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, 0, 0, w, h);
 
   let imgData: ImageData;
@@ -1233,6 +1240,25 @@ function subProfile(points: THREE.Vector2[], yA: number, yB: number): THREE.Vect
   }
   out.push(new THREE.Vector2(radiusAtY(points, yB), yB));
   return out.length >= 2 ? out : null;
+}
+
+/** Subdivide o perfil mantendo exatamente as medidas de cada estação, sem distorção ou facetas poligonais. */
+function smoothLatheProfile(points: THREE.Vector2[], targetSteps = 120): THREE.Vector2[] {
+  if (points.length < 2) return points;
+  const segs = points.length - 1;
+  const stepsPerSeg = Math.max(2, Math.ceil(targetSteps / segs));
+  const out: THREE.Vector2[] = [];
+  for (let i = 0; i < segs; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    for (let s = 0; s < stepsPerSeg; s++) {
+      const t = s / stepsPerSeg;
+      out.push(new THREE.Vector2(Math.max(0, a.x + (b.x - a.x) * t), a.y + (b.y - a.y) * t));
+    }
+  }
+  const last = points[points.length - 1];
+  out.push(new THREE.Vector2(Math.max(0, last.x), last.y));
+  return out;
 }
 
 /** Fracao de altura (0..1) do ponto MAIS LARGO do perfil (equador do balao). */
@@ -1459,7 +1485,14 @@ export function Modelo3DWorkspace({
   const [cestoAlturaCm, setCestoAlturaCm] = useState<number>(() => draft3D?.cestoAlturaCm ?? 38);
   const [cestoGapCm, setCestoGapCm] = useState<number>(() => draft3D?.cestoGapCm ?? 22);
   const [selectedBiscoitoProjectId, setSelectedBiscoitoProjectId] = useState<number | null>(() => draft3D?.selectedBiscoitoProjectId ?? null);
+  const [biscoitoBojoCordsEnabled, setBiscoitoBojoCordsEnabled] = useState<boolean>(() => draft3D?.biscoitoBojoCordsEnabled ?? false);
+  const [biscoitoBojoCordCount, setBiscoitoBojoCordCount] = useState<number>(() => draft3D?.biscoitoBojoCordCount ?? 16);
+  const [biscoitoBojoDropCm, setBiscoitoBojoDropCm] = useState<number>(() => draft3D?.biscoitoBojoDropCm ?? 50);
+  const [biscoitoBojoCordColor, setBiscoitoBojoCordColor] = useState<string>(() => draft3D?.biscoitoBojoCordColor ?? '#d97706');
+  const [surfaceOverlayTick, setSurfaceOverlayTick] = useState(0);
   const biscoitoGroupRef = useRef<THREE.Group | null>(null);
+
+  useEffect(() => subscribeSurfaceOverlayUpdates(() => setSurfaceOverlayTick((v) => v + 1)), []);
 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(() => draft3D?.imageDataUrl ?? null);
   const [bannerDataUrl, setBannerDataUrl] = useState<string | null>(() => draft3D?.bannerDataUrl ?? null);
@@ -1617,6 +1650,10 @@ export function Modelo3DWorkspace({
         cestoAlturaCm,
         cestoGapCm,
         selectedBiscoitoProjectId,
+        biscoitoBojoCordsEnabled,
+        biscoitoBojoCordCount,
+        biscoitoBojoDropCm,
+        biscoitoBojoCordColor,
         timeOfDay,
         environmentType,
         threeDTab,
@@ -1652,6 +1689,10 @@ export function Modelo3DWorkspace({
     cestoAlturaCm,
     cestoGapCm,
     selectedBiscoitoProjectId,
+    biscoitoBojoCordsEnabled,
+    biscoitoBojoCordCount,
+    biscoitoBojoDropCm,
+    biscoitoBojoCordColor,
     timeOfDay,
     environmentType,
     threeDTab,
@@ -1701,7 +1742,7 @@ export function Modelo3DWorkspace({
       setWebglError(true);
       return;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     renderer.setSize(container.clientWidth || 1, container.clientHeight || 1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1746,11 +1787,10 @@ export function Modelo3DWorkspace({
 
     const fillMesh = new THREE.Mesh(
       dummyGeometry,
-      new THREE.MeshPhongMaterial({
-        color: 0xedc240,
-        emissive: 0x2a1e00,
-        transparent: true,
-        opacity: 0.12,
+      new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        roughness: 0.48,
+        metalness: 0.04,
         side: THREE.DoubleSide,
       })
     );
@@ -1766,6 +1806,7 @@ export function Modelo3DWorkspace({
         opacity: 0.95,
       })
     );
+    wireMesh.visible = false;
     scene.add(wireMesh);
     wireMeshRef.current = wireMesh;
 
@@ -2266,9 +2307,10 @@ export function Modelo3DWorkspace({
 
     const yOffset = -rawH * norm / 2;
     yOffsetRef.current = yOffset;
-    profilePointsRef.current = points;
+    const smoothPoints = smoothLatheProfile(points, 120);
+    profilePointsRef.current = smoothPoints;
 
-    const geometry = new THREE.LatheGeometry(points, 60);
+    const geometry = new THREE.LatheGeometry(smoothPoints, 128);
 
     if (geometryRef.current) {
       geometryRef.current.dispose();
@@ -2323,8 +2365,8 @@ export function Modelo3DWorkspace({
         }
         texMeshRef.current = null;
       }
-      fillMesh.visible = true;
-      wireMesh.visible = true;
+      fillMesh.visible = !lekPartUrls.some((u) => !!u);
+      wireMesh.visible = false;
       setShowingTex(false);
       return;
     }
@@ -2354,8 +2396,8 @@ export function Modelo3DWorkspace({
         const mat = new THREE.MeshStandardMaterial({
           map: texture,
           side: THREE.DoubleSide,
-          roughness: 0.3,
-          metalness: 0.05,
+          roughness: 0.42,
+          metalness: 0.02,
         });
 
         if (texMeshRef.current) {
@@ -2389,7 +2431,7 @@ export function Modelo3DWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [imageFile, selectedMoldKey, currentData]);
+  }, [imageFile, selectedMoldKey, currentData, lekPartUrls]);
 
   // Effect C2: processa o LEK cru -> PNG recortado (fundo branco removido).
   // Roda quando o arquivo do lek ou a tolerancia (ajuste manual) muda.
@@ -2466,8 +2508,8 @@ export function Modelo3DWorkspace({
     if (!hasAny || !geometryRef.current || points.length < 2) {
       if (!imageFile) {
         fillMesh.visible = true;
-        wireMesh.visible = true;
       }
+      wireMesh.visible = false;
       return;
     }
 
@@ -2477,7 +2519,15 @@ export function Modelo3DWorkspace({
     // Base opaca clara = "papel" do balao aparecendo onde o fundo foi recortado.
     const baseMesh = new THREE.Mesh(
       geometryRef.current,
-      new THREE.MeshStandardMaterial({ color: 0xf5f4f0, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        side: THREE.DoubleSide,
+        roughness: 0.55,
+        metalness: 0.02,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
+      })
     );
     baseMesh.position.y = yOffset;
     scene.add(baseMesh);
@@ -2515,7 +2565,7 @@ export function Modelo3DWorkspace({
         if (rendererRef.current) {
           texture.anisotropy = rendererRef.current.capabilities.getMaxAnisotropy();
         }
-        const geo = new THREE.LatheGeometry(bandPoints, 60);
+        const geo = new THREE.LatheGeometry(bandPoints, 128);
         const mesh = new THREE.Mesh(
           geo,
           new THREE.MeshStandardMaterial({
@@ -2523,8 +2573,8 @@ export function Modelo3DWorkspace({
             transparent: true,
             alphaTest: 0.5,
             side: THREE.DoubleSide,
-            roughness: 0.35,
-            metalness: 0.05,
+            roughness: 0.42,
+            metalness: 0.02,
             polygonOffset: true,
             polygonOffsetFactor: -1,
             polygonOffsetUnits: -1,
@@ -2666,6 +2716,7 @@ export function Modelo3DWorkspace({
     selectedMoldKey,
     currentData,
     bgColor,
+    surfaceOverlayTick,
   ]);
 
   /**
@@ -2716,8 +2767,35 @@ export function Modelo3DWorkspace({
         cestoGapCm: Math.max(4, cestoGapCm || 22),
       },
     });
-    scene.add(group);
-    biscoitoGroupRef.current = group;
+
+    const wrapperGroup = new THREE.Group();
+    wrapperGroup.add(group);
+
+    if (biscoitoActive && biscoitoBojoCordsEnabled) {
+      let bojoPt = points[0];
+      for (const pt of points) {
+        if (pt.x > bojoPt.x) bojoPt = pt;
+      }
+      const bojoWorldY = yOffsetRef.current + bojoPt.y;
+      const bojoRadiusWorld = Math.max(mouthRadius * 1.1, bojoPt.x);
+      const effBiscoitoR = Math.max(mouthRadius * 1.15, (Math.max(10, biscoitoDiametroCm) / 2) * cmToWorld);
+      const effBiscoitoH = Math.max(0.04, Math.max(2, biscoitoAlturaCm) * cmToWorld);
+      const cordsGroup = buildBojoToBiscoitoCordsGroup({
+        bojoY: bojoWorldY,
+        bojoRadius: bojoRadiusWorld,
+        biscoitoTopY: tipWorldY,
+        biscoitoBottomY: tipWorldY - effBiscoitoH,
+        biscoitoRadius: effBiscoitoR,
+        dropBelowBiscoitoWorld: Math.max(5, biscoitoBojoDropCm || 50) * cmToWorld,
+        cordCount: biscoitoBojoCordCount,
+        cordColor: biscoitoBojoCordColor,
+        cmToWorld,
+      });
+      wrapperGroup.add(cordsGroup);
+    }
+
+    scene.add(wrapperGroup);
+    biscoitoGroupRef.current = wrapperGroup;
 
     return () => {
       if (biscoitoGroupRef.current) {
@@ -2737,10 +2815,15 @@ export function Modelo3DWorkspace({
     cestoAlturaCm,
     cestoGapCm,
     selectedBiscoitoProjectId,
+    biscoitoBojoCordsEnabled,
+    biscoitoBojoCordCount,
+    biscoitoBojoDropCm,
+    biscoitoBojoCordColor,
     gaiolaPratoProjects,
     selectedMoldKey,
     currentData,
     bgColor,
+    surfaceOverlayTick,
   ]);
 
   const handleImageChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
@@ -2823,7 +2906,14 @@ export function Modelo3DWorkspace({
     setLoadingGaiolaPrato(true);
     api
       .listGaiolaPratoProjects(token)
-      .then((res) => setGaiolaPratoProjects(res.data))
+      .then((res) => {
+        setGaiolaPratoProjects(res.data);
+        res.data.forEach((p) => {
+          if (p.state?.surfaceOverlays) {
+            void preloadStateSurfaceOverlays(p.state, token);
+          }
+        });
+      })
       .catch(() => {})
       .finally(() => setLoadingGaiolaPrato(false));
   }, [token]);
@@ -2934,14 +3024,16 @@ export function Modelo3DWorkspace({
     const wireMesh = wireMeshRef.current;
     const texMesh = texMeshRef.current;
 
-    if (fillMesh && wireMesh) {
-      fillMesh.visible = !nextShowing;
-      wireMesh.visible = !nextShowing;
+    if (fillMesh) {
+      fillMesh.visible = !nextShowing && !lekPartUrls.some((u) => !!u);
+    }
+    if (wireMesh) {
+      wireMesh.visible = false;
     }
     if (texMesh) {
       texMesh.visible = nextShowing;
     }
-  }, [showingTex]);
+  }, [showingTex, lekPartUrls]);
 
   const handleDownloadImage = useCallback(() => {
     const renderer = rendererRef.current;
@@ -3328,7 +3420,7 @@ export function Modelo3DWorkspace({
 
                   <button type="button" className="mold-secondary-button" onClick={handleToggleWireframe}>
                     {showingTex ? <EyeOff size={16} /> : <Eye size={16} />}
-                    {showingTex ? 'Ver Wireframe' : 'Ver Imagem'}
+                    {showingTex ? 'Ocultar Imagem' : 'Mostrar Imagem'}
                   </button>
                 </>
               )}
@@ -3654,6 +3746,63 @@ export function Modelo3DWorkspace({
                         ))}
                     </select>
                   </label>
+                  <label className="bandeira-toolbar-check" style={{ gridColumn: '1 / -1', width: '100%', minWidth: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={biscoitoBojoCordsEnabled}
+                      data-testid="m3d-bojo-cords-toggle"
+                      onChange={(e) => setBiscoitoBojoCordsEnabled(e.target.checked)}
+                    />
+                    <span>Linhas caídas do Bojo para o Biscoito (Sinos / Curva em U)</span>
+                  </label>
+                  {biscoitoBojoCordsEnabled ? (
+                    <div
+                      style={{
+                        gridColumn: '1 / -1',
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                        gap: '8px',
+                        padding: '8px',
+                        borderRadius: '8px',
+                        background: 'rgba(217, 119, 6, 0.12)',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                      }}
+                    >
+                      <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Qtd. Linhas</span>
+                        <input
+                          type="number"
+                          min={4}
+                          max={40}
+                          step={2}
+                          value={biscoitoBojoCordCount}
+                          onChange={(e) => setBiscoitoBojoCordCount(Math.max(4, Math.min(40, parseInt(e.target.value, 10) || 16)))}
+                          style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                        />
+                      </label>
+                      <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Queda (cm)</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={250}
+                          step={5}
+                          value={biscoitoBojoDropCm}
+                          onChange={(e) => setBiscoitoBojoDropCm(Math.max(5, Math.min(250, parseInt(e.target.value, 10) || 50)))}
+                          style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                        />
+                      </label>
+                      <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Cor Linha</span>
+                        <input
+                          type="color"
+                          value={biscoitoBojoCordColor}
+                          onChange={(e) => setBiscoitoBojoCordColor(e.target.value)}
+                          style={{ width: '100%', height: '30px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                        />
+                      </label>
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     className="mold-secondary-button"

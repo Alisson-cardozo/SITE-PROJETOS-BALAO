@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { GaiolaPratoState } from '../types';
 import { buildPreviewShowcaseGroup, disposeThreeObjectTree } from '../lib/gaiolaPrato3D';
+import { subscribeSurfaceOverlayUpdates } from '../lib/surfaceUrlOverlay';
 
 interface GaiolaPratoPreview3DProps {
   state: GaiolaPratoState;
@@ -19,6 +20,9 @@ export function GaiolaPratoPreview3D({ state, height = 270 }: GaiolaPratoPreview
   const [autoSpin, setAutoSpin] = useState(true);
   const [nightBg, setNightBg] = useState(true);
   const [pratoViewCount, setPratoViewCount] = useState<1 | 5>(1);
+  const [overlayTick, setOverlayTick] = useState(0);
+
+  useEffect(() => subscribeSurfaceOverlayUpdates(() => setOverlayTick((v) => v + 1)), []);
 
   useEffect(() => {
     autoSpinRef.current = autoSpin;
@@ -115,7 +119,7 @@ export function GaiolaPratoPreview3D({ state, height = 270 }: GaiolaPratoPreview
       }
       cameraRef.current.lookAt(0, 0, 0);
     }
-  }, [state, nightBg, pratoViewCount]);
+  }, [state, nightBg, pratoViewCount, overlayTick]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

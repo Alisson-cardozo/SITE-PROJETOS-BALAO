@@ -232,6 +232,64 @@ final class AuthController
         return Response::json(['ok' => true]);
     }
 
+    public function forgotPassword(Request $request): Response
+    {
+        $email = strtolower(trim((string) $request->input('email', '')));
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return Response::json([
+                'errors' => ['email' => 'Informe um e-mail valido.'],
+                'error' => 'Informe um e-mail valido.',
+            ], 422);
+        }
+
+        $res = $this->users->requestPasswordReset($email);
+        if (empty($res['ok'])) {
+            return Response::json(['error' => $res['error'] ?? 'Falha ao enviar o codigo.'], 502);
+        }
+
+        return Response::json([
+            'ok' => true,
+            'message' => 'Se este e-mail estiver cadastrado, enviamos um codigo de 6 digitos para redefinir sua senha.',
+        ]);
+    }
+
+    public function resetPassword(Request $request): Response
+    {
+        $email = strtolower(trim((string) $request->input('email', '')));
+        $code = trim((string) $request->input('code', ''));
+        $newPassword = (string) $request->input('password', '');
+
+        $errors = [];
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $errors['email'] = 'Informe um e-mail valido.';
+        }
+        if (!preg_match('/^\d{6}$/', $code)) {
+            $errors['code'] = 'Informe o codigo de 6 digitos enviado ao seu e-mail.';
+        }
+        if (mb_strlen($newPassword) < 8) {
+            $errors['password'] = 'A nova senha precisa ter pelo menos 8 caracteres.';
+        }
+
+        if ($errors !== []) {
+            return Response::json([
+                'errors' => $errors,
+                'error' => reset($errors),
+            ], 422);
+        }
+
+        $res = $this->users->resetPasswordWithCode($email, $code, $newPassword);
+        if (empty($res['ok'])) {
+            return Response::json([
+                'error' => $res['error'] ?? 'Codigo invalido ou expirado.',
+            ], 422);
+        }
+
+        return Response::json([
+            'ok' => true,
+            'message' => 'Senha redefinida com sucesso! Voce ja pode entrar com a nova senha.',
+        ]);
+    }
+
     public function changeEmail(Request $request): Response
     {
         $user = $this->users->findById((int) $request->attribute('user_id'));

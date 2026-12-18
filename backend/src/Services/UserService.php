@@ -474,6 +474,150 @@ final class UserService
     }
 
     /**
+     * Gera codigo de 6 digitos para redefinicao de senha e envia por e-mail.
+     * Salva apenas o hash SHA-256 com validade de 30 minutos e zera tentativas.
+     *
+     * @return array{ok: bool, error?: string}
+     */
+    public function requestPasswordReset(string $email): array
+    {
+        $normalized = strtolower(trim($email));
+        $user = $normalized === '' ? null : $this->findByEmail($normalized);
+        if ($user === null || $this->isEmailBlocked($normalized) || ($user['status'] ?? '') === 'blocked') {
+            // Responde neutro para nao expor quais e-mails estao cadastrados ou bloqueados.
+            return ['ok' => true];
+        }
+
+        // Evita disparo duplicado em menos de 45 segundos para o mesmo usuario.
+        if (!empty($user['password_reset_expires_at'])) {
+            $issuedAt = strtotime((string) $user['password_reset_expires_at']) - 1800;
+            if (time() - $issuedAt < 45) {
+                return ['ok' => true];
+            }
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $codeHash = hash('sha256', $code);
+        $expiresAt = date('Y-m-d H:i:s', time() + 1800);
+
+        Db::connection()
+            ->prepare(
+                'UPDATE users
+                 SET password_reset_code_hash = :hash,
+                     password_reset_expires_at = :expires,
+                     password_reset_attempts = 0
+                 WHERE id = :id'
+            )
+            ->execute([
+                'hash' => $codeHash,
+                'expires' => $expiresAt,
+                'id' => (int) $user['id'],
+            ]);
+
+        try {
+            $nome = (string) ($user['name'] ?? '');
+            $primeiroNome = $nome !== '' ? explode(' ', trim($nome))[0] : '';
+            $subject = 'Codigo para redefinir sua senha: ' . $code;
+            $text = "Ola {$primeiroNome},\n\n"
+                . "Recebemos uma solicitacao para trocar a senha da sua conta no Alisson Projetos.\n"
+                . "Seu codigo de verificacao e: {$code}\n\n"
+                . "Este codigo e valido por 30 minutos.\n"
+                . "Se voce nao solicitou a troca de senha, ignore este e-mail com seguranca.";
+            $html = '<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#1a202c">'
+                . '<h2 style="color:#2b6cb0;margin:0 0 12px">Redefinicao de Senha</h2>'
+                . '<p>Ola ' . htmlspecialchars($primeiroNome, ENT_QUOTES) . ', use o codigo abaixo para cadastrar sua nova senha no <strong>Alisson Projetos</strong>:</p>'
+                . '<div style="font-size:34px;font-weight:700;letter-spacing:10px;text-align:center;'
+                . 'background:#edf2f7;border-radius:10px;padding:18px;margin:16px 0;color:#1a202c">' . $code . '</div>'
+                . '<p style="color:#4a5568;font-size:13px">O codigo expira em <strong>30 minutos</strong>.</p>'
+                . '<p style="color:#718096;font-size:12px">Se voce nao solicitou esta alteracao, ignore este e-mail.</p>'
+                . '</div>';
+
+            Mailer::send($normalized, $subject, ['body' => $text, 'html' => $html]);
+        } catch (\Throwable $e) {
+            $appEnv = \App\Core\Application::instance()->env('APP_ENV', 'production');
+            $mailUser = \App\Core\Application::instance()->env('MAIL_USER', '');
+            if ($appEnv === 'local' && $mailUser === '') {
+                $logDir = __DIR__ . '/../../storage/logs';
+                if (!is_dir($logDir)) {
+                    @mkdir($logDir, 0775, true);
+                }
+                @file_put_contents(
+                    $logDir . '/password_reset.log',
+                    date('Y-m-d H:i:s') . " [{$normalized}] code={$code}\n",
+                    FILE_APPEND
+                );
+                return ['ok' => true];
+            }
+            return [
+                'ok' => false,
+                'error' => 'Nao foi possivel enviar o e-mail de recuperacao agora. Tente novamente em instantes.',
+            ];
+        }
+
+        return ['ok' => true];
+    }
+
+    /**
+     * Valida o codigo de 6 digitos e redefine a senha do usuario.
+     *
+     * @return array{ok: bool, error?: string}
+     */
+    public function resetPasswordWithCode(string $email, string $code, string $newPassword): array
+    {
+        $normalized = strtolower(trim($email));
+        $user = $normalized === '' ? null : $this->findByEmail($normalized);
+        if ($user === null || empty($user['password_reset_code_hash']) || empty($user['password_reset_expires_at'])) {
+            return ['ok' => false, 'error' => 'Codigo invalido ou expirado. Solicite um novo codigo.'];
+        }
+
+        if (strtotime((string) $user['password_reset_expires_at']) < time()) {
+            Db::connection()
+                ->prepare('UPDATE users SET password_reset_code_hash = NULL, password_reset_expires_at = NULL, password_reset_attempts = 0 WHERE id = :id')
+                ->execute(['id' => (int) $user['id']]);
+            return ['ok' => false, 'error' => 'Codigo expirado. Solicite um novo codigo por e-mail.'];
+        }
+
+        $attempts = (int) ($user['password_reset_attempts'] ?? 0);
+        if ($attempts >= 5) {
+            Db::connection()
+                ->prepare('UPDATE users SET password_reset_code_hash = NULL, password_reset_expires_at = NULL, password_reset_attempts = 0 WHERE id = :id')
+                ->execute(['id' => (int) $user['id']]);
+            return ['ok' => false, 'error' => 'Muitas tentativas incorretas. Solicite um novo codigo.'];
+        }
+
+        $candidateHash = hash('sha256', trim($code));
+        if (!hash_equals((string) $user['password_reset_code_hash'], $candidateHash)) {
+            Db::connection()
+                ->prepare('UPDATE users SET password_reset_attempts = password_reset_attempts + 1 WHERE id = :id')
+                ->execute(['id' => (int) $user['id']]);
+            return ['ok' => false, 'error' => 'Codigo incorreto. Confira seu e-mail e tente novamente.'];
+        }
+
+        $userId = (int) $user['id'];
+        Db::connection()
+            ->prepare(
+                'UPDATE users
+                 SET password_hash = :password_hash,
+                     password_reset_code_hash = NULL,
+                     password_reset_expires_at = NULL,
+                     password_reset_attempts = 0,
+                     active_session_id = NULL
+                 WHERE id = :id'
+            )
+            ->execute([
+                'id' => $userId,
+                'password_hash' => Password::hash($newPassword),
+            ]);
+
+        try {
+            Db::connection()->prepare('DELETE FROM api_tokens WHERE user_id = :id')->execute(['id' => $userId]);
+        } catch (\Throwable) {
+        }
+
+        return ['ok' => true];
+    }
+
+    /**
      * Exclui contas de usuario (nunca admin) que entraram no sistema, receberam
      * o card de verificacao mas nao confirmaram dentro do prazo (1h). Reaproveita
      * delete() pra limpar as FKs, atribuindo dados globais ao 1o admin.

@@ -6,7 +6,13 @@ import {
   renderTaqueadoSurfaceToCanvas,
   summarizeTaqueadoColors,
 } from './biscoitoTaqueadoEngine';
-import { getCestoPointTipRatio, getEffectivePolarSides, renderGaiolaPratoSurface, strokeToPolylines } from './gaiolaPratoEngine';
+import {
+  getBiscoitoLateralBandBounds,
+  getCestoPointTipRatio,
+  getEffectivePolarSides,
+  renderGaiolaPratoSurface,
+  strokeToPolylines,
+} from './gaiolaPratoEngine';
 import { drawPdfWatermark, hexToRgb } from './pdfDrawHelpers';
 
 export interface BiscoitoPdfOptions {
@@ -571,18 +577,25 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
   drawPdfWatermark(doc, options.watermarkDataUrl, c2x, c2y, Math.min(dExtCm * 0.42, 18), 0.13);
 
   // Página 3: Faixa Lateral (Parede do Biscoito) 1:1 com Quadriculado + Desenho Repetido + Bainha
+  const bandBounds = getBiscoitoLateralBandBounds(designState);
+  const topProtrudeCm = bandBounds.is3DCutout ? (1 - bandBounds.bandTopV) * hCm * bandBounds.meshHeightMultiplier : 0;
+  const fullStripImgH = hCm * bandBounds.meshHeightMultiplier;
+
   const p3W = Math.max(30, pCm + bainhaCm * 2 + mCm * 2 + 4);
-  const p3H = Math.max(18, hCm + bainhaCm * 2 + mCm * 2 + 5.5);
+  const p3H = Math.max(18, fullStripImgH + bainhaCm * 2 + mCm * 2 + 5.5);
   doc.addPage([p3W, p3H], p3W > p3H ? 'l' : 'p');
 
   const r3x = mCm + bainhaCm;
-  const r3y = mCm + bainhaCm + 0.8;
+  const r3y = mCm + bainhaCm + 0.8 + topProtrudeCm;
+  const imgTopY = mCm + bainhaCm + 0.8;
   const tileW = pCm / biscoitoRepeats;
 
   const isSideTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'gaiola_side'));
   const hasSideDraw = Boolean(
     designState &&
       (isSideTaqueado ||
+        bandBounds.is3DCutout ||
+        Boolean(designState.surfaceOverlays?.gaiola_side?.sourceUrl?.trim()) ||
         designState.sideStrokes.length > 0 ||
         designState.sideFills.length > 0 ||
         (designState.biscoitoConfig && designState.biscoitoConfig.biscoitoBaseColor !== '#1e293b'))
@@ -608,14 +621,24 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
         }
       }
     } else {
-      const tileImg = !designState.vectorOnly ? document.createElement('canvas') : null;
+      const tileImg = !designState.vectorOnly || bandBounds.is3DCutout ? document.createElement('canvas') : null;
       if (tileImg) {
-        renderGaiolaPratoSurface(tileImg, 'gaiola_side', designState, 600, { omitGridHelpers: true });
+        renderGaiolaPratoSurface(tileImg, 'gaiola_side', designState, bandBounds.is3DCutout ? 768 : 600, {
+          omitGridHelpers: true,
+          transparentOutside: bandBounds.is3DCutout,
+        });
       }
       for (let s = 0; s < biscoitoRepeats; s += 1) {
         const tx = r3x + s * tileW;
         if (tileImg) {
-          doc.addImage(tileImg.toDataURL('image/png'), 'PNG', tx, r3y, tileW, hCm);
+          doc.addImage(
+            tileImg.toDataURL('image/png'),
+            'PNG',
+            tx,
+            bandBounds.is3DCutout ? imgTopY : r3y,
+            tileW,
+            bandBounds.is3DCutout ? fullStripImgH : hCm
+          );
         }
         for (const stroke of designState.sideStrokes) {
           doc.setDrawColor(designState.vectorOnly ? '#000000' : stroke.color || '#111827');
@@ -623,11 +646,13 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
           applyStrokeStylePdf(doc, stroke.lineStyle);
           for (const poly of strokeToPolylines(stroke, 'gaiola_side', designState.sides)) {
             for (let i = 1; i < poly.length; i += 1) {
+              const yA = bandBounds.is3DCutout ? imgTopY + (1 - poly[i - 1][1]) * fullStripImgH : r3y + (1 - poly[i - 1][1]) * hCm;
+              const yB = bandBounds.is3DCutout ? imgTopY + (1 - poly[i][1]) * fullStripImgH : r3y + (1 - poly[i][1]) * hCm;
               doc.line(
                 tx + poly[i - 1][0] * tileW,
-                r3y + (1 - poly[i - 1][1]) * hCm,
+                yA,
                 tx + poly[i][0] * tileW,
-                r3y + (1 - poly[i][1]) * hCm
+                yB
               );
             }
           }

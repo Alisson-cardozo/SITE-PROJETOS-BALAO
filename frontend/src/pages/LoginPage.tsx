@@ -10,7 +10,7 @@ import { LandingShowcase } from '../components/LandingShowcase';
 import type { PublicSocialLinksData } from '../components/EcoCommitmentFooter';
 import './LandingPage.css';
 
-type Mode = 'login' | 'register';
+type Mode = 'login' | 'register' | 'forgot';
 
 export function LoginPage() {
   const { login, register } = useAuth();
@@ -19,6 +19,9 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [forgotStep, setForgotStep] = useState<'request' | 'verify'>('request');
+  const [resetCode, setResetCode] = useState('');
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -179,13 +182,87 @@ export function LoginPage() {
     setMode(nextMode);
     setFieldErrors({});
     setFormError(null);
+    setFormSuccess(null);
     setConfirmPassword('');
+    if (nextMode === 'forgot') {
+      setForgotStep('request');
+      setResetCode('');
+      setPassword('');
+    }
+  }
+
+  async function handleForgotSendCode() {
+    setFieldErrors({});
+    setFormError(null);
+    setFormSuccess(null);
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setFieldErrors({ email: 'Informe o e-mail da sua conta.' });
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      const res = await api.forgotPassword(cleanEmail);
+      setForgotStep('verify');
+      setFormSuccess(
+        res.message ?? 'Se este e-mail estiver cadastrado, enviamos um código de 6 dígitos para redefinir sua senha.'
+      );
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.errors) setFieldErrors(error.errors);
+        setFormError(error.message);
+      } else {
+        setFormError('Nao foi possivel enviar o codigo. Tente novamente.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setFieldErrors({});
     setFormError(null);
+    setFormSuccess(null);
+
+    if (mode === 'forgot') {
+      if (forgotStep === 'request') {
+        await handleForgotSendCode();
+        return;
+      }
+      if (!/^\d{6}$/.test(resetCode.trim())) {
+        setFieldErrors({ code: 'Informe o código de 6 dígitos enviado ao seu e-mail.' });
+        return;
+      }
+      if (password.length < 8) {
+        setFieldErrors({ password: 'A nova senha precisa ter pelo menos 8 caracteres.' });
+        return;
+      }
+      if (password !== confirmPassword) {
+        setFieldErrors({ confirmPassword: 'As senhas não são iguais.' });
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        const res = await api.resetPassword({ email: email.trim(), code: resetCode.trim(), password });
+        setMode('login');
+        setPassword('');
+        setConfirmPassword('');
+        setResetCode('');
+        setForgotStep('request');
+        setFormSuccess(res.message ?? 'Senha alterada com sucesso! Entre com a sua nova senha.');
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.errors) setFieldErrors(error.errors);
+          setFormError(error.message);
+        } else {
+          setFormError('Nao foi possivel redefinir a senha. Tente novamente.');
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
 
     if (mode === 'register' && password !== confirmPassword) {
       setFieldErrors({ confirmPassword: 'As senhas nao sao iguais.' });
@@ -248,28 +325,47 @@ export function LoginPage() {
           )}
         </div>
 
-        <div className="auth-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'login'}
-            className={mode === 'login' ? 'active' : ''}
-            onClick={() => switchMode('login')}
-          >
-            Entrar
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'register'}
-            className={mode === 'register' ? 'active' : ''}
-            onClick={() => switchMode('register')}
-          >
-            Criar conta
-          </button>
-        </div>
+        {mode === 'forgot' ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, padding: '8px 10px', borderRadius: 10, background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+            <strong style={{ fontSize: '0.88rem', color: '#7dd3fc' }}>Esqueci minha senha</strong>
+            <button
+              type="button"
+              data-testid="forgot-back-login-btn"
+              onClick={() => switchMode('login')}
+              style={{ background: 'none', border: 'none', color: '#cbd5e1', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
+            >
+              ← Voltar para Entrar
+            </button>
+          </div>
+        ) : (
+          <div className="auth-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              className={mode === 'login' ? 'active' : ''}
+              onClick={() => switchMode('login')}
+            >
+              Entrar
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
+              className={mode === 'register' ? 'active' : ''}
+              onClick={() => switchMode('register')}
+            >
+              Criar conta
+            </button>
+          </div>
+        )}
 
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
+          {formSuccess && (
+            <div style={{ background: 'rgba(16, 185, 129, 0.14)', border: '1px solid rgba(52, 211, 153, 0.4)', color: '#6ee7b7', borderRadius: 9, padding: '8px 11px', fontSize: '0.8rem', fontWeight: 600 }}>
+              {formSuccess}
+            </div>
+          )}
           {mode === 'register' && referralCode && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(52, 211, 153, 0.35)', color: '#6ee7b7', borderRadius: '9px', padding: '8px 11px', fontSize: '12px', fontWeight: 600 }}>
               <Gift size={15} />
@@ -305,25 +401,73 @@ export function LoginPage() {
             {fieldErrors.email && <small className="auth-error">{fieldErrors.email}</small>}
           </label>
 
-          <label className="auth-field">
-            <span>Senha</span>
-            <input
-              type="password"
-              name="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              required
-              minLength={mode === 'register' ? 8 : undefined}
-            />
-            {fieldErrors.password && <small className="auth-error">{fieldErrors.password}</small>}
-          </label>
+          {mode === 'forgot' && forgotStep === 'request' && (
+            <p style={{ margin: '0 0 4px', fontSize: '0.78rem', color: '#94a3b8', lineHeight: 1.45 }}>
+              Digite o e-mail da sua conta. Vamos enviar um código de 6 dígitos para você criar uma nova senha.
+            </p>
+          )}
 
-          {mode === 'register' && (
+          {mode === 'forgot' && forgotStep === 'verify' && (
             <label className="auth-field">
-              <span>Repita a senha</span>
+              <span>Código de 6 dígitos (enviado no e-mail)</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                data-testid="forgot-code-input"
+                placeholder="000000"
+                value={resetCode}
+                onChange={(event) => setResetCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                required
+              />
+              {fieldErrors.code && <small className="auth-error">{fieldErrors.code}</small>}
+            </label>
+          )}
+
+          {(mode !== 'forgot' || forgotStep === 'verify') && (
+            <label className="auth-field">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span>{mode === 'forgot' ? 'Nova senha (mín. 8 caracteres)' : 'Senha'}</span>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    data-testid="auth-forgot-password-btn"
+                    onClick={() => switchMode('forgot')}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: '#7dd3fc',
+                      fontSize: '0.76rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      padding: 0,
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    Esqueci minha senha
+                  </button>
+                )}
+              </div>
               <input
                 type="password"
+                name="password"
+                data-testid={mode === 'forgot' ? 'forgot-new-password-input' : undefined}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                required
+                minLength={mode !== 'login' ? 8 : undefined}
+              />
+              {fieldErrors.password && <small className="auth-error">{fieldErrors.password}</small>}
+            </label>
+          )}
+
+          {(mode === 'register' || (mode === 'forgot' && forgotStep === 'verify')) && (
+            <label className="auth-field">
+              <span>{mode === 'forgot' ? 'Repita a nova senha' : 'Repita a senha'}</span>
+              <input
+                type="password"
+                data-testid={mode === 'forgot' ? 'forgot-confirm-password-input' : undefined}
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 autoComplete="new-password"
@@ -396,9 +540,43 @@ export function LoginPage() {
 
           {formError && <p className="auth-form-error">{formError}</p>}
 
-          <button type="submit" className="auth-submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar conta'}
+          <button
+            type="submit"
+            className="auth-submit"
+            data-testid={mode === 'forgot' ? (forgotStep === 'request' ? 'forgot-send-code-btn' : 'forgot-submit-reset-btn') : undefined}
+            disabled={isSubmitting}
+          >
+            {isSubmitting
+              ? 'Aguarde...'
+              : mode === 'login'
+                ? 'Entrar'
+                : mode === 'register'
+                  ? 'Criar conta'
+                  : forgotStep === 'request'
+                    ? 'Enviar código no e-mail'
+                    : 'Trocar senha'}
           </button>
+
+          {mode === 'forgot' && forgotStep === 'verify' && (
+            <button
+              type="button"
+              data-testid="forgot-resend-btn"
+              disabled={isSubmitting}
+              onClick={() => void handleForgotSendCode()}
+              style={{
+                background: 'transparent',
+                border: '1px solid rgba(148, 163, 184, 0.3)',
+                color: '#cbd5e1',
+                borderRadius: 9,
+                padding: '8px 12px',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Reenviar código para meu e-mail
+            </button>
+          )}
         </form>
 
         {/* Botão chamativo da IA dentro do card de acesso */}

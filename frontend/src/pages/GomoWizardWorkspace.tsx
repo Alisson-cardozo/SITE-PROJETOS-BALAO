@@ -112,7 +112,7 @@ const STYLES_3D = [
   { id: 'ember', label: 'Laranja queimado', color: '#b94e1a', grid: '#fde68a', cut: '#38bdf8' },
   { id: 'graphite', label: 'Grafite', color: '#3b424d', grid: '#94a3b8', cut: '#f59e0b' },
   { id: 'clay', label: 'Argila', color: '#a8654c', grid: '#fed7aa', cut: '#38bdf8' },
-  { id: 'technical', label: 'Técnico (Malha)', color: '#0f172a', grid: '#38bdf8', cut: '#f97316', wireframe: true },
+  { id: 'pearl', label: 'Branco Seda (Liso)', color: '#e2e8f0', grid: '#38bdf8', cut: '#f97316' },
 ];
 
 export interface GomoWizardInitialConfig {
@@ -361,6 +361,7 @@ export function GomoWizardWorkspace({
 
   // Step 5: 3D Preview
   const [style3dId, setStyle3dId] = useState('petrol');
+  const [show3dTacoGrid, setShow3dTacoGrid] = useState(false);
   const [zoom3dPct, setZoom3dPct] = useState(100);
   const [logo3dPos, setLogo3dPos] = useState<'right' | 'left' | 'bottom' | 'top' | 'none'>('right');
   const [logo3dSize, setLogo3dSize] = useState<number>(110);
@@ -1119,7 +1120,7 @@ export function GomoWizardWorkspace({
     camera3dRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     renderer.setSize(width, height);
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
@@ -1143,13 +1144,12 @@ export function GomoWizardWorkspace({
     }
 
     const gomoCount = Math.max(4, Math.min(120, geom.gomos));
-    const latheSegs = Math.max(48, gomoCount);
+    const latheSegs = Math.max(96, gomoCount * 2);
     const latheGeom = new THREE.LatheGeometry(lathePts, latheSegs);
     const mat = new THREE.MeshStandardMaterial({
       color: style.color,
-      roughness: 0.65,
-      metalness: 0.08,
-      wireframe: Boolean(style.wireframe),
+      roughness: 0.55,
+      metalness: 0.05,
       side: THREE.DoubleSide,
     });
     scene.add(new THREE.Mesh(latheGeom, mat));
@@ -1162,94 +1162,96 @@ export function GomoWizardWorkspace({
       return [r * Math.cos(theta), z, r * Math.sin(theta)];
     };
 
-    // Meridian gomo seams
     const gridPos: number[] = [];
-    for (let g = 0; g < gomoCount; g++) {
-      const th = (g / gomoCount) * Math.PI * 2;
-      const c = Math.cos(th);
-      const s = Math.sin(th);
-      for (let i = 0; i < lathePts.length - 1; i++) {
-        gridPos.push(
-          lathePts[i].x * eps * c,
-          lathePts[i].y,
-          lathePts[i].x * eps * s,
-          lathePts[i + 1].x * eps * c,
-          lathePts[i + 1].y,
-          lathePts[i + 1].x * eps * s
-        );
-      }
-    }
-
-    // Horizontal taco rows + vertical taco sub-columns inside EVERY gomo + geometric patterns!
-    const ringSegs = Math.max(64, gomoCount * 2);
-    const rowStep = Math.max(1, Math.ceil(taq.rows.length / 160));
-    for (let rIdx = 0; rIdx < taq.rows.length; rIdx += rowStep) {
-      const r = taq.rows[rIdx];
-      const nextR = taq.rows[Math.min(taq.rows.length - 1, rIdx + rowStep - 1)];
-      const ra = r.a;
-      const rb = nextR.b;
-
-      // Horizontal ring at rb
-      const rNormB = (geom.radiusAtY(rb) / maxZ) * eps;
-      const zNormB = geom.zAtY(rb) / maxZ - 0.5;
-      for (let s = 0; s < ringSegs; s++) {
-        const t0 = (s / ringSegs) * Math.PI * 2;
-        const t1 = ((s + 1) / ringSegs) * Math.PI * 2;
-        gridPos.push(
-          rNormB * Math.cos(t0),
-          zNormB,
-          rNormB * Math.sin(t0),
-          rNormB * Math.cos(t1),
-          zNormB,
-          rNormB * Math.sin(t1)
-        );
-      }
-
-      // Vertical taco column dividers inside every gomo
-      if (r.cols > 1) {
-        const rNormA = (geom.radiusAtY(ra) / maxZ) * eps;
-        const zNormA = geom.zAtY(ra) / maxZ - 0.5;
-        for (let g = 0; g < gomoCount; g++) {
-          for (let col = 1; col < r.cols; col++) {
-            const th = ((g + col / r.cols) / gomoCount) * Math.PI * 2;
-            const cosT = Math.cos(th);
-            const sinT = Math.sin(th);
-            gridPos.push(
-              rNormA * cosT,
-              zNormA,
-              rNormA * sinT,
-              rNormB * cosT,
-              zNormB,
-              rNormB * sinT
-            );
-          }
+    if (show3dTacoGrid) {
+      // Meridian gomo seams
+      for (let g = 0; g < gomoCount; g++) {
+        const th = (g / gomoCount) * Math.PI * 2;
+        const c = Math.cos(th);
+        const s = Math.sin(th);
+        for (let i = 0; i < lathePts.length - 1; i++) {
+          gridPos.push(
+            lathePts[i].x * eps * c,
+            lathePts[i].y,
+            lathePts[i].x * eps * s,
+            lathePts[i + 1].x * eps * c,
+            lathePts[i + 1].y,
+            lathePts[i + 1].x * eps * s
+          );
         }
       }
 
-      // Geometric patterns (Diagonal, X, Losango, Zigue-zague, Estrela, Pirâmide) wrapped in 3D!
-      if (taq.triangular) {
-        for (let g = 0; g < gomoCount; g++) {
-          for (let col = 0; col < r.cols; col++) {
-            const th0 = ((g + col / r.cols) / gomoCount) * Math.PI * 2;
-            const th1 = ((g + (col + 1) / r.cols) / gomoCount) * Math.PI * 2;
-            const bl: [number, number] = [th0, ra];
-            const br: [number, number] = [th1, ra];
-            const tr: [number, number] = [th1, rb];
-            const tl: [number, number] = [th0, rb];
-            const segs = buildCellPatternSegments(
-              taq.trianglePattern,
-              bl,
-              br,
-              tr,
-              tl,
-              rIdx,
-              col,
-              taq.patternOptions
-            );
-            for (const seg of segs) {
-              const p0 = to3D(seg.x0, seg.y0);
-              const p1 = to3D(seg.x1, seg.y1);
-              gridPos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+      // Horizontal taco rows + vertical taco sub-columns inside EVERY gomo + geometric patterns!
+      const ringSegs = Math.max(64, gomoCount * 2);
+      const rowStep = Math.max(1, Math.ceil(taq.rows.length / 160));
+      for (let rIdx = 0; rIdx < taq.rows.length; rIdx += rowStep) {
+        const r = taq.rows[rIdx];
+        const nextR = taq.rows[Math.min(taq.rows.length - 1, rIdx + rowStep - 1)];
+        const ra = r.a;
+        const rb = nextR.b;
+
+        // Horizontal ring at rb
+        const rNormB = (geom.radiusAtY(rb) / maxZ) * eps;
+        const zNormB = geom.zAtY(rb) / maxZ - 0.5;
+        for (let s = 0; s < ringSegs; s++) {
+          const t0 = (s / ringSegs) * Math.PI * 2;
+          const t1 = ((s + 1) / ringSegs) * Math.PI * 2;
+          gridPos.push(
+            rNormB * Math.cos(t0),
+            zNormB,
+            rNormB * Math.sin(t0),
+            rNormB * Math.cos(t1),
+            zNormB,
+            rNormB * Math.sin(t1)
+          );
+        }
+
+        // Vertical taco column dividers inside every gomo
+        if (r.cols > 1) {
+          const rNormA = (geom.radiusAtY(ra) / maxZ) * eps;
+          const zNormA = geom.zAtY(ra) / maxZ - 0.5;
+          for (let g = 0; g < gomoCount; g++) {
+            for (let col = 1; col < r.cols; col++) {
+              const th = ((g + col / r.cols) / gomoCount) * Math.PI * 2;
+              const cosT = Math.cos(th);
+              const sinT = Math.sin(th);
+              gridPos.push(
+                rNormA * cosT,
+                zNormA,
+                rNormA * sinT,
+                rNormB * cosT,
+                zNormB,
+                rNormB * sinT
+              );
+            }
+          }
+        }
+
+        // Geometric patterns (Diagonal, X, Losango, Zigue-zague, Estrela, Pirâmide) wrapped in 3D!
+        if (taq.triangular) {
+          for (let g = 0; g < gomoCount; g++) {
+            for (let col = 0; col < r.cols; col++) {
+              const th0 = ((g + col / r.cols) / gomoCount) * Math.PI * 2;
+              const th1 = ((g + (col + 1) / r.cols) / gomoCount) * Math.PI * 2;
+              const bl: [number, number] = [th0, ra];
+              const br: [number, number] = [th1, ra];
+              const tr: [number, number] = [th1, rb];
+              const tl: [number, number] = [th0, rb];
+              const segs = buildCellPatternSegments(
+                taq.trianglePattern,
+                bl,
+                br,
+                tr,
+                tl,
+                rIdx,
+                col,
+                taq.patternOptions
+              );
+              for (const seg of segs) {
+                const p0 = to3D(seg.x0, seg.y0);
+                const p1 = to3D(seg.x1, seg.y1);
+                gridPos.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2]);
+              }
             }
           }
         }
@@ -1329,7 +1331,7 @@ export function GomoWizardWorkspace({
       cutMat.dispose();
       renderer.dispose();
     };
-  }, [step, style3dId, geom, taq.rows, activeCuts]);
+  }, [step, style3dId, show3dTacoGrid, geom, taq.rows, activeCuts]);
 
   const adjust3dZoom = (factor: number) => {
     const cam = camera3dRef.current;
@@ -3255,6 +3257,14 @@ export function GomoWizardWorkspace({
                   ))}
                 </select>
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', color: '#cbd5e1', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={show3dTacoGrid}
+                  onChange={(e) => setShow3dTacoGrid(e.target.checked)}
+                />
+                Mostrar grade dos tacos no 3D
+              </label>
 
               <div style={{ display: 'grid', gridTemplateColumns: '42px 1fr 42px', gap: 6 }}>
                 <button type="button" className="gomo-wiz-btn" onClick={() => adjust3dZoom(1.2)}>

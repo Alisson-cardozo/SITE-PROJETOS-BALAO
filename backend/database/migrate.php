@@ -706,4 +706,16 @@ try {
 } catch (Throwable $e) {
 }
 
+try {
+    $colPwdReset = $pdo->query("SHOW COLUMNS FROM users LIKE 'password_reset_code_hash'");
+    if ($colPwdReset && $colPwdReset->fetch() === false) {
+        $pdo->exec("ALTER TABLE users
+            ADD COLUMN password_reset_code_hash VARCHAR(255) NULL AFTER password_hash,
+            ADD COLUMN password_reset_expires_at DATETIME NULL AFTER password_reset_code_hash,
+            ADD COLUMN password_reset_attempts INT UNSIGNED NOT NULL DEFAULT 0 AFTER password_reset_expires_at");
+        echo "Colunas de recuperacao de senha adicionadas na tabela users.\n";
+    }
+} catch (Throwable $e) {
+}
+
 echo "Schema aplicado com sucesso.\n";

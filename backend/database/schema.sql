@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS users (
   email_verification_code VARCHAR(6) NULL,
   email_verification_deadline DATETIME NULL,
   password_hash VARCHAR(255) NOT NULL,
+  password_reset_code_hash VARCHAR(255) NULL,
+  password_reset_expires_at DATETIME NULL,
+  password_reset_attempts INT UNSIGNED NOT NULL DEFAULT 0,
   role ENUM('admin', 'user') NOT NULL DEFAULT 'user',
   -- pending_payment: cadastro novo que ainda nao pagou nenhum plano -- login
   -- funciona normalmente (pra ele conseguir chegar na aba "Solicitar Acesso"),

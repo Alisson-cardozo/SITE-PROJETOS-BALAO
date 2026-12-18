@@ -6,46 +6,85 @@ import {
   renderTaqueadoSurfaceToCanvas,
 } from './biscoitoTaqueadoEngine';
 import {
+  getBiscoitoLateralBandBounds,
   getCestoCustomTopRatio,
   getCestoPointTipRatio,
   getEffectivePolarSides,
+  getSquareSurfaceCanvasSize,
+  isSquareSurface,
   renderGaiolaPratoSurface,
 } from './gaiolaPratoEngine';
 
 function createCanvasTextureFromSurface(
   state: GaiolaPratoState,
   surface: 'prato' | 'gaiola_side' | 'gaiola_hat' | 'cesto_cup',
-  sizePx = 512,
+  sizePx = 1024,
   transparentOutside = false,
   tileIndex?: number
 ): { texture: THREE.CanvasTexture; canvas: HTMLCanvasElement } {
-  const canvas = document.createElement('canvas');
+  const isSq = isSquareSurface(surface);
+  const targetWidth = isSq ? Math.max(sizePx, surface === 'gaiola_side' ? 1400 : 1024) : Math.max(sizePx, 1024);
+  const { widthPx: sqW, heightPx: sqH } = isSq
+    ? getSquareSurfaceCanvasSize(state, surface, targetWidth)
+    : { widthPx: targetWidth, heightPx: targetWidth };
+
+  const finalizeCrispTexture = (texCanvas: HTMLCanvasElement, useNearest = false) => {
+    const texture = new THREE.CanvasTexture(texCanvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = useNearest ? THREE.NearestFilter : THREE.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  };
+
   if (isTaqueadoActiveForSurface(state, surface)) {
+    const canvas = document.createElement('canvas');
     const grid = getOrCreateTaqueadoGrid(state, surface);
     const isPolar = surface === 'prato' || surface === 'gaiola_hat';
-    const w = isPolar ? sizePx : tileIndex !== undefined ? 512 : 1024;
-    const h = isPolar ? sizePx : 512;
+    const w = isPolar ? targetWidth : tileIndex !== undefined ? 768 : 1400;
+    const h = isPolar ? targetWidth : 768;
     renderTaqueadoSurfaceToCanvas(canvas, surface, state, w, h, {
       omitGridHelpers: grid.showGrid === false,
       transparentOutside: transparentOutside || Boolean(grid.cutoutEmpty),
       tileIndex,
     });
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    if (!isPolar) {
-      texture.magFilter = THREE.NearestFilter;
-    }
-    texture.needsUpdate = true;
-    return { texture, canvas };
+    return { texture: finalizeCrispTexture(canvas, !isPolar), canvas };
   }
-  renderGaiolaPratoSurface(canvas, surface, state, sizePx, {
+
+  if (isSq) {
+    // Renderiza em alta resolucao proporcional e recorta exatamente a margem externa (3%)
+    // para que os modulos casem perfeitamente sem costura/espessura e com nitidez maxima no 3D!
+    const rawCanvas = document.createElement('canvas');
+    renderGaiolaPratoSurface(rawCanvas, surface, state, sqW, {
+      heightPx: sqH,
+      omitGridHelpers: true,
+      omitOuterTileBorder: true,
+      transparentOutside,
+    });
+    const padX = Math.round(sqW * 0.03);
+    const padY = Math.round(sqH * 0.03);
+    const cropW = Math.max(8, sqW - padX * 2);
+    const cropH = Math.max(8, sqH - padY * 2);
+
+    const texCanvas = document.createElement('canvas');
+    texCanvas.width = cropW;
+    texCanvas.height = cropH;
+    const tCtx = texCanvas.getContext('2d');
+    if (tCtx) {
+      tCtx.imageSmoothingEnabled = true;
+      tCtx.imageSmoothingQuality = 'high';
+      tCtx.drawImage(rawCanvas, padX, padY, cropW, cropH, 0, 0, cropW, cropH);
+    }
+    return { texture: finalizeCrispTexture(texCanvas), canvas: texCanvas };
+  }
+
+  const canvas = document.createElement('canvas');
+  renderGaiolaPratoSurface(canvas, surface, state, targetWidth, {
     omitGridHelpers: surface === 'prato' || surface === 'cesto_cup',
     transparentOutside,
   });
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return { texture, canvas };
+  return { texture: finalizeCrispTexture(canvas), canvas };
 }
 
 /** Amostra as cores da borda externa do Prato para envolver a lateral do prato em 3D. */
@@ -660,10 +699,13 @@ export function buildBiscoitoAndCesto3DGroup(params: {
 
     const isSideTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'gaiola_side'));
     const isTopTaqueado = Boolean(designState && isTaqueadoActiveForSurface(designState.biscoitoConfig, 'prato'));
+    const bandBounds = getBiscoitoLateralBandBounds(designState);
 
     const hasCustomBiscoitoDraw = Boolean(
       designState &&
         (isSideTaqueado ||
+          bandBounds.is3DCutout ||
+          Boolean(designState.surfaceOverlays?.gaiola_side?.sourceUrl?.trim()) ||
           designState.sideStrokes.length > 0 ||
           designState.sideFills.length > 0 ||
           (designState.biscoitoConfig && designState.biscoitoConfig.biscoitoBaseColor !== '#1e293b'))
@@ -672,6 +714,7 @@ export function buildBiscoitoAndCesto3DGroup(params: {
     const hasCustomTopDraw = Boolean(
       designState &&
         (isTopTaqueado ||
+          Boolean(designState.surfaceOverlays?.prato?.sourceUrl?.trim()) ||
           designState.pratoStrokes.length > 0 ||
           designState.pratoFills.length > 0 ||
           (designState.biscoitoConfig?.biscoitoTopBaseColor &&
@@ -706,8 +749,11 @@ export function buildBiscoitoAndCesto3DGroup(params: {
 
     let sideMat: THREE.Material;
     if (designState && hasCustomBiscoitoDraw) {
-      const sideCutout = Boolean(isSideTaqueado && designState.biscoitoConfig?.sideTaqueado?.cutoutEmpty);
-      const tex = createCanvasTextureFromSurface(designState, 'gaiola_side', 512, sideCutout).texture;
+      const sideCutout = Boolean(
+        bandBounds.is3DCutout || (isSideTaqueado && designState.biscoitoConfig?.sideTaqueado?.cutoutEmpty)
+      );
+      const texSize = bandBounds.is3DCutout ? 768 : 512;
+      const tex = createCanvasTextureFromSurface(designState, 'gaiola_side', texSize, sideCutout).texture;
       const repeats = isSideTaqueado ? 1 : Math.max(1, Math.min(24, designState.biscoitoConfig?.biscoitoRepeats ?? 8));
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -715,7 +761,7 @@ export function buildBiscoitoAndCesto3DGroup(params: {
       sideMat = new THREE.MeshBasicMaterial({
         map: tex,
         transparent: sideCutout,
-        alphaTest: sideCutout ? 0.25 : 0,
+        alphaTest: sideCutout ? 0.18 : 0,
         side: THREE.DoubleSide,
       });
     } else {
@@ -746,11 +792,14 @@ export function buildBiscoitoAndCesto3DGroup(params: {
     tampoMesh.position.y = biscoitoHeight / 2;
     group.add(tampoMesh);
 
-    // 3. Faixa Lateral do Biscoito
-    const paredeMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(biscoitoRadius, biscoitoRadius, biscoitoHeight, biscoitoSegs, 1, true),
-      sideMat
-    );
+    // 3. Faixa Lateral do Biscoito (com suporte a modelos 3D recortados e faces alinhadas no poligonal)
+    const expandedHeight = biscoitoHeight * bandBounds.meshHeightMultiplier;
+    const sideGeo =
+      biscoitoSegs < 24
+        ? buildSubdividedFrustumGeometry(biscoitoRadius, biscoitoRadius, expandedHeight, biscoitoSegs, false)
+        : new THREE.CylinderGeometry(biscoitoRadius, biscoitoRadius, expandedHeight, Math.max(48, biscoitoSegs), 1, true);
+    const paredeMesh = new THREE.Mesh(sideGeo, sideMat);
+    paredeMesh.position.y = biscoitoHeight * bandBounds.meshCenterOffsetMult;
     group.add(paredeMesh);
 
     // Borda destacada da boca
@@ -811,7 +860,10 @@ export function buildBiscoitoAndCesto3DGroup(params: {
     );
     const cestoSegs = cestoShape === 'round' ? (isCestoTaqueado ? Math.max(16, cestoPolySegs * 4) : 48) : cestoPolySegs;
     const hasCustomArt =
-      isCestoTaqueado || (cestoCfg.cestoStrokes?.length ?? 0) > 0 || (cestoCfg.cestoFills?.length ?? 0) > 0;
+      isCestoTaqueado ||
+      Boolean(designState?.surfaceOverlays?.cesto_cup?.sourceUrl?.trim()) ||
+      (cestoCfg.cestoStrokes?.length ?? 0) > 0 ||
+      (cestoCfg.cestoFills?.length ?? 0) > 0;
 
     let attachTopFrac = 1.0;
 
@@ -1066,4 +1118,77 @@ export function buildBiscoitoPreviewShowcaseGroup(
     root.position.sub(center);
   }
   return root;
+}
+
+/**
+ * Constroi as linhas caidas em U (tirantes/sinos) que descem da linha do bojo do balao,
+ * fazem uma barriga curva abaixo do biscoito e sobem prendendo na borda externa do biscoito.
+ */
+export function buildBojoToBiscoitoCordsGroup(params: {
+  bojoY: number;
+  bojoRadius: number;
+  biscoitoTopY: number;
+  biscoitoBottomY: number;
+  biscoitoRadius: number;
+  dropBelowBiscoitoWorld: number;
+  cordCount: number;
+  cordColor: string | number;
+  cmToWorld: number;
+}): THREE.Group {
+  const {
+    bojoY,
+    bojoRadius,
+    biscoitoTopY,
+    biscoitoBottomY,
+    biscoitoRadius,
+    dropBelowBiscoitoWorld,
+    cordCount,
+    cordColor,
+    cmToWorld,
+  } = params;
+
+  const group = new THREE.Group();
+  const count = Math.max(4, Math.min(48, Math.round(cordCount || 16)));
+  const drop = Math.max(0.05, dropBelowBiscoitoWorld);
+  const outerR = Math.max(bojoRadius, biscoitoRadius * 1.15);
+  const attachY = biscoitoBottomY + (biscoitoTopY - biscoitoBottomY) * 0.25;
+  const nadirY = biscoitoBottomY - drop;
+  const tubeRadius = Math.max(0.004, Math.min(0.025, cmToWorld * 0.45));
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(cordColor || '#d97706'),
+    roughness: 0.42,
+    metalness: 0.15,
+  });
+
+  for (let i = 0; i < count; i += 1) {
+    const theta = (i / count) * Math.PI * 2;
+    const cos = Math.cos(theta);
+    const sin = Math.sin(theta);
+
+    // 1. Saida exatamente na circunferencia maxima do bojo
+    const p0 = new THREE.Vector3(cos * bojoRadius * 0.995, bojoY, sin * bojoRadius * 0.995);
+    // 2. Queda quase vertical acompanhando o contorno externo do bojo
+    const p1 = new THREE.Vector3(
+      cos * outerR * 1.005,
+      THREE.MathUtils.lerp(bojoY, biscoitoBottomY, 0.58),
+      sin * outerR * 1.005
+    );
+    // 3. Aproximacao antes de fazer a curva inferior em U
+    const shoulderR = THREE.MathUtils.lerp(biscoitoRadius * 1.08, outerR, 0.72);
+    const p2 = new THREE.Vector3(cos * shoulderR, biscoitoBottomY - drop * 0.42, sin * shoulderR);
+    // 4. Fundo da barriga em U (abaixo do biscoito)
+    const uMidR = THREE.MathUtils.lerp(biscoitoRadius, outerR, 0.42);
+    const p3 = new THREE.Vector3(cos * uMidR, nadirY, sin * uMidR);
+    // 5. Subida suave de volta para a borda do biscoito
+    const p4 = new THREE.Vector3(cos * biscoitoRadius * 1.04, biscoitoBottomY - drop * 0.28, sin * biscoitoRadius * 1.04);
+    const p5 = new THREE.Vector3(cos * biscoitoRadius * 0.96, attachY, sin * biscoitoRadius * 0.96);
+
+    const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3, p4, p5], false, 'centripetal', 0.45);
+    const geo = new THREE.TubeGeometry(curve, 36, tubeRadius, 6, false);
+    const mesh = new THREE.Mesh(geo, mat);
+    group.add(mesh);
+  }
+
+  return group;
 }

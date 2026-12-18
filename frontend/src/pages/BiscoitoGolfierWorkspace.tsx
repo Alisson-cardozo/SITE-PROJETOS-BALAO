@@ -34,11 +34,14 @@ import {
 import {
   createDefaultBiscoitoConfig,
   createInitialGaiolaPratoState,
+  getBiscoitoLateralBandBounds,
   getCestoPointTipRatio,
+  remapBiscoitoBandStrokesAndFills,
 } from '../lib/gaiolaPratoEngine';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
-import type { BiscoitoCestoConfig, GaiolaPratoProject, GaiolaPratoState } from '../types';
+import { preloadStateSurfaceOverlays, sanitizeSurfaceOverlaysForSave } from '../lib/surfaceUrlOverlay';
+import type { BiscoitoCestoConfig, BiscoitoLateralModelType, GaiolaPratoProject, GaiolaPratoState } from '../types';
 
 interface BiscoitoGolfierWorkspaceProps {
   onUseIn3D?: (project: GaiolaPratoProject) => void;
@@ -111,7 +114,15 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   const updateBiscoitoCfg = useCallback((patch: Partial<BiscoitoCestoConfig>) => {
     setDesignState((prev) => {
       const cur = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
-      return { ...prev, biscoitoConfig: { ...cur, ...patch } };
+      const nextCfg = { ...cur, ...patch };
+      const nextState: GaiolaPratoState = { ...prev, biscoitoConfig: nextCfg };
+      if (patch.biscoitoLateralModel !== undefined || patch.biscoitoProtrudeRatio !== undefined) {
+        const fromBounds = getBiscoitoLateralBandBounds(prev);
+        const toBounds = getBiscoitoLateralBandBounds(nextState);
+        const remapped = remapBiscoitoBandStrokesAndFills(prev.sideStrokes, prev.sideFills, fromBounds, toBounds);
+        return { ...nextState, sideStrokes: remapped.strokes, sideFills: remapped.fills };
+      }
+      return nextState;
     });
   }, []);
 
@@ -256,13 +267,17 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
     setSaving(true);
     setStatusMsg(null);
     try {
+      const cleanState: GaiolaPratoState = {
+        ...syncedDesignState,
+        surfaceOverlays: sanitizeSurfaceOverlaysForSave(syncedDesignState.surfaceOverlays),
+      };
       const payload = {
         nome: nome.trim() || 'Biscoito de Golfier',
         tipo: 'biscoito' as const,
         lados: syncedDesignState.sides || 32,
         largura_cm: diametroBiscoitoEffective,
         altura_cm: alturaBiscoitoEffective,
-        state: syncedDesignState,
+        state: cleanState,
       };
       const res = projectId
         ? await api.updateGaiolaPratoProject(projectId, payload, token)
@@ -306,6 +321,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
     setDrawSurface(onlyCesto ? 'cesto_cup' : 'gaiola_side');
     setPreviewMode(onlyCesto ? 'cesto_only' : onlyBiscoito ? 'biscoito_only' : 'full');
     setTopTab('editor');
+    void preloadStateSurfaceOverlays(proj.state, token);
     setStatusMsg({ kind: 'ok', text: `Modelo "${proj.nome}" carregado.` });
   }
 
@@ -764,6 +780,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   }
 
   async function handleDownloadPdf() {
+    await preloadStateSurfaceOverlays(syncedDesignState, token);
     const blob = buildBiscoitoPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,
@@ -791,6 +808,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   }
 
   async function handleDownloadProjetoSheet(pageSize: 'a4' | 'a3') {
+    await preloadStateSurfaceOverlays(syncedDesignState, token);
     const blob = buildBiscoitoProjetoSheetPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,
@@ -814,6 +832,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   }
 
   async function handleDownloadMoldeTaqueado() {
+    await preloadStateSurfaceOverlays(syncedDesignState, token);
     const blob = buildBiscoitoMoldeTaqueadoPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,
@@ -1233,6 +1252,61 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
               <input type="number" min={2} max={24} step={1} {...cfgNumField('biscoitoRepeats', 2, 24, true)} />
             </label>
           </div>
+
+          <div style={{ background: '#020617', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#7dd3fc' }}>
+              Modelo 3D da Lateral do Biscoito (Saindo da borda):
+            </span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '4px' }}>
+              {(
+                [
+                  ['reto', 'Faixa Reta'],
+                  ['faixa_arte_3d', 'Faixa + Arte Saindo 3D'],
+                  ['estrela_3d', 'Estrela 3D'],
+                  ['coroa_3d', 'Coroa / Pontas 3D'],
+                  ['arcos_3d', 'Arcos 3D'],
+                  ['medalhao_3d', 'Medalhão / Escudo'],
+                  ['chamas_3d', 'Chamas 3D'],
+                  ['livre_recorte', 'Só Recorte Livre'],
+                ] as Array<[BiscoitoLateralModelType, string]>
+              ).map(([mId, mLabel]) => {
+                const active = (bCfg.biscoitoLateralModel ?? 'reto') === mId;
+                return (
+                  <button
+                    key={mId}
+                    type="button"
+                    data-testid={`biscoito-lateral-model-${mId}`}
+                    onClick={() => updateBiscoitoCfg({ biscoitoLateralModel: mId })}
+                    style={{
+                      padding: '5px 6px',
+                      borderRadius: '6px',
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: active ? '1px solid #38bdf8' : '1px solid #334155',
+                      background: active ? 'rgba(56, 189, 248, 0.22)' : '#0f172a',
+                      color: active ? '#e0f2fe' : '#cbd5e1',
+                    }}
+                  >
+                    {mLabel}
+                  </button>
+                );
+              })}
+            </div>
+            {(bCfg.biscoitoLateralModel ?? 'reto') !== 'reto' ? (
+              <label style={{ fontSize: '0.7rem', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                <span>Salto acima da faixa ({Math.round((bCfg.biscoitoProtrudeRatio ?? 0.65) * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={1.25}
+                  step={0.05}
+                  value={bCfg.biscoitoProtrudeRatio ?? 0.65}
+                  onChange={(e) => updateBiscoitoCfg({ biscoitoProtrudeRatio: Number(e.target.value) })}
+                />
+              </label>
+            ) : null}
+          </div>
         </div>
       )}
     </div>
@@ -1488,6 +1562,61 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                 </button>
               </div>
             </div>
+
+            {activeArtMode === 'geometric' && drawSurface === 'gaiola_side' ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                  background: '#0f172a',
+                  padding: '7px 10px',
+                  borderRadius: '10px',
+                  border: '1px solid rgba(56, 189, 248, 0.28)',
+                }}
+              >
+                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#7dd3fc' }}>
+                  Recorte 3D da Borda:
+                </span>
+                <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                  {(
+                    [
+                      ['reto', 'Faixa Reta'],
+                      ['faixa_arte_3d', 'Arte Saindo p/ Fora 3D'],
+                      ['estrela_3d', 'Estrela 3D'],
+                      ['coroa_3d', 'Coroa 3D'],
+                      ['arcos_3d', 'Arcos 3D'],
+                      ['medalhao_3d', 'Medalhão 3D'],
+                      ['chamas_3d', 'Chamas 3D'],
+                      ['livre_recorte', 'Só Recorte PNG'],
+                    ] as Array<[BiscoitoLateralModelType, string]>
+                  ).map(([mId, mLabel]) => {
+                    const active = (bCfg.biscoitoLateralModel ?? 'reto') === mId;
+                    return (
+                      <button
+                        key={mId}
+                        type="button"
+                        onClick={() => updateBiscoitoCfg({ biscoitoLateralModel: mId })}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          fontSize: '0.71rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: active ? '1px solid #f59e0b' : '1px solid #334155',
+                          background: active ? 'rgba(245, 158, 11, 0.24)' : '#020617',
+                          color: active ? '#fde68a' : '#cbd5e1',
+                        }}
+                      >
+                        {mLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
 
             {activeArtMode === 'taqueado' ? (
               <TaqueadoSurfacePanel

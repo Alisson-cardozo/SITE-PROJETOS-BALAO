@@ -27,10 +27,10 @@ type Handle =
   | { kind: 'left'; i: number }
   | { kind: 'right'; i: number };
 
-const OUTPUT_MAX_DIM = 900;
+const OUTPUT_MAX_DIM = 2048;
 const HANDLE_HIT_PX = 18;
-const SUB_X = 24;
-const SUB_Y = 30;
+const SUB_X = 36;
+const SUB_Y = 44;
 
 const lerp = (a: WarpPt, b: WarpPt, t: number): WarpPt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
@@ -191,7 +191,7 @@ function drawTexturedTriangle(
 ) {
   const cx = (d0.x + d1.x + d2.x) / 3;
   const cy = (d0.y + d1.y + d2.y) / 3;
-  const grow = 0.6;
+  const grow = 0.75;
   const ex = (p: WarpPt): WarpPt => {
     const dx = p.x - cx;
     const dy = p.y - cy;
@@ -244,6 +244,8 @@ function rectify(img: HTMLImageElement, grid: WarpGrid): string | null {
   canvas.height = outH;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.clearRect(0, 0, outW, outH);
 
   const src: WarpPt[][] = [];

@@ -1143,6 +1143,45 @@ export interface TaqueadoSurfaceGrid {
   cutoutEmpty?: boolean;
 }
 
+export type BiscoitoLateralModelType =
+  | 'reto'
+  | 'faixa_arte_3d'
+  | 'estrela_3d'
+  | 'coroa_3d'
+  | 'arcos_3d'
+  | 'medalhao_3d'
+  | 'chamas_3d'
+  | 'livre_recorte';
+
+export interface SurfaceUrlOverlayConfig {
+  /** Apenas a URL externa da imagem (nenhum base64 e salvo no banco). */
+  sourceUrl: string;
+  styleMode: 'original' | 'vector_color' | 'vector_linear';
+  colorCount: number;
+  showContours: boolean;
+  outlineWidth: number;
+  removeWhiteBg?: boolean;
+  bgTolerance?: number;
+  /** Ordem da camada: na frente de todos os tracos/desenhos ou no fundo (atras dos tracos). */
+  layerOrder?: 'front' | 'back';
+  /** Contorno externo ao redor do recorte da imagem (estilo adesivo/borda). */
+  contourEnabled?: boolean;
+  contourColor?: string;
+  contourWidth?: number;
+  /** Corte das bordas da imagem em fracoes [0..0.45]. */
+  crop?: {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+  };
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  rotationDeg: number;
+  aspectRatio?: number;
+}
+
 export interface BiscoitoCestoConfig {
   diametroBocaCm: number;
   diametroBiscoitoCm: number;
@@ -1153,6 +1192,9 @@ export interface BiscoitoCestoConfig {
   biscoitoVisible?: boolean;
   biscoitoShape?: 'round' | 'polygon';
   biscoitoSides?: number;
+  /** Modelo 3D recortado da lateral do biscoito (ex: Estrela 3D saindo da faixa). */
+  biscoitoLateralModel?: BiscoitoLateralModelType;
+  biscoitoProtrudeRatio?: number;
   topArtMode?: 'geometric' | 'taqueado';
   sideArtMode?: 'geometric' | 'taqueado';
   cestoArtMode?: 'geometric' | 'taqueado';
@@ -1256,6 +1298,8 @@ export interface GaiolaPratoState {
   biscoitoConfig?: BiscoitoCestoConfig;
   /** Configuração de Projeto Taqueado (tacos montados) para Prato, Lateral e Chapéu da Gaiola. */
   taqueadoConfig?: GaiolaPratoTaqueadoConfig;
+  /** Imagens externas vetorizadas por URL (leves: apenas a URL + posição/estilo sao salvos). */
+  surfaceOverlays?: Partial<Record<'prato' | 'gaiola_side' | 'gaiola_hat' | 'cesto_cup', SurfaceUrlOverlayConfig>>;
   /** Configuração completa da aba Arte Artes e Pipa (Pipa, Raia, Peixinho). */
   pipaConfig?: PipaConfig;
 }
