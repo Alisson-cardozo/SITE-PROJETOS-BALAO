@@ -43,6 +43,24 @@ export interface User {
   email_verification_deadline?: string | null;
   /** So no painel do admin: gerou pagamento (Pix) mas nunca efetuou. */
   has_pending_payment?: boolean;
+  /** Resumo de disparos recebidos pelo cliente (e-mail, pop-up, com/sem desconto). */
+  dispatch_info?: UserDispatchInfo | null;
+}
+
+export interface UserDispatchInfo {
+  total_envios: number;
+  email_count: number;
+  popup_count: number;
+  discount_count: number;
+  last_source: 'comunicado' | 'campanha' | 'automatico' | string;
+  last_titulo: string;
+  last_sent_email: boolean;
+  last_sent_popup: boolean;
+  last_has_discount: boolean;
+  last_cupom_codigo: string | null;
+  last_cupom_percentual: number | null;
+  last_sent_at: string | null;
+  last_popup_viewed: boolean;
 }
 
 export interface TutorialConfig {
@@ -798,12 +816,229 @@ export interface ChatbotFlowDetail extends ChatbotFlowSummary {
   flow: ChatbotFlowGraph;
 }
 
+export type ComunicadoAudienceType =
+  | 'all'
+  | 'expired'
+  | 'expiring_soon'
+  | 'expired_or_pending'
+  | 'selected';
+
 export interface Comunicado {
   id: number;
   titulo: string;
   conteudo: string;
   created_at: string;
   total_views?: number;
+  audience_type?: ComunicadoAudienceType;
+  show_popup?: boolean;
+  send_email?: boolean;
+  cupom_codigo?: string | null;
+  cupom_percentual?: number | null;
+  cupom_valido_ate?: string | null;
+  target_count?: number;
+}
+
+export interface ComunicadoAudienceCounts {
+  all: number;
+  expired: number;
+  expired_all?: number;
+  expiring_soon: number;
+  expired_or_pending: number;
+  expiring_days: number;
+  expired_min_days?: number;
+  expired_max_days?: number;
+  invalid_emails_count: number;
+}
+
+export interface ComunicadoCreatePayload {
+  titulo: string;
+  conteudo: string;
+  audience_type: ComunicadoAudienceType;
+  expiring_days?: number;
+  expired_min_days?: number;
+  expired_max_days?: number;
+  send_email: boolean;
+  show_popup: boolean;
+  exclude_invalid_emails?: boolean;
+  emails?: string[];
+  coupon_mode?: 'none' | 'existing' | 'quick';
+  coupon_id?: number | null;
+  coupon_percentual?: number | null;
+  coupon_codigo?: string | null;
+  coupon_valid_days?: number | null;
+  coupon_nome?: string | null;
+}
+
+export interface GmailImapConfigPublic {
+  configured: boolean;
+  source: 'settings' | 'env' | 'none';
+  email: string | null;
+  host: string;
+  port: number;
+  last_sync_at: string | null;
+}
+
+export interface EmailBounceItem {
+  bounce_id: number;
+  user_id: number;
+  name: string;
+  email: string;
+  status: string;
+  email_verified: boolean;
+  approved_payments: number;
+  total_paid: number;
+  user_created_at: string | null;
+  last_activity: string | null;
+  bounce_type: 'inexistente' | 'dominio_invalido' | 'erro_entrega';
+  reason: string;
+  smtp_code: string | null;
+  source: 'gmail_imap' | 'dns_check' | 'smtp_send';
+  gmail_subject: string | null;
+  bounced_at: string | null;
+  ignored: boolean;
+}
+
+export interface EmailBounceListData {
+  config: GmailImapConfigPublic;
+  summary: {
+    total_active: number;
+    total_all: number;
+    unverified_count: number;
+    never_paid_count: number;
+    paid_warning_count: number;
+  };
+  items: EmailBounceItem[];
+}
+
+export interface EmailBounceSyncResult {
+  mailbox: string;
+  messages_scanned: number;
+  bounces_found_in_gmail: number;
+  matched_users_from_gmail: number;
+  dns_invalid_detected: number;
+  list: EmailBounceListData;
+}
+
+export type AutoDispatchTriggerType = 'before_expiry' | 'after_expiry';
+
+export interface AutoDispatchRule {
+  id: number;
+  name: string;
+  trigger_type: AutoDispatchTriggerType;
+  days_offset: number;
+  days_max: number | null;
+  enabled: boolean;
+  send_email: boolean;
+  show_popup: boolean;
+  titulo: string;
+  conteudo: string;
+  coupon_enabled: boolean;
+  coupon_percentual: number | null;
+  coupon_codigo: string | null;
+  coupon_valid_days: number | null;
+  last_run_at: string | null;
+  total_sent: number;
+  pending_now: number;
+}
+
+export interface AutoDispatchRulePayload {
+  name: string;
+  trigger_type: AutoDispatchTriggerType;
+  days_offset: number;
+  days_max: number | null;
+  enabled: boolean;
+  send_email: boolean;
+  show_popup: boolean;
+  titulo: string;
+  conteudo: string;
+  coupon_enabled: boolean;
+  coupon_percentual: number | null;
+  coupon_codigo: string | null;
+  coupon_valid_days: number | null;
+}
+
+export interface AutoDispatchLogItem {
+  id: number;
+  rule_id: number;
+  rule_name: string;
+  user_id: number;
+  user_name: string;
+  user_email: string;
+  email_sent: boolean;
+  popup_created: boolean;
+  cupom_codigo: string | null;
+  sent_at: string;
+}
+
+export interface AutoDispatchOverview {
+  rules: AutoDispatchRule[];
+  recent_logs: AutoDispatchLogItem[];
+}
+
+export interface AutoDispatchRunResult {
+  rule_id: number;
+  rule_name: string;
+  matched: number;
+  emails_sent: number;
+  emails_failed: number;
+  popups_scheduled: number;
+  cupom_codigo: string | null;
+}
+
+export type SupportTicketCategory =
+  | 'ajuda_configuracao'
+  | 'sugestao'
+  | 'melhoria'
+  | 'duvida_ferramenta'
+  | 'problema_tecnico'
+  | 'pagamento_plano'
+  | 'outro';
+
+export type SupportTicketStatus = 'na_fila' | 'em_andamento' | 'concluido';
+
+export interface SupportTicketMessage {
+  id: number;
+  ticket_id: number;
+  sender_role: 'user' | 'admin';
+  sender_name: string;
+  message: string;
+  created_at: string;
+}
+
+export interface SupportTicketSummary {
+  id: number;
+  user_id: number;
+  user_name?: string | null;
+  user_email?: string | null;
+  user_plano_nome?: string | null;
+  categoria: SupportTicketCategory;
+  categoria_label: string;
+  assunto: string;
+  status: SupportTicketStatus;
+  queue_position: number | null;
+  unread_for_admin: boolean;
+  unread_for_user: boolean;
+  messages_count: number | null;
+  last_message_preview: string | null;
+  last_sender_role: 'user' | 'admin' | null;
+  last_message_at: string | null;
+  closed_at: string | null;
+  created_at: string | null;
+}
+
+export interface SupportTicketDetail extends SupportTicketSummary {
+  messages: SupportTicketMessage[];
+}
+
+export interface AdminSupportTicketsData {
+  summary: {
+    total: number;
+    na_fila: number;
+    em_andamento: number;
+    concluido: number;
+    nao_lidos: number;
+  };
+  items: SupportTicketSummary[];
 }
 
 export interface NotificacaoDados {
@@ -869,6 +1104,7 @@ export interface AdminDashboardBuyer {
   total_compras: number;
   ultima_compra_at: string | null;
   tipos: string[];
+  dispatch_info?: UserDispatchInfo | null;
 }
 
 export interface AdminDashboardNonBuyer {
@@ -883,6 +1119,7 @@ export interface AdminDashboardNonBuyer {
   access_expires_at: string | null;
   created_at: string | null;
   last_activity: string | null;
+  dispatch_info?: UserDispatchInfo | null;
 }
 
 export interface AdminDashboardData {

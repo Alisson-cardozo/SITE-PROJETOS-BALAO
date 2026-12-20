@@ -33,11 +33,14 @@ use App\Http\Controllers\Api\LojaPublicController;
 use App\Http\Controllers\Api\RifaController;
 use App\Http\Controllers\Api\RifaPublicController;
 use App\Http\Controllers\Api\SystemSettingsController;
+use App\Http\Controllers\Api\AutoDispatchController;
 use App\Http\Controllers\Api\ComunicadoController;
 use App\Http\Controllers\Api\CupomController;
+use App\Http\Controllers\Api\EmailBounceController;
 use App\Http\Controllers\Api\SolicitacaoPublicController;
 use App\Http\Controllers\Api\SolicitacaoAdminController;
 use App\Http\Controllers\Api\ServiceProviderController;
+use App\Http\Controllers\Api\SupportTicketController;
 use App\Http\Controllers\Api\NotificacaoController;
 use App\Http\Controllers\Api\LineArtController;
 use App\Http\Middleware\AbaAccessMiddleware;
@@ -340,11 +343,39 @@ $router->add('GET', '/api/public/loja/pagamentos/{id}/status', [LojaPublicContro
 
 // Comunicação
 $router->add('GET', '/api/admin/comunicados', [ComunicadoController::class, 'index'], $adminOnly);
+$router->add('GET', '/api/admin/comunicados/audience-counts', [ComunicadoController::class, 'audienceCounts'], $adminOnly);
 $router->add('POST', '/api/admin/comunicados', [ComunicadoController::class, 'store'], $adminOnly);
 $router->add('GET', '/api/comunicados/pending', [ComunicadoController::class, 'getPending'], $auth);
 $router->add('POST', '/api/comunicados/{id}/read', [ComunicadoController::class, 'markAsRead'], $auth);
 $router->add('GET', '/api/public/comunicados/latest', [ComunicadoController::class, 'latestPublic']);
 $router->add('GET', '/api/public/comunicados/{id}', [ComunicadoController::class, 'showPublic']);
+
+// Verificação de e-mails inválidos / retornos do Gmail (IMAP) — revisao antes de excluir
+$router->add('GET', '/api/admin/email-bounces', [EmailBounceController::class, 'index'], $adminOnly);
+$router->add('POST', '/api/admin/email-bounces/config', [EmailBounceController::class, 'saveConfig'], $adminOnly);
+$router->add('POST', '/api/admin/email-bounces/test', [EmailBounceController::class, 'testConnection'], $adminOnly);
+$router->add('POST', '/api/admin/email-bounces/sync', [EmailBounceController::class, 'sync'], $adminOnly);
+$router->add('PUT', '/api/admin/email-bounces/{id}/ignore', [EmailBounceController::class, 'toggleIgnore'], $adminOnly);
+$router->add('POST', '/api/admin/email-bounces/delete-users', [EmailBounceController::class, 'deleteUsers'], $adminOnly);
+
+// Disparos automáticos (régua de vencimento: X dias antes / X dias vencido)
+$router->add('GET', '/api/admin/auto-dispatch/rules', [AutoDispatchController::class, 'index'], $adminOnly);
+$router->add('POST', '/api/admin/auto-dispatch/rules', [AutoDispatchController::class, 'store'], $adminOnly);
+$router->add('PUT', '/api/admin/auto-dispatch/rules/{id}', [AutoDispatchController::class, 'update'], $adminOnly);
+$router->add('DELETE', '/api/admin/auto-dispatch/rules/{id}', [AutoDispatchController::class, 'destroy'], $adminOnly);
+$router->add('POST', '/api/admin/auto-dispatch/rules/{id}/run', [AutoDispatchController::class, 'runRule'], $adminOnly);
+$router->add('POST', '/api/admin/auto-dispatch/run-all', [AutoDispatchController::class, 'runAll'], $adminOnly);
+
+// Suporte (chamados do cliente + fila do ADM)
+$router->add('GET', '/api/suporte/chamados', [SupportTicketController::class, 'userIndex'], $auth);
+$router->add('POST', '/api/suporte/chamados', [SupportTicketController::class, 'userStore'], $auth);
+$router->add('GET', '/api/suporte/chamados/{id}', [SupportTicketController::class, 'userShow'], $auth);
+$router->add('POST', '/api/suporte/chamados/{id}/responder', [SupportTicketController::class, 'userReply'], $auth);
+
+$router->add('GET', '/api/admin/suporte/chamados', [SupportTicketController::class, 'adminIndex'], $adminOnly);
+$router->add('GET', '/api/admin/suporte/chamados/{id}', [SupportTicketController::class, 'adminShow'], $adminOnly);
+$router->add('POST', '/api/admin/suporte/chamados/{id}/responder', [SupportTicketController::class, 'adminReply'], $adminOnly);
+$router->add('PUT', '/api/admin/suporte/chamados/{id}/status', [SupportTicketController::class, 'adminUpdateStatus'], $adminOnly);
 
 // Web Push publico (dispositivo com app instalado antes/sem login)
 $router->add('GET', '/api/public/push/vapid-public-key', [NotificacaoController::class, 'vapidPublicKey']);

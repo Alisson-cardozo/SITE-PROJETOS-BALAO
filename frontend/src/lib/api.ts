@@ -4,21 +4,35 @@ import type {
   AffiliateConfig,
   AffiliateMeData,
   AuthResponse,
+  AutoDispatchOverview,
+  AutoDispatchRule,
+  AutoDispatchRulePayload,
+  AutoDispatchRunResult,
   BandeiraPayload,
   BandeiraSummary,
   Comunicado,
+  ComunicadoAudienceCounts,
+  ComunicadoCreatePayload,
   CreditRuleKey,
   CreditRules,
   Cupom,
   CupomPayload,
   CupomValidacao,
+  EmailBounceListData,
+  EmailBounceSyncResult,
+  GmailImapConfigPublic,
   SolicitacaoConfigPublic,
   SolicitacaoPedido,
   SolicitacaoChaveConsulta,
   SolicitacaoPedidoAdminRow,
   AdminSolicitacaoConfig,
   AdminDashboardData,
+  AdminSupportTicketsData,
   Notificacao,
+  SupportTicketCategory,
+  SupportTicketDetail,
+  SupportTicketStatus,
+  SupportTicketSummary,
   ServiceProviderConfig,
   ServiceProviderPayment,
   ServiceProviderProfile,
@@ -530,9 +544,22 @@ export const api = {
   // Comunicados / Comunicação
   adminListComunicados: (token: string) =>
     request<{ data: Comunicado[] }>('/admin/comunicados', { token }),
-  adminCreateComunicado: (payload: { titulo: string; conteudo: string; send_email_to: 'all' | 'selected'; emails?: string[] }, token: string) =>
+  adminComunicadoAudienceCounts: (
+    expiringDays: number,
+    excludeInvalid: boolean,
+    token: string,
+    expiredMinDays = 1,
+    expiredMaxDays = 10
+  ) =>
+    request<{ data: ComunicadoAudienceCounts }>(
+      `/admin/comunicados/audience-counts?expiring_days=${encodeURIComponent(String(expiringDays))}&expired_min_days=${encodeURIComponent(String(expiredMinDays))}&expired_max_days=${encodeURIComponent(String(expiredMaxDays))}&exclude_invalid=${excludeInvalid ? '1' : '0'}`,
+      { token }
+    ),
+  adminCreateComunicado: (payload: ComunicadoCreatePayload, token: string) =>
     request<{
       data: Comunicado;
+      target_count: number;
+      coupon?: { id: number; codigo: string; nome: string; percentual: number; valido_ate: string | null } | null;
       email_stats: { sent: number; failed: number };
       push_stats?: { sent: number; failed: number; total: number };
     }>('/admin/comunicados', {
@@ -548,6 +575,114 @@ export const api = {
     request<{ data: Comunicado | null }>('/public/comunicados/latest'),
   getPublicComunicadoById: (id: number) =>
     request<{ data: Comunicado | null }>(`/public/comunicados/${id}`),
+
+  // E-mails inválidos / Retornos do Gmail (IMAP)
+  adminListEmailBounces: (token: string) =>
+    request<{ data: EmailBounceListData }>('/admin/email-bounces', { token }),
+  adminSaveGmailBounceConfig: (payload: { email: string; app_password: string }, token: string) =>
+    request<{ data: GmailImapConfigPublic }>('/admin/email-bounces/config', {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+  adminTestGmailBounceConfig: (payload: { email?: string; app_password?: string }, token: string) =>
+    request<{ data: { ok: boolean; mailbox: string; message: string } }>('/admin/email-bounces/test', {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+  adminSyncEmailBounces: (payload: { days: number; check_dns: boolean }, token: string) =>
+    request<{ data: EmailBounceSyncResult }>('/admin/email-bounces/sync', {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+  adminToggleIgnoreBounce: (bounceId: number, ignored: boolean, token: string) =>
+    request<{ ok: boolean }>(`/admin/email-bounces/${bounceId}/ignore`, {
+      method: 'PUT',
+      body: { ignored },
+      token,
+    }),
+  adminDeleteBouncedUsers: (payload: { user_ids: number[]; block_emails?: boolean }, token: string) =>
+    request<{ data: { deleted: number; failed: number; errors: string[] } }>('/admin/email-bounces/delete-users', {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+
+  // Disparos automáticos (régua de vencimento)
+  adminListAutoDispatchRules: (token: string) =>
+    request<{ data: AutoDispatchOverview }>('/admin/auto-dispatch/rules', { token }),
+  adminCreateAutoDispatchRule: (payload: AutoDispatchRulePayload, token: string) =>
+    request<{ data: AutoDispatchRule }>('/admin/auto-dispatch/rules', {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+  adminUpdateAutoDispatchRule: (id: number, payload: AutoDispatchRulePayload, token: string) =>
+    request<{ data: AutoDispatchRule }>(`/admin/auto-dispatch/rules/${id}`, {
+      method: 'PUT',
+      body: payload,
+      token,
+    }),
+  adminDeleteAutoDispatchRule: (id: number, token: string) =>
+    request<{ ok: boolean }>(`/admin/auto-dispatch/rules/${id}`, {
+      method: 'DELETE',
+      token,
+    }),
+  adminRunAutoDispatchRule: (id: number, token: string) =>
+    request<{ data: AutoDispatchRunResult }>(`/admin/auto-dispatch/rules/${id}/run`, {
+      method: 'POST',
+      token,
+    }),
+  adminRunAllAutoDispatchRules: (token: string) =>
+    request<{
+      data: {
+        rules_executed: number;
+        total_matched: number;
+        total_emails_sent: number;
+        total_emails_failed: number;
+        total_popups: number;
+        details: AutoDispatchRunResult[];
+      };
+    }>('/admin/auto-dispatch/run-all', { method: 'POST', token }),
+
+  // Suporte (chamados do cliente + fila do ADM)
+  listMySupportTickets: (token: string) =>
+    request<{ data: SupportTicketSummary[] }>('/suporte/chamados', { token }),
+  createSupportTicket: (
+    payload: { categoria: SupportTicketCategory; assunto: string; mensagem: string },
+    token: string
+  ) => request<{ data: SupportTicketDetail }>('/suporte/chamados', { method: 'POST', body: payload, token }),
+  getMySupportTicket: (id: number, token: string) =>
+    request<{ data: SupportTicketDetail }>(`/suporte/chamados/${id}`, { token }),
+  replyMySupportTicket: (id: number, mensagem: string, token: string) =>
+    request<{ data: SupportTicketDetail }>(`/suporte/chamados/${id}/responder`, {
+      method: 'POST',
+      body: { mensagem },
+      token,
+    }),
+
+  adminListSupportTickets: (token: string) =>
+    request<{ data: AdminSupportTicketsData }>('/admin/suporte/chamados', { token }),
+  adminGetSupportTicket: (id: number, token: string) =>
+    request<{ data: SupportTicketDetail }>(`/admin/suporte/chamados/${id}`, { token }),
+  adminReplySupportTicket: (
+    id: number,
+    payload: { mensagem: string; status?: SupportTicketStatus },
+    token: string
+  ) =>
+    request<{ data: SupportTicketDetail }>(`/admin/suporte/chamados/${id}/responder`, {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+  adminUpdateSupportTicketStatus: (id: number, status: SupportTicketStatus, token: string) =>
+    request<{ data: SupportTicketDetail }>(`/admin/suporte/chamados/${id}/status`, {
+      method: 'PUT',
+      body: { status },
+      token,
+    }),
 
   // Notificações do admin (histórico de vendas) + Web Push
   adminListNotificacoes: (token: string) =>

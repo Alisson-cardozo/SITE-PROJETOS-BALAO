@@ -17,9 +17,17 @@ interface SolicitarAcessoPageProps {
   /** Pra mostrar "Em breve"/etc nas abas de cada plano que estao ocultas
    * (ver AdminTabsPage) -- vem do UserArea, que ja carrega isso pro menu. */
   systemSettings?: SystemSettings | null;
+  /** Cupom vindo de link (?cupom=...) ou do pop-up de campanha. */
+  initialCupomCode?: string | null;
+  onInitialCupomConsumed?: () => void;
 }
 
-export function SolicitarAcessoPage({ lockedTabLabel, systemSettings }: SolicitarAcessoPageProps) {
+export function SolicitarAcessoPage({
+  lockedTabLabel,
+  systemSettings,
+  initialCupomCode,
+  onInitialCupomConsumed,
+}: SolicitarAcessoPageProps) {
   const { token, updateUser } = useAuth();
   const [planos, setPlanos] = useState<PlanoPublic[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,48 +62,54 @@ export function SolicitarAcessoPage({ lockedTabLabel, systemSettings }: Solicita
   const cupomValePlano = (plano: PlanoPublic): boolean =>
     !!cupomAplicado && cupomAplicado.porPlano[plano.id] !== undefined;
 
-  const handleAplicarCupom = async () => {
-    if (!token) return;
-    const codigo = cupomInput.trim().toUpperCase();
-    if (codigo === '') {
-      setCupomError('Digite o código do cupom.');
-      return;
-    }
-    if (planos.length === 0) return;
-    setCupomError(null);
-    setCupomBusy(true);
-    try {
-      // Valida o cupom pra CADA plano (o desconto pode variar / não valer).
-      const resultados = await Promise.all(
-        planos.map((p) =>
-          api
-            .validarCupom(codigo, p.id, token)
-            .then((r) => ({ id: p.id, valor: r.data.valor_final, err: null as string | null }))
-            .catch((e) => ({ id: p.id, valor: null as number | null, err: e instanceof ApiError ? e.message : 'Cupom inválido.' }))
-        )
-      );
-
-      const porPlano: Record<number, number> = {};
-      let primeiroErro: string | null = null;
-      for (const r of resultados) {
-        if (r.valor !== null) porPlano[r.id] = r.valor;
-        else if (!primeiroErro && r.err) primeiroErro = r.err;
-      }
-
-      if (Object.keys(porPlano).length === 0) {
-        setCupomAplicado(null);
-        setCupomError(primeiroErro ?? 'Cupom inválido.');
+  const applyCouponByCode = useCallback(
+    async (rawCode: string, plansList: PlanoPublic[]) => {
+      if (!token) return;
+      const codigo = rawCode.trim().toUpperCase();
+      if (codigo === '') {
+        setCupomError('Digite o código do cupom.');
         return;
       }
+      if (plansList.length === 0) return;
+      setCupomError(null);
+      setCupomBusy(true);
+      try {
+        const resultados = await Promise.all(
+          plansList.map((p) =>
+            api
+              .validarCupom(codigo, p.id, token)
+              .then((r) => ({ id: p.id, valor: r.data.valor_final, err: null as string | null }))
+              .catch((e) => ({ id: p.id, valor: null as number | null, err: e instanceof ApiError ? e.message : 'Cupom inválido.' }))
+          )
+        );
 
-      setCupomAplicado({ codigo, porPlano });
-      setCupomInput(codigo);
-    } catch {
-      setCupomAplicado(null);
-      setCupomError('Não foi possível validar o cupom.');
-    } finally {
-      setCupomBusy(false);
-    }
+        const porPlano: Record<number, number> = {};
+        let primeiroErro: string | null = null;
+        for (const r of resultados) {
+          if (r.valor !== null) porPlano[r.id] = r.valor;
+          else if (!primeiroErro && r.err) primeiroErro = r.err;
+        }
+
+        if (Object.keys(porPlano).length === 0) {
+          setCupomAplicado(null);
+          setCupomError(primeiroErro ?? 'Cupom inválido.');
+          return;
+        }
+
+        setCupomAplicado({ codigo, porPlano });
+        setCupomInput(codigo);
+      } catch {
+        setCupomAplicado(null);
+        setCupomError('Não foi possível validar o cupom.');
+      } finally {
+        setCupomBusy(false);
+      }
+    },
+    [token]
+  );
+
+  const handleAplicarCupom = async () => {
+    await applyCouponByCode(cupomInput, planos);
   };
 
   const removerCupom = () => {
@@ -123,6 +137,14 @@ export function SolicitarAcessoPage({ lockedTabLabel, systemSettings }: Solicita
   useEffect(() => {
     void loadPlanos();
   }, [loadPlanos]);
+
+  // Aplica automaticamente cupom recebido via link (?cupom=...) ou pop-up
+  useEffect(() => {
+    if (!initialCupomCode || planos.length === 0) return;
+    setCupomInput(initialCupomCode);
+    void applyCouponByCode(initialCupomCode, planos);
+    onInitialCupomConsumed?.();
+  }, [initialCupomCode, planos, applyCouponByCode, onInitialCupomConsumed]);
 
   const handlePagar = async (plano: PlanoPublic) => {
     if (!token) return;

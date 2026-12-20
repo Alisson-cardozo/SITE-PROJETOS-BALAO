@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\UserDispatchLogService;
 use App\Support\Db;
 
 final class AdminDashboardController
@@ -259,6 +260,7 @@ final class AdminDashboardController
         $naoComprando = [];
         $matchedEmails = [];
         $clientesAtivos = 0;
+        $dispatchMap = UserDispatchLogService::summaryByUser();
 
         foreach ($usersRows as $u) {
             $uid = (int) $u['id'];
@@ -310,6 +312,7 @@ final class AdminDashboardController
                     'total_compras' => $totalCompras,
                     'ultima_compra_at' => $dates[0] ?? null,
                     'tipos' => $tipos,
+                    'dispatch_info' => $dispatchMap[$uid] ?? null,
                 ];
             } else {
                 $naoComprando[] = [
@@ -324,6 +327,7 @@ final class AdminDashboardController
                     'access_expires_at' => $u['access_expires_at'] ?? null,
                     'created_at' => $u['created_at'] ?? null,
                     'last_activity' => $u['last_activity'] ?? null,
+                    'dispatch_info' => $dispatchMap[$uid] ?? null,
                 ];
             }
         }

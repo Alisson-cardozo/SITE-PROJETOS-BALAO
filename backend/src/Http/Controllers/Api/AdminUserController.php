@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\UserDispatchLogService;
 use App\Services\UserService;
 use PDOException;
 
@@ -21,7 +22,12 @@ final class AdminUserController
     public function index(Request $request): Response
     {
         $usersRaw = $this->users->listAll();
-        $data = array_map(fn (array $user) => $this->users->toPublicArray($user), $usersRaw);
+        $dispatchMap = UserDispatchLogService::summaryByUser();
+        $data = array_map(function (array $user) use ($dispatchMap): array {
+            $pub = $this->users->toPublicArray($user);
+            $pub['dispatch_info'] = $dispatchMap[(int) $user['id']] ?? null;
+            return $pub;
+        }, $usersRaw);
 
         $pdo = \App\Support\Db::connection();
 

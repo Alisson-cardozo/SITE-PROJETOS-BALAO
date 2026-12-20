@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Trash2, Users, CheckCircle2, Clock, Search, Filter, Gift, Crown, X } from 'lucide-react';
+import { Loader2, Trash2, Users, CheckCircle2, Clock, Search, Filter, Gift, Crown, X, MailWarning } from 'lucide-react';
+import { AdminInvalidEmailsPanel } from '../components/AdminInvalidEmailsPanel';
 import { api, ApiError } from '../lib/api';
 import { isExpired } from '../lib/access';
 import { useAuth } from '../lib/auth';
@@ -425,6 +426,10 @@ export function AdminUsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Abas internas: Lista de clientes x E-mails inválidos detectados no Gmail
+  const [activeTab, setActiveTab] = useState<'users' | 'invalid_emails'>('users');
+  const [invalidEmailsCount, setInvalidEmailsCount] = useState<number>(0);
+
   // Filtros
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -433,6 +438,7 @@ export function AdminUsersPage() {
   const [emailFilter, setEmailFilter] = useState('all'); // all | validado | nao_validado
   const [roleFilter, setRoleFilter] = useState('all'); // all | admin | user
   const [onlineFilter, setOnlineFilter] = useState('all'); // all | online | offline
+  const [dispatchFilter, setDispatchFilter] = useState('all'); // all | sent | email | popup | with_discount | no_discount | never
 
   // Blocklist de e-mails (bloqueio manual)
   const [blockedEmails, setBlockedEmails] = useState<Array<{ id: number; email: string; motivo: string | null; created_at: string }>>([]);
@@ -585,7 +591,13 @@ export function AdminUsersPage() {
   useEffect(() => {
     void load();
     void loadBlocklist();
-  }, [load, loadBlocklist]);
+    if (token) {
+      api
+        .adminListEmailBounces(token)
+        .then((res) => setInvalidEmailsCount(res.data.summary.total_active))
+        .catch(() => {});
+    }
+  }, [load, loadBlocklist, token]);
 
   const handleRowChanged = (updated: User) => {
     if (updated.id === -1) {
@@ -612,6 +624,13 @@ export function AdminUsersPage() {
     let matchesStatus = true;
     if (statusFilter === 'active') {
       matchesStatus = u.status === 'active' && !isExp;
+    } else if (statusFilter === 'expiring_soon') {
+      if (u.status !== 'active' || !u.access_expires_at || isExp) {
+        matchesStatus = false;
+      } else {
+        const expMs = new Date(u.access_expires_at.replace(' ', 'T')).getTime();
+        matchesStatus = Number.isFinite(expMs) && expMs > Date.now() && expMs <= Date.now() + 7 * 86_400_000;
+      }
     } else if (statusFilter === 'expired') {
       matchesStatus = u.status === 'active' && isExp;
     } else if (statusFilter === 'pending') {
@@ -656,6 +675,22 @@ export function AdminUsersPage() {
       matchesOnline = !u.is_online;
     }
 
+    const d = u.dispatch_info;
+    let matchesDispatch = true;
+    if (dispatchFilter === 'sent') {
+      matchesDispatch = !!d && d.total_envios > 0;
+    } else if (dispatchFilter === 'email') {
+      matchesDispatch = !!d && d.email_count > 0;
+    } else if (dispatchFilter === 'popup') {
+      matchesDispatch = !!d && d.popup_count > 0;
+    } else if (dispatchFilter === 'with_discount') {
+      matchesDispatch = !!d && d.discount_count > 0;
+    } else if (dispatchFilter === 'no_discount') {
+      matchesDispatch = !!d && d.total_envios > 0 && !d.last_has_discount;
+    } else if (dispatchFilter === 'never') {
+      matchesDispatch = !d || d.total_envios === 0;
+    }
+
     return (
       matchesSearch &&
       matchesStatus &&
@@ -663,7 +698,8 @@ export function AdminUsersPage() {
       matchesPagamento &&
       matchesEmail &&
       matchesRole &&
-      matchesOnline
+      matchesOnline &&
+      matchesDispatch
     );
   });
 
@@ -672,10 +708,88 @@ export function AdminUsersPage() {
       <div className="bandeira-main-panel admin-users-panel" style={{ width: '100%', maxWidth: '100%', margin: '0 auto', background: '#111622', border: '1px solid #1f293d', borderRadius: '14px', padding: '24px' }}>
         
         {/* Header da Página */}
-        <div className="bandeira-panel-header" style={{ marginBottom: '24px', borderBottom: '1px solid #1f293d', paddingBottom: '16px' }}>
-          <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#f7fafc', margin: 0 }}>Gerenciamento de Clientes</h2>
-          <p style={{ color: '#a0aec0', margin: '4px 0 0 0', fontSize: '14px' }}>Gerencie acessos, planos, validações e contas dos usuários cadastrados.</p>
+        <div
+          className="bandeira-panel-header"
+          style={{
+            marginBottom: '20px',
+            borderBottom: '1px solid #1f293d',
+            paddingBottom: '16px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '14px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#f7fafc', margin: 0 }}>Gerenciamento de Clientes</h2>
+            <p style={{ color: '#a0aec0', margin: '4px 0 0 0', fontSize: '14px' }}>Gerencie acessos, planos, validações e audite e-mails inválidos retornados no Gmail.</p>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', background: '#0b0f18', padding: '5px', borderRadius: '10px', border: '1px solid #1f293d' }}>
+            <button
+              type="button"
+              onClick={() => setActiveTab('users')}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '7px',
+                border: 'none',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: '13px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                background: activeTab === 'users' ? '#2563eb' : 'transparent',
+                color: activeTab === 'users' ? '#fff' : '#94a3b8',
+              }}
+            >
+              <Users size={15} />
+              Todos os Clientes ({users.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('invalid_emails')}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '7px',
+                border: 'none',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: '13px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                background: activeTab === 'invalid_emails' ? '#dc2626' : 'transparent',
+                color: activeTab === 'invalid_emails' ? '#fff' : '#fca5a5',
+              }}
+            >
+              <MailWarning size={15} />
+              E-mails Inválidos (Gmail)
+              {invalidEmailsCount > 0 && (
+                <span
+                  style={{
+                    background: activeTab === 'invalid_emails' ? 'rgba(255,255,255,0.22)' : 'rgba(239,68,68,0.22)',
+                    color: '#fff',
+                    borderRadius: '999px',
+                    padding: '1px 8px',
+                    fontSize: '11.5px',
+                    fontWeight: 800,
+                  }}
+                >
+                  {invalidEmailsCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
+
+        {activeTab === 'invalid_emails' ? (
+          <AdminInvalidEmailsPanel
+            onUsersDeleted={() => void load()}
+            onCountChange={(cnt) => setInvalidEmailsCount(cnt)}
+          />
+        ) : (
+        <>
 
         {/* Resumo de Contas (sem valores financeiros — faturamento fica na aba Dashboard) */}
         <div className="admin-stats-grid">
@@ -763,6 +877,7 @@ export function AdminUsersPage() {
             >
               <option value="all">Todos os Status</option>
               <option value="active">Ativos</option>
+              <option value="expiring_soon">Próximos de vencer (7 dias)</option>
               <option value="pending">Aguardando pagamento</option>
               <option value="expired">Expirados</option>
               <option value="blocked">Bloqueados</option>
@@ -851,6 +966,24 @@ export function AdminUsersPage() {
             </select>
           </div>
 
+          {/* Filtro por Disparos (E-mail / Pop-up / Desconto) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '190px' }}>
+            <Filter size={14} color="#718096" />
+            <select
+              value={dispatchFilter}
+              onChange={(e) => setDispatchFilter(e.target.value)}
+              style={{ flex: 1, padding: '10px', background: '#111622', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '14px', cursor: 'pointer', outline: 'none' }}
+            >
+              <option value="all">Envios: Todos</option>
+              <option value="sent">Já recebeu envio</option>
+              <option value="email">Recebeu E-mail</option>
+              <option value="popup">Recebeu Pop-up</option>
+              <option value="with_discount">Enviado com desconto</option>
+              <option value="no_discount">Enviado sem desconto</option>
+              <option value="never">Nenhum envio ainda</option>
+            </select>
+          </div>
+
           {/* Limpar filtros + contador */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto' }}>
             <span style={{ color: '#718096', fontSize: '13px', whiteSpace: 'nowrap' }}>
@@ -866,6 +999,7 @@ export function AdminUsersPage() {
                 setEmailFilter('all');
                 setRoleFilter('all');
                 setOnlineFilter('all');
+                setDispatchFilter('all');
               }}
               style={{ padding: '9px 14px', background: '#2d3748', color: '#cbd5e0', border: '1px solid #4a5568', borderRadius: '6px', fontSize: '13px', cursor: 'pointer', whiteSpace: 'nowrap' }}
             >
@@ -992,6 +1126,41 @@ export function AdminUsersPage() {
                       {u.has_pending_payment && (
                         <span className="admin-badge" style={{ background: 'rgba(237,137,54,0.12)', color: '#ed8936' }} title="Gerou o pagamento (Pix) mas nunca efetuou">Gerou, não pagou</span>
                       )}
+                      {u.dispatch_info && u.dispatch_info.total_envios > 0 && (
+                        <>
+                          {u.dispatch_info.email_count > 0 && (
+                            <span
+                              className="admin-badge"
+                              style={{ background: 'rgba(56,189,248,0.16)', color: '#7dd3fc' }}
+                              title={`Último envio: ${formatDataHora(u.dispatch_info.last_sent_at)} — ${u.dispatch_info.last_titulo}`}
+                            >
+                              ✉ E-mail enviado{u.dispatch_info.email_count > 1 ? ` (${u.dispatch_info.email_count})` : ''}
+                            </span>
+                          )}
+                          {u.dispatch_info.popup_count > 0 && (
+                            <span
+                              className="admin-badge"
+                              style={{ background: 'rgba(34,197,94,0.16)', color: '#86efac' }}
+                              title={u.dispatch_info.last_popup_viewed ? 'Cliente já visualizou o pop-up' : 'Pop-up enviado (aguardando visualização)'}
+                            >
+                              🔔 Pop-up{u.dispatch_info.last_popup_viewed ? ' ✓ visto' : ' enviado'}
+                            </span>
+                          )}
+                          {u.dispatch_info.last_has_discount ? (
+                            <span
+                              className="admin-badge"
+                              style={{ background: 'rgba(234,179,8,0.18)', color: '#fde047' }}
+                              title={`Cupom enviado: ${u.dispatch_info.last_cupom_codigo}`}
+                            >
+                              🎁 Com desconto{u.dispatch_info.last_cupom_percentual ? ` (${u.dispatch_info.last_cupom_percentual}% · ${u.dispatch_info.last_cupom_codigo})` : ''}
+                            </span>
+                          ) : (
+                            <span className="admin-badge" style={{ background: 'rgba(148,163,184,0.14)', color: '#cbd5e1' }}>
+                              Sem desconto
+                            </span>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1021,6 +1190,14 @@ export function AdminUsersPage() {
                     <div className="admin-meta-item"><span>Assinou em</span><strong>{u.access_started_at ? formatDataHora(u.access_started_at) : u.data_pagamento ? formatDataHora(u.data_pagamento) : '—'}</strong></div>
                     <div className="admin-meta-item"><span>Acesso até</span><strong>{u.access_expires_at ? formatDataHora(u.access_expires_at) : 'Sem limite'}</strong></div>
                     <div className="admin-meta-item"><span>Cadastrado em</span><strong>{formatDataHora(u.created_at)}</strong></div>
+                    <div className="admin-meta-item">
+                      <span>Último disparo</span>
+                      <strong style={{ color: u.dispatch_info ? '#7dd3fc' : '#718096' }}>
+                        {u.dispatch_info
+                          ? `${formatDataHora(u.dispatch_info.last_sent_at)} (${u.dispatch_info.total_envios}x)`
+                          : 'Nenhum envio'}
+                      </strong>
+                    </div>
                   </div>
 
                   {/* Rodapé: ações */}
@@ -1036,6 +1213,8 @@ export function AdminUsersPage() {
             })}
             </div>
           </div>
+        )}
+        </>
         )}
       </div>
 

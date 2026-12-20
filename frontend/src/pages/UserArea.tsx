@@ -44,6 +44,7 @@ const PainelWorkspace = lazy(() => import('./PainelWorkspace').then((m) => ({ de
 const PrestadorServicoPage = lazy(() => import('./PrestadorServicoPage').then((m) => ({ default: m.PrestadorServicoPage })));
 const ReduzirImagemPage = lazy(() => import('./ReduzirImagemPage').then((m) => ({ default: m.ReduzirImagemPage })));
 const SejaAfiliadoPage = lazy(() => import('./SejaAfiliadoPage').then((m) => ({ default: m.SejaAfiliadoPage })));
+const SuportePage = lazy(() => import('./SuportePage').then((m) => ({ default: m.SuportePage })));
 const UserSettingsPage = lazy(() => import('./UserSettingsPage').then((m) => ({ default: m.UserSettingsPage })));
 
 /** Ultima aba visitada (ver useState de activeId) -- so a aba em si, nao o
@@ -147,7 +148,15 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         const d = msg.payload?.data ?? msg.data;
         const cid = Number(d?.comunicado_id ?? 0);
         if (cid > 0 && typeof d?.titulo === 'string' && typeof d?.conteudo === 'string') {
-          setPendingComm({ id: cid, titulo: d.titulo, conteudo: d.conteudo, created_at: new Date().toISOString() });
+          setPendingComm({
+            id: cid,
+            titulo: d.titulo,
+            conteudo: d.conteudo,
+            cupom_codigo: typeof d?.cupom_codigo === 'string' ? d.cupom_codigo : null,
+            cupom_percentual: typeof d?.cupom_percentual === 'number' ? d.cupom_percentual : null,
+            cupom_valido_ate: typeof d?.cupom_valido_ate === 'string' ? d.cupom_valido_ate : null,
+            created_at: new Date().toISOString(),
+          });
         }
       }
     };
@@ -198,10 +207,10 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
 
   const navGroups = useMemo(
     () => {
-      // Sem plano pago: menu mostra "Solicitar Acesso" + "Seja um prestador de servico" + "Seja Afiliado" + conta.
+      // Sem plano pago: menu mostra "Solicitar Acesso" + "Seja um prestador de servico" + "Seja Afiliado" + "Suporte" + conta.
       if (locked) {
         const freeTabs = visibleMainNavItems.filter(
-          (item) => item.id === 'prestador-servico' || item.id === 'seja-afiliado'
+          (item) => item.id === 'prestador-servico' || item.id === 'seja-afiliado' || item.id === 'suporte'
         );
         const unlockedGroup = [solicitarAcessoNavItem, ...freeTabs];
         return [unlockedGroup, visibleAccountNavItems];
@@ -289,6 +298,26 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   const [gomoWizardConfig, setGomoWizardConfig] = useState<GomoWizardInitialConfig | null>(null);
   const [initial3dMoldKey, setInitial3dMoldKey] = useState<string | null>(null);
   const [initialFogosSelection, setInitialFogosSelection] = useState<{ id: number; tipo: 'prato' | 'gaiola' | 'biscoito' } | null>(null);
+  const [initialCupomCode, setInitialCupomCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const c = new URLSearchParams(window.location.search).get('cupom');
+    return c ? c.trim().toUpperCase() : null;
+  });
+
+  // Se o cliente abriu o sistema por um link de e-mail com ?cupom=CODIGO, vai direto pra tela de planos
+  useEffect(() => {
+    if (!initialCupomCode) return;
+    setActiveId('solicitar-acesso');
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('cupom')) {
+        url.searchParams.delete('cupom');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // ignora
+    }
+  }, [initialCupomCode]);
 
   useEffect(() => {
     try {
@@ -426,9 +455,18 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       {blocked ? (
         <SectionPlaceholder item={activeItem} note="Essa area nao esta disponivel no momento." />
       ) : isLockedTab ? (
-        <SolicitarAcessoPage lockedTabLabel={activeItem.label} systemSettings={systemSettings} />
+        <SolicitarAcessoPage
+          lockedTabLabel={activeItem.label}
+          systemSettings={systemSettings}
+          initialCupomCode={initialCupomCode}
+          onInitialCupomConsumed={() => setInitialCupomCode(null)}
+        />
       ) : activeId === 'solicitar-acesso' ? (
-        <SolicitarAcessoPage systemSettings={systemSettings} />
+        <SolicitarAcessoPage
+          systemSettings={systemSettings}
+          initialCupomCode={initialCupomCode}
+          onInitialCupomConsumed={() => setInitialCupomCode(null)}
+        />
       ) : activeId === 'moldes-galeria' || activeId === 'projetos-moldes-taqueados' ? (
         <MoldGallery />
       ) : activeId === 'bandeiras' ? (
@@ -481,6 +519,8 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         <PrestadorServicoPage />
       ) : activeId === 'seja-afiliado' ? (
         <SejaAfiliadoPage />
+      ) : activeId === 'suporte' ? (
+        <SuportePage />
       ) : activeId === 'baixar-app' ? (
         <BaixarAppPage />
       ) : activeId === 'configuracoes' ? (
@@ -557,7 +597,17 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     )}
 
     {/* Pop-up de Comunicado */}
-    {pendingComm && <ComunicadoPopupModal comunicado={pendingComm} onClose={() => void handleCloseComunicado()} />}
+    {pendingComm && (
+      <ComunicadoPopupModal
+        comunicado={pendingComm}
+        onClose={() => void handleCloseComunicado()}
+        onUseCoupon={(codigo) => {
+          void handleCloseComunicado();
+          setInitialCupomCode(codigo.trim().toUpperCase());
+          setActiveId('solicitar-acesso');
+        }}
+      />
+    )}
 
     </>
   );

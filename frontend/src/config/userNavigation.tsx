@@ -10,6 +10,7 @@ import {
   Flag,
   Gift,
   Hammer,
+  Headphones,
   Hexagon,
   ImageDown,
   KeyRound,
@@ -143,6 +144,12 @@ export const mainNavItems: NavItem[] = [
     icon: Gift,
     description: 'Indique clientes com seu link e ganhe comissão na ativação de planos.',
   },
+  {
+    id: 'suporte',
+    label: 'Suporte',
+    icon: Headphones,
+    description: 'Abra um chamado para tirar dúvidas, pedir ajuda em configurações ou enviar sugestões e melhorias.',
+  },
 ];
 
 export const accountNavItems: NavItem[] = [
@@ -214,6 +221,12 @@ export const adminNavItems: NavItem[] = [
     label: 'Comunicação',
     icon: Mail,
     description: 'Envie avisos aos clientes por e-mail e pop-up na tela.',
+  },
+  {
+    id: 'admin-suporte',
+    label: 'Suporte (Chamados)',
+    icon: Headphones,
+    description: 'Fila de chamados dos clientes: responda e atualize para Em andamento ou Concluído.',
   },
 ];
 

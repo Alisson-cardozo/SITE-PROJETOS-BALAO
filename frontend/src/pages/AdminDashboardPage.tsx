@@ -15,7 +15,83 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import type { AdminDashboardData } from '../types';
+import type { AdminDashboardData, UserDispatchInfo } from '../types';
+
+function DispatchCell({ info }: { info?: UserDispatchInfo | null }) {
+  if (!info || info.total_envios <= 0) {
+    return <span style={{ fontSize: '12px', color: '#64748b' }}>Nenhum envio</span>;
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+        {info.last_sent_email && (
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 700,
+              padding: '2px 7px',
+              borderRadius: '999px',
+              background: 'rgba(56, 189, 248, 0.16)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              color: '#7dd3fc',
+            }}
+          >
+            ✉ E-mail
+          </span>
+        )}
+        {info.last_sent_popup && (
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 700,
+              padding: '2px 7px',
+              borderRadius: '999px',
+              background: 'rgba(34, 197, 94, 0.16)',
+              border: '1px solid rgba(34, 197, 94, 0.35)',
+              color: '#86efac',
+            }}
+            title={info.last_popup_viewed ? 'Pop-up visualizado pelo cliente' : 'Pop-up enviado'}
+          >
+            🔔 Pop-up{info.last_popup_viewed ? ' ✓' : ''}
+          </span>
+        )}
+        {info.last_has_discount ? (
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 700,
+              padding: '2px 7px',
+              borderRadius: '999px',
+              background: 'rgba(234, 179, 8, 0.18)',
+              border: '1px solid rgba(234, 179, 8, 0.45)',
+              color: '#fde047',
+            }}
+          >
+            🎁 Com desconto{info.last_cupom_percentual ? ` (${info.last_cupom_percentual}% · ${info.last_cupom_codigo})` : ''}
+          </span>
+        ) : (
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 600,
+              padding: '2px 7px',
+              borderRadius: '999px',
+              background: 'rgba(148, 163, 184, 0.14)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#cbd5e1',
+            }}
+          >
+            Sem desconto
+          </span>
+        )}
+      </div>
+      <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+        {formatDataHora(info.last_sent_at)}
+        {info.total_envios > 1 ? ` · ${info.total_envios} envio(s)` : ''}
+      </span>
+    </div>
+  );
+}
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value || 0);
@@ -328,6 +404,7 @@ export function AdminDashboardPage() {
                         <th style={{ padding: '10px 8px' }}>Molde Avulso</th>
                         <th style={{ padding: '10px 8px' }}>Total Gasto</th>
                         <th style={{ padding: '10px 8px' }}>Última Compra</th>
+                        <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -368,6 +445,9 @@ export function AdminDashboardPage() {
                             </td>
                             <td style={{ padding: '10px 8px', color: '#cbd5e1', fontSize: '12px' }}>
                               {formatDataHora(b.ultima_compra_at)}
+                            </td>
+                            <td style={{ padding: '10px 8px', minWidth: '190px' }}>
+                              <DispatchCell info={b.dispatch_info} />
                             </td>
                           </tr>
                         );
@@ -442,6 +522,7 @@ export function AdminDashboardPage() {
                         <th style={{ padding: '10px 8px' }}>E-mail</th>
                         <th style={{ padding: '10px 8px' }}>Cadastro</th>
                         <th style={{ padding: '10px 8px' }}>Última atividade</th>
+                        <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -471,6 +552,9 @@ export function AdminDashboardPage() {
                             </td>
                             <td style={{ padding: '10px 8px', fontSize: '12px', color: '#94a3b8' }}>
                               {formatDataHora(u.last_activity)}
+                            </td>
+                            <td style={{ padding: '10px 8px', minWidth: '190px' }}>
+                              <DispatchCell info={u.dispatch_info} />
                             </td>
                           </tr>
                         );

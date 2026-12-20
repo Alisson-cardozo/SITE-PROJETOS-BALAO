@@ -221,8 +221,132 @@ CREATE TABLE IF NOT EXISTS comunicados (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   titulo VARCHAR(255) NOT NULL,
   conteudo TEXT NOT NULL,
+  audience_type VARCHAR(30) NOT NULL DEFAULT 'all',
+  show_popup TINYINT(1) NOT NULL DEFAULT 1,
+  send_email TINYINT(1) NOT NULL DEFAULT 1,
+  cupom_codigo VARCHAR(40) NULL,
+  cupom_percentual DECIMAL(5, 2) NULL,
+  cupom_valido_ate DATE NULL,
+  target_count INT UNSIGNED NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS comunicado_targets (
+  comunicado_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (comunicado_id, user_id),
+  KEY idx_comunicado_targets_user (user_id),
+  CONSTRAINT fk_comunicado_targets_comunicado FOREIGN KEY (comunicado_id) REFERENCES comunicados(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_comunicado_targets_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS email_bounces (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NULL,
+  email VARCHAR(180) NOT NULL,
+  bounce_type ENUM('inexistente', 'dominio_invalido', 'erro_entrega') NOT NULL DEFAULT 'inexistente',
+  reason VARCHAR(500) NULL,
+  smtp_code VARCHAR(30) NULL,
+  source ENUM('gmail_imap', 'dns_check', 'smtp_send') NOT NULL DEFAULT 'gmail_imap',
+  gmail_subject VARCHAR(255) NULL,
+  bounced_at DATETIME NULL,
+  ignored TINYINT(1) NOT NULL DEFAULT 0,
+  detected_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_email_bounces_email (email),
+  KEY idx_email_bounces_user (user_id),
+  KEY idx_email_bounces_ignored (ignored),
+  CONSTRAINT fk_email_bounces_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS auto_dispatch_rules (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(140) NOT NULL,
+  trigger_type ENUM('before_expiry', 'after_expiry') NOT NULL,
+  days_offset INT UNSIGNED NOT NULL DEFAULT 3,
+  days_max INT UNSIGNED NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 0,
+  send_email TINYINT(1) NOT NULL DEFAULT 1,
+  show_popup TINYINT(1) NOT NULL DEFAULT 1,
+  titulo VARCHAR(255) NOT NULL,
+  conteudo TEXT NOT NULL,
+  coupon_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  coupon_percentual DECIMAL(5, 2) NULL,
+  coupon_codigo VARCHAR(40) NULL,
+  coupon_valid_days INT UNSIGNED NULL,
+  last_run_at DATETIME NULL,
+  total_sent INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_auto_dispatch_enabled (enabled, trigger_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS auto_dispatch_logs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  rule_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  cycle_expires_at DATETIME NOT NULL,
+  email_sent TINYINT(1) NOT NULL DEFAULT 0,
+  popup_created TINYINT(1) NOT NULL DEFAULT 0,
+  cupom_codigo VARCHAR(40) NULL,
+  sent_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_auto_dispatch_cycle (rule_id, user_id, cycle_expires_at),
+  KEY idx_auto_dispatch_logs_sent (sent_at),
+  CONSTRAINT fk_auto_dispatch_logs_rule FOREIGN KEY (rule_id) REFERENCES auto_dispatch_rules(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_auto_dispatch_logs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_dispatch_logs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  comunicado_id BIGINT UNSIGNED NULL,
+  rule_id BIGINT UNSIGNED NULL,
+  source ENUM('comunicado', 'campanha', 'automatico') NOT NULL DEFAULT 'comunicado',
+  titulo VARCHAR(255) NOT NULL,
+  sent_email TINYINT(1) NOT NULL DEFAULT 0,
+  sent_popup TINYINT(1) NOT NULL DEFAULT 0,
+  has_discount TINYINT(1) NOT NULL DEFAULT 0,
+  cupom_codigo VARCHAR(40) NULL,
+  cupom_percentual DECIMAL(5, 2) NULL,
+  sent_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_udl_user_sent (user_id, sent_at),
+  KEY idx_udl_comunicado (comunicado_id),
+  CONSTRAINT fk_udl_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  categoria VARCHAR(40) NOT NULL DEFAULT 'ajuda_configuracao',
+  assunto VARCHAR(180) NOT NULL,
+  status ENUM('na_fila', 'em_andamento', 'concluido') NOT NULL DEFAULT 'na_fila',
+  unread_for_admin TINYINT(1) NOT NULL DEFAULT 1,
+  unread_for_user TINYINT(1) NOT NULL DEFAULT 0,
+  last_message_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  closed_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_support_tickets_user (user_id),
+  KEY idx_support_tickets_status_date (status, last_message_at),
+  CONSTRAINT fk_support_tickets_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS support_ticket_messages (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ticket_id BIGINT UNSIGNED NOT NULL,
+  sender_user_id BIGINT UNSIGNED NOT NULL,
+  sender_role ENUM('user', 'admin') NOT NULL,
+  message TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_stm_ticket (ticket_id, id),
+  CONSTRAINT fk_stm_ticket FOREIGN KEY (ticket_id) REFERENCES support_tickets(id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS comunicado_views (
@@ -415,6 +539,9 @@ CREATE TABLE IF NOT EXISTS system_settings (
   -- VAPID e vai criptografada em repouso (Crypto::encrypt, chave = APP_KEY).
   vapid_public_key VARCHAR(255) NULL,
   vapid_private_key_encrypted TEXT NULL,
+  gmail_imap_user VARCHAR(180) NULL,
+  gmail_imap_pass_encrypted TEXT NULL,
+  gmail_last_sync_at DATETIME NULL,
   credit_rules_json TEXT NULL,
   updated_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
