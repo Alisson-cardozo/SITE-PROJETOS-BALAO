@@ -849,6 +849,7 @@ export type ComunicadoAudienceType =
   | 'all'
   | 'expired'
   | 'expiring_soon'
+  | 'never_bought'
   | 'expired_or_pending'
   | 'selected';
 
@@ -872,6 +873,7 @@ export interface ComunicadoAudienceCounts {
   expired: number;
   expired_all?: number;
   expiring_soon: number;
+  never_bought?: number;
   expired_or_pending: number;
   expiring_days: number;
   expired_min_days?: number;
@@ -948,7 +950,7 @@ export interface EmailBounceSyncResult {
   list: EmailBounceListData;
 }
 
-export type AutoDispatchTriggerType = 'before_expiry' | 'after_expiry';
+export type AutoDispatchTriggerType = 'before_expiry' | 'after_expiry' | 'never_subscribed';
 
 export interface AutoDispatchRule {
   id: number;

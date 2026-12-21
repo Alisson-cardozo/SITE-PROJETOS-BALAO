@@ -10,6 +10,7 @@ import {
   Power,
   Ticket,
   Trash2,
+  UserPlus,
   UserX,
   X,
   Zap,
@@ -115,6 +116,23 @@ export function AdminAutoDispatchPanel() {
         coupon_percentual: 15,
         coupon_codigo: 'RENOVA15',
         coupon_valid_days: 5,
+      });
+    } else if (trigger === 'never_subscribed') {
+      setForm({
+        name: 'Alerta: Clientes que nunca assinaram',
+        trigger_type: 'never_subscribed',
+        days_offset: 0,
+        days_max: null,
+        enabled: true,
+        send_email: true,
+        show_popup: true,
+        titulo: 'Libere agora seu acesso completo ao Alisson Projetos!',
+        conteudo:
+          'Olá {{nome}},\n\nVimos que você já criou sua conta no Alisson Projetos, mas ainda não ativou um plano.\n\nAtive sua assinatura agora mesmo para liberar todas as ferramentas de moldes, bandeiras, painéis, lanternagem e projetos!',
+        coupon_enabled: false,
+        coupon_percentual: 20,
+        coupon_codigo: 'PRIMEIRA20',
+        coupon_valid_days: 7,
       });
     } else {
       setForm({
@@ -322,10 +340,10 @@ export function AdminAutoDispatchPanel() {
         <div style={{ maxWidth: '720px' }}>
           <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Zap size={18} color="#facc15" />
-            Régua Automática de Vencimento (você liga/desliga cada regra)
+            Régua Automática (Vencimento e Clientes que Nunca Assinaram)
           </h3>
           <p style={{ margin: '6px 0 0', fontSize: '13px', color: '#94a3b8', lineHeight: 1.5 }}>
-            O servidor verifica automaticamente <strong>de hora em hora</strong>. Quando uma regra está <strong>ATIVADA</strong>, o sistema dispara sozinho (por E-mail e/ou Pop-up) assim que o cliente atinge o prazo configurado — por exemplo, <strong>3 dias antes de vencer</strong> ou <strong>10 dias após vencer (com cupom opcional)</strong>. Cada cliente recebe apenas <strong>1 vez por ciclo</strong> (e e-mails inválidos do Gmail são pulados).
+            O servidor verifica automaticamente <strong>de hora em hora</strong>. Crie regras para <strong>antes de vencer</strong>, <strong>após vencer</strong> ou para <strong>quem criou conta e nunca assinou</strong> (com ou sem cupom de desconto). Cada cliente recebe apenas <strong>1 vez por ciclo</strong> (e e-mails inválidos do Gmail são pulados).
           </p>
         </div>
 
@@ -367,6 +385,25 @@ export function AdminAutoDispatchPanel() {
             }}
           >
             <Plus size={14} /> Nova regra (Após vencer)
+          </button>
+          <button
+            type="button"
+            onClick={() => openCreate('never_subscribed')}
+            style={{
+              background: 'rgba(56, 189, 248, 0.14)',
+              border: '1px solid rgba(56, 189, 248, 0.45)',
+              color: '#bae6fd',
+              borderRadius: '8px',
+              padding: '9px 13px',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            <Plus size={14} /> Nova regra (Nunca assinaram)
           </button>
           <button
             type="button"
@@ -463,6 +500,7 @@ export function AdminAutoDispatchPanel() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px' }}>
           {rules.map((rule) => {
             const isBefore = rule.trigger_type === 'before_expiry';
+            const isNever = rule.trigger_type === 'never_subscribed';
             const busy = busyRuleId === rule.id;
             return (
               <div
@@ -472,7 +510,9 @@ export function AdminAutoDispatchPanel() {
                   border: rule.enabled
                     ? isBefore
                       ? '1.5px solid rgba(236, 201, 75, 0.6)'
-                      : '1.5px solid rgba(34, 197, 94, 0.6)'
+                      : isNever
+                        ? '1.5px solid rgba(56, 189, 248, 0.6)'
+                        : '1.5px solid rgba(34, 197, 94, 0.6)'
                     : '1px solid #1f293d',
                   borderRadius: '12px',
                   padding: '18px',
@@ -494,16 +534,26 @@ export function AdminAutoDispatchPanel() {
                           fontWeight: 700,
                           padding: '3px 9px',
                           borderRadius: '999px',
-                          background: isBefore ? 'rgba(236, 201, 75, 0.16)' : 'rgba(237, 137, 54, 0.16)',
-                          color: isBefore ? '#faf089' : '#fbd38d',
+                          background: isBefore
+                            ? 'rgba(236, 201, 75, 0.16)'
+                            : isNever
+                              ? 'rgba(56, 189, 248, 0.16)'
+                              : 'rgba(237, 137, 54, 0.16)',
+                          color: isBefore ? '#faf089' : isNever ? '#7dd3fc' : '#fbd38d',
                         }}
                       >
-                        {isBefore ? <Clock size={12} /> : <UserX size={12} />}
+                        {isBefore ? <Clock size={12} /> : isNever ? <UserPlus size={12} /> : <UserX size={12} />}
                         {isBefore
                           ? `${rule.days_offset} dia(s) antes de vencer`
-                          : rule.days_max
-                            ? `Vencido de ${rule.days_offset} a ${rule.days_max} dias`
-                            : `Vencido há ${rule.days_offset}+ dia(s)`}
+                          : isNever
+                            ? rule.days_max
+                              ? `Nunca assinaram · ${rule.days_offset} a ${rule.days_max} dias`
+                              : rule.days_offset > 0
+                                ? `Nunca assinaram · há ${rule.days_offset}+ dia(s)`
+                                : 'Nunca assinaram (todos)'
+                            : rule.days_max
+                              ? `Vencido de ${rule.days_offset} a ${rule.days_max} dias`
+                              : `Vencido há ${rule.days_offset}+ dia(s)`}
                       </span>
                       <span
                         style={{
@@ -758,13 +808,14 @@ export function AdminAutoDispatchPanel() {
                     setForm({
                       ...form,
                       trigger_type: next,
-                      days_offset: next === 'after_expiry' ? 1 : 3,
+                      days_offset: next === 'after_expiry' ? 1 : next === 'never_subscribed' ? 0 : 3,
                       days_max: next === 'after_expiry' ? 10 : null,
                     });
                   }}
                 >
                   <option value="before_expiry">Antes de vencer (próximo de vencer)</option>
                   <option value="after_expiry">Depois de vencer (já vencido)</option>
+                  <option value="never_subscribed">Nunca assinaram (só criaram conta)</option>
                 </select>
               </div>
 
@@ -781,6 +832,40 @@ export function AdminAutoDispatchPanel() {
                     value={form.days_offset}
                     onChange={(e) => setForm({ ...form, days_offset: Math.max(1, Math.min(365, Number(e.target.value) || 1)) })}
                   />
+                </div>
+              ) : form.trigger_type === 'never_subscribed' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>
+                      Cadastrado há (min. dias)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={365}
+                      placeholder="0 = todos"
+                      style={inputStyle}
+                      value={form.days_offset}
+                      onChange={(e) => setForm({ ...form, days_offset: Math.max(0, Math.min(365, Number(e.target.value) || 0)) })}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>
+                      Até (dias de cadastro)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={365}
+                      placeholder="0 = sem limite"
+                      style={inputStyle}
+                      value={form.days_max ?? ''}
+                      onChange={(e) => {
+                        const v = e.target.value === '' ? null : Number(e.target.value);
+                        setForm({ ...form, days_max: v && v > 0 ? Math.min(365, v) : null });
+                      }}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
@@ -909,7 +994,7 @@ export function AdminAutoDispatchPanel() {
                 onChange={(e) => setForm({ ...form, conteudo: e.target.value })}
               />
               <span style={{ fontSize: '11px', color: '#64748b' }}>
-                Variáveis: <code>{'{{nome}}'}</code>, <code>{'{{data_vencimento}}'}</code>, <code>{'{{dias_restantes}}'}</code>, <code>{'{{dias_vencido}}'}</code>, <code>{'{{cupom}}'}</code>, <code>{'{{desconto}}'}</code>
+                Variáveis: <code>{'{{nome}}'}</code>, <code>{'{{dias_cadastro}}'}</code>, <code>{'{{data_vencimento}}'}</code>, <code>{'{{dias_restantes}}'}</code>, <code>{'{{dias_vencido}}'}</code>, <code>{'{{cupom}}'}</code>, <code>{'{{desconto}}'}</code>
               </span>
             </div>
 

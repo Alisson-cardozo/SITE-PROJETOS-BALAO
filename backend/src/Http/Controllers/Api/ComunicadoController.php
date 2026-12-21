@@ -125,6 +125,17 @@ final class ComunicadoController
               {$invalidFilter}
         ")->fetchColumn();
 
+        $neverBought = (int) $pdo->query("
+            SELECT COUNT(*) FROM users u
+            WHERE u.role = 'user'
+              AND u.status = 'pending_payment'
+              AND NOT EXISTS (
+                SELECT 1 FROM pagamentos pg
+                WHERE pg.user_id = u.id AND pg.status = 'aprovado'
+              )
+              {$invalidFilter}
+        ")->fetchColumn();
+
         $expiredOrPending = (int) $pdo->query("
             SELECT COUNT(*) FROM users u
             WHERE u.role = 'user'
@@ -153,6 +164,7 @@ final class ComunicadoController
                 'expired' => $expired,
                 'expired_all' => $expiredAll,
                 'expiring_soon' => $expiringSoon,
+                'never_bought' => $neverBought,
                 'expired_or_pending' => $expiredOrPending,
                 'expiring_days' => $expiringDays,
                 'expired_min_days' => $expiredMinDays,
@@ -173,7 +185,7 @@ final class ComunicadoController
 
         // Compatibilidade: aceita novo `audience_type` ou legado `send_email_to`
         $rawAudience = (string) ($request->input('audience_type') ?? $request->input('send_email_to', 'all'));
-        $allowedAudiences = ['all', 'expired', 'expiring_soon', 'expired_or_pending', 'selected'];
+        $allowedAudiences = ['all', 'expired', 'expiring_soon', 'never_bought', 'expired_or_pending', 'selected'];
         $audienceType = in_array($rawAudience, $allowedAudiences, true) ? $rawAudience : 'all';
 
         $expiringDays = max(1, min(90, (int) ($request->input('expiring_days') ?? 3)));
@@ -611,6 +623,20 @@ final class ComunicadoController
                   AND u.access_expires_at IS NOT NULL
                   AND u.access_expires_at > NOW()
                   AND u.access_expires_at <= DATE_ADD(NOW(), INTERVAL {$expiringDays} DAY)
+                  {$invalidFilter}
+            ")->fetchAll();
+        }
+
+        if ($audienceType === 'never_bought') {
+            return $pdo->query("
+                SELECT u.id, u.email, u.name, u.access_expires_at
+                FROM users u
+                WHERE u.role = 'user'
+                  AND u.status = 'pending_payment'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM pagamentos pg
+                    WHERE pg.user_id = u.id AND pg.status = 'aprovado'
+                  )
                   {$invalidFilter}
             ")->fetchAll();
         }

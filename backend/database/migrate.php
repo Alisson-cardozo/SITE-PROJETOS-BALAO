@@ -828,6 +828,11 @@ try {
         $pdo->exec("UPDATE auto_dispatch_rules SET days_offset = 1, days_max = 10, name = 'Retorno: Vencido de 1 a 10 dias (com cupom)' WHERE trigger_type = 'after_expiry' AND days_offset = 10 AND days_max IS NULL");
         echo "Coluna days_max adicionada em auto_dispatch_rules.\n";
     }
+    $colTrigger = $pdo->query("SHOW COLUMNS FROM auto_dispatch_rules LIKE 'trigger_type'")->fetch();
+    if ($colTrigger && !str_contains((string) ($colTrigger['Type'] ?? ''), 'never_subscribed')) {
+        $pdo->exec("ALTER TABLE auto_dispatch_rules MODIFY COLUMN trigger_type ENUM('before_expiry', 'after_expiry', 'never_subscribed') NOT NULL");
+        echo "Gatilho never_subscribed adicionado em auto_dispatch_rules.\n";
+    }
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS user_dispatch_logs (
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

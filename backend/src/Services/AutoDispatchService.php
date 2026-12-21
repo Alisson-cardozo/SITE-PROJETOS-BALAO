@@ -37,7 +37,7 @@ final class AutoDispatchService
             $pdo->exec("CREATE TABLE IF NOT EXISTS auto_dispatch_rules (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                 name VARCHAR(140) NOT NULL,
-                trigger_type ENUM('before_expiry', 'after_expiry') NOT NULL,
+                trigger_type ENUM('before_expiry', 'after_expiry', 'never_subscribed') NOT NULL,
                 days_offset INT UNSIGNED NOT NULL DEFAULT 3,
                 days_max INT UNSIGNED NULL,
                 enabled TINYINT(1) NOT NULL DEFAULT 0,
@@ -77,6 +77,10 @@ final class AutoDispatchService
             if ($colDaysMax && $colDaysMax->fetch() === false) {
                 $pdo->exec("ALTER TABLE auto_dispatch_rules ADD COLUMN days_max INT UNSIGNED NULL AFTER days_offset");
             }
+            $colTrigger = $pdo->query("SHOW COLUMNS FROM auto_dispatch_rules LIKE 'trigger_type'")->fetch();
+            if ($colTrigger && !str_contains((string) ($colTrigger['Type'] ?? ''), 'never_subscribed')) {
+                $pdo->exec("ALTER TABLE auto_dispatch_rules MODIFY COLUMN trigger_type ENUM('before_expiry', 'after_expiry', 'never_subscribed') NOT NULL");
+            }
             // Nao recria regras padrao se o admin excluir todas: tabela vazia = nenhum envio automatico.
         } catch (Throwable) {
         }
@@ -90,7 +94,7 @@ final class AutoDispatchService
 
         $rows = $pdo->query("
             SELECT * FROM auto_dispatch_rules
-            ORDER BY FIELD(trigger_type, 'before_expiry', 'after_expiry'), days_offset ASC, id ASC
+            ORDER BY FIELD(trigger_type, 'before_expiry', 'after_expiry', 'never_subscribed'), days_offset ASC, id ASC
         ")->fetchAll();
 
         $rules = [];
@@ -276,7 +280,9 @@ final class AutoDispatchService
         // Se a regra exibe pop-up no aplicativo, cria 1 comunicado segmentado apenas para esses usuarios
         $comunicadoId = null;
         if ($showPopup) {
-            $audienceLabel = $rule['trigger_type'] === 'before_expiry' ? 'expiring_soon' : 'expired';
+            $audienceLabel = $rule['trigger_type'] === 'before_expiry'
+                ? 'expiring_soon'
+                : ($rule['trigger_type'] === 'never_subscribed' ? 'never_bought' : 'expired');
             $stmtComm = $pdo->prepare('
                 INSERT INTO comunicados
                     (titulo, conteudo, audience_type, show_popup, send_email, cupom_codigo, cupom_percentual, cupom_valido_ate, target_count)
@@ -315,7 +321,7 @@ final class AutoDispatchService
         foreach ($users as $u) {
             $uid = (int) $u['id'];
             $email = trim((string) ($u['email'] ?? ''));
-            $cycleExp = (string) ($u['access_expires_at'] ?? '');
+            $cycleExp = (string) ($u['access_expires_at'] ?? ($u['created_at'] ?? ''));
             if ($email === '' || $cycleExp === '') {
                 continue;
             }
@@ -412,7 +418,7 @@ final class AutoDispatchService
     private function findEligibleUsers(\PDO $pdo, array $rule, int $limit): array
     {
         $ruleId = (int) ($rule['id'] ?? 0);
-        $days = max(1, min(365, (int) ($rule['days_offset'] ?? 3)));
+        $triggerType = (string) ($rule['trigger_type'] ?? 'before_expiry');
         $safeLimit = max(1, min(500, $limit));
 
         $bounceClause = '';
@@ -426,7 +432,54 @@ final class AutoDispatchService
         } catch (Throwable) {
         }
 
-        if (($rule['trigger_type'] ?? '') === 'before_expiry') {
+        if ($triggerType === 'never_subscribed') {
+            $daysMin = max(0, min(365, (int) ($rule['days_offset'] ?? 0)));
+            $daysMaxRaw = $rule['days_max'] ?? null;
+            $daysMax = ($daysMaxRaw !== null && (int) $daysMaxRaw > 0) ? max($daysMin, min(365, (int) $daysMaxRaw)) : null;
+
+            $dateConditions = [];
+            if ($daysMin > 0) {
+                $dateConditions[] = "u.created_at <= DATE_SUB(NOW(), INTERVAL {$daysMin} DAY)";
+            }
+            if ($daysMax !== null) {
+                $dateConditions[] = "u.created_at >= DATE_SUB(NOW(), INTERVAL {$daysMax} DAY)";
+            }
+            $dateSql = $dateConditions !== [] ? (' AND ' . implode(' AND ', $dateConditions)) : '';
+
+            $paidClause = '';
+            try {
+                if ($pdo->query("SHOW TABLES LIKE 'pagamentos'")->fetch() !== false) {
+                    $paidClause = " AND NOT EXISTS (
+                        SELECT 1 FROM pagamentos pg
+                        WHERE pg.user_id = u.id AND pg.status = 'aprovado'
+                    )";
+                }
+            } catch (Throwable) {
+            }
+
+            $sql = "
+                SELECT u.id, u.name, u.email, u.created_at AS access_expires_at, u.created_at
+                FROM users u
+                WHERE u.role = 'user'
+                  AND u.status = 'pending_payment'
+                  {$paidClause}
+                  {$dateSql}
+                  {$bounceClause}
+                  AND NOT EXISTS (
+                    SELECT 1 FROM auto_dispatch_logs l
+                    WHERE l.rule_id = {$ruleId}
+                      AND l.user_id = u.id
+                  )
+                ORDER BY u.created_at DESC
+                LIMIT {$safeLimit}
+            ";
+
+            return $pdo->query($sql)->fetchAll();
+        }
+
+        $days = max(1, min(365, (int) ($rule['days_offset'] ?? 3)));
+
+        if ($triggerType === 'before_expiry') {
             $dateCondition = "u.access_expires_at > NOW() AND u.access_expires_at <= DATE_ADD(NOW(), INTERVAL {$days} DAY)";
         } else {
             // after_expiry: vencido ha pelo menos $days dias (e no maximo $daysMax dias, se definido)
@@ -440,7 +493,7 @@ final class AutoDispatchService
         }
 
         $sql = "
-            SELECT u.id, u.name, u.email, u.access_expires_at
+            SELECT u.id, u.name, u.email, u.access_expires_at, u.created_at
             FROM users u
             WHERE u.role = 'user'
               AND u.status = 'active'
@@ -509,19 +562,23 @@ final class AutoDispatchService
     {
         $name = trim((string) ($data['name'] ?? ''));
         $trigger = (string) ($data['trigger_type'] ?? 'before_expiry');
-        if (!in_array($trigger, ['before_expiry', 'after_expiry'], true)) {
+        if (!in_array($trigger, ['before_expiry', 'after_expiry', 'never_subscribed'], true)) {
             throw new RuntimeException('Tipo de gatilho inválido.');
         }
-        $days = (int) ($data['days_offset'] ?? 3);
-        if ($days < 1 || $days > 365) {
+        $days = (int) ($data['days_offset'] ?? ($trigger === 'never_subscribed' ? 0 : 3));
+        if ($trigger === 'never_subscribed') {
+            if ($days < 0 || $days > 365) {
+                throw new RuntimeException('Informe entre 0 e 365 dias após o cadastro.');
+            }
+        } elseif ($days < 1 || $days > 365) {
             throw new RuntimeException('Informe entre 1 e 365 dias.');
         }
         $daysMaxRaw = $data['days_max'] ?? null;
         $daysMax = null;
-        if ($trigger === 'after_expiry' && $daysMaxRaw !== null && $daysMaxRaw !== '' && (int) $daysMaxRaw > 0) {
+        if (in_array($trigger, ['after_expiry', 'never_subscribed'], true) && $daysMaxRaw !== null && $daysMaxRaw !== '' && (int) $daysMaxRaw > 0) {
             $daysMax = min(365, (int) $daysMaxRaw);
             if ($daysMax < $days) {
-                throw new RuntimeException('O limite máximo de dias vencido deve ser maior ou igual ao mínimo.');
+                throw new RuntimeException('O limite máximo de dias deve ser maior ou igual ao mínimo.');
             }
         }
         $enabled = !empty($data['enabled']) ? 1 : 0;
@@ -534,9 +591,15 @@ final class AutoDispatchService
         $titulo = trim((string) ($data['titulo'] ?? ''));
         $conteudo = trim((string) ($data['conteudo'] ?? ''));
         if (mb_strlen($name) < 2) {
-            $name = $trigger === 'before_expiry'
-                ? "Aviso: {$days} dia(s) antes de vencer"
-                : ($daysMax !== null ? "Retorno: Vencido de {$days} a {$daysMax} dias" : "Retorno: Vencido há {$days} dia(s)");
+            if ($trigger === 'before_expiry') {
+                $name = "Aviso: {$days} dia(s) antes de vencer";
+            } elseif ($trigger === 'never_subscribed') {
+                $name = $daysMax !== null
+                    ? "Nunca assinaram: {$days} a {$daysMax} dias de cadastro"
+                    : ($days > 0 ? "Nunca assinaram: {$days}+ dias de cadastro" : 'Nunca assinaram: Todos sem plano');
+            } else {
+                $name = $daysMax !== null ? "Retorno: Vencido de {$days} a {$daysMax} dias" : "Retorno: Vencido há {$days} dia(s)";
+            }
         }
         if (mb_strlen($titulo) < 3) {
             throw new RuntimeException('O título/assunto precisa ter pelo menos 3 caracteres.');
@@ -618,6 +681,15 @@ final class AutoDispatchService
         $expiryLabel = 'em breve';
         $diasRestantes = 'poucos dias';
         $diasVencido = 'alguns dias';
+        $diasCadastro = 'alguns dias';
+
+        if (!empty($user['created_at'])) {
+            $cTs = strtotime((string) $user['created_at']);
+            if ($cTs !== false) {
+                $dCad = max(0, (int) floor(max(0, time() - $cTs) / 86400));
+                $diasCadastro = $dCad === 0 ? 'hoje' : ($dCad === 1 ? '1 dia' : "{$dCad} dias");
+            }
+        }
 
         if (!empty($user['access_expires_at'])) {
             $ts = strtotime((string) $user['access_expires_at']);
@@ -638,8 +710,8 @@ final class AutoDispatchService
         $cupomPct = $couponInfo !== null ? $this->formatPercent((float) $couponInfo['percentual']) . '%' : '';
 
         return str_replace(
-            ['{{nome}}', '{{Nome}}', '{{cupom}}', '{{Cupom}}', '{{desconto}}', '{{Desconto}}', '{{data_vencimento}}', '{{dias_restantes}}', '{{dias_vencido}}'],
-            [$firstName, $firstName, $cupomCodigo, $cupomCodigo, $cupomPct, $cupomPct, $expiryLabel, $diasRestantes, $diasVencido],
+            ['{{nome}}', '{{Nome}}', '{{cupom}}', '{{Cupom}}', '{{desconto}}', '{{Desconto}}', '{{data_vencimento}}', '{{dias_restantes}}', '{{dias_vencido}}', '{{dias_cadastro}}'],
+            [$firstName, $firstName, $cupomCodigo, $cupomCodigo, $cupomPct, $cupomPct, $expiryLabel, $diasRestantes, $diasVencido, $diasCadastro],
             $text
         );
     }

@@ -264,7 +264,7 @@ CREATE TABLE IF NOT EXISTS email_bounces (
 CREATE TABLE IF NOT EXISTS auto_dispatch_rules (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   name VARCHAR(140) NOT NULL,
-  trigger_type ENUM('before_expiry', 'after_expiry') NOT NULL,
+  trigger_type ENUM('before_expiry', 'after_expiry', 'never_subscribed') NOT NULL,
   days_offset INT UNSIGNED NOT NULL DEFAULT 3,
   days_max INT UNSIGNED NULL,
   enabled TINYINT(1) NOT NULL DEFAULT 0,

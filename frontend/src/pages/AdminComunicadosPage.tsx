@@ -49,6 +49,8 @@ function audienceBadge(type: string | undefined): { label: string; bg: string; c
       return { label: 'Vencidos', bg: 'rgba(237, 137, 54, 0.16)', color: '#fbd38d' };
     case 'expiring_soon':
       return { label: 'Próximos de vencer', bg: 'rgba(236, 201, 75, 0.16)', color: '#faf089' };
+    case 'never_bought':
+      return { label: 'Nunca assinaram', bg: 'rgba(56, 189, 248, 0.16)', color: '#7dd3fc' };
     case 'expired_or_pending':
       return { label: 'Vencidos + Sem pgto', bg: 'rgba(245, 101, 101, 0.16)', color: '#feb2b2' };
     case 'selected':
@@ -176,7 +178,7 @@ export function AdminComunicadosPage() {
     }
   };
 
-  const applyTemplate = (kind: 'expired_coupon' | 'expiring_soon') => {
+  const applyTemplate = (kind: 'expired_coupon' | 'expiring_soon' | 'never_bought') => {
     setActiveTab('campanha');
     setSendResult(null);
     if (kind === 'expired_coupon') {
@@ -187,6 +189,15 @@ export function AdminComunicadosPage() {
       setTitulo('Volte para o Alisson Projetos com {{desconto}} de desconto!');
       setConteudo(
         'Olá {{nome}},\n\nNotamos que o seu acesso ao Alisson Projetos venceu e queremos você de volta!\n\nPreparamos um cupom exclusivo de {{desconto}} OFF para você renovar ou contratar seu plano agora mesmo:\n\nCupom: {{cupom}}\n\nClique no botão abaixo para acessar a tela de planos já com o seu desconto aplicado!'
+      );
+    } else if (kind === 'never_bought') {
+      setCampanhaAudience('never_bought');
+      setCouponMode('none');
+      setSendEmail(true);
+      setShowPopup(true);
+      setTitulo('Ative sua conta no Alisson Projetos e libere todas as ferramentas!');
+      setConteudo(
+        'Olá {{nome}},\n\nVimos que você já criou sua conta no Alisson Projetos, mas ainda não assinou um plano.\n\nAtive agora mesmo o seu acesso para criar e baixar moldes taqueados, riscados, leque, bandeiras, painéis, lanternagem de bojo e muito mais!'
       );
     } else {
       setCampanhaAudience('expiring_soon');
@@ -205,6 +216,7 @@ export function AdminComunicadosPage() {
     if (!counts) return 0;
     if (effectiveAudience === 'expired') return counts.expired;
     if (effectiveAudience === 'expiring_soon') return counts.expiring_soon;
+    if (effectiveAudience === 'never_bought') return counts.never_bought ?? 0;
     if (effectiveAudience === 'expired_or_pending') return counts.expired_or_pending;
     return counts.all;
   };
@@ -295,11 +307,12 @@ export function AdminComunicadosPage() {
     );
   };
 
-  const handleQuickSelect = (kind: 'all' | 'none' | 'expired' | 'expiring_soon' | 'active') => {
+  const handleQuickSelect = (kind: 'all' | 'none' | 'expired' | 'expiring_soon' | 'active' | 'never_bought') => {
     if (kind === 'all') setSelectedEmails(systemUsers.map((u) => u.email));
     else if (kind === 'none') setSelectedEmails([]);
     else if (kind === 'expired') setSelectedEmails(systemUsers.filter((u) => u.status === 'active' && isExpired(u)).map((u) => u.email));
     else if (kind === 'expiring_soon') setSelectedEmails(systemUsers.filter((u) => isExpiringWithinDays(u, expiringDays)).map((u) => u.email));
+    else if (kind === 'never_bought') setSelectedEmails(systemUsers.filter((u) => u.status === 'pending_payment').map((u) => u.email));
     else if (kind === 'active') setSelectedEmails(systemUsers.filter((u) => u.status === 'active' && !isExpired(u)).map((u) => u.email));
   };
 
@@ -333,6 +346,14 @@ export function AdminComunicadosPage() {
       count: counts?.expiring_soon ?? 0,
       accent: '#ecc94b',
       icon: <Clock size={16} color="#faf089" />,
+    },
+    {
+      id: 'never_bought',
+      title: 'Nunca Assinaram',
+      subtitle: 'Só criaram conta',
+      count: counts?.never_bought ?? 0,
+      accent: '#38bdf8',
+      icon: <Users size={16} color="#7dd3fc" />,
     },
     {
       id: 'expired_or_pending',
@@ -385,6 +406,7 @@ export function AdminComunicadosPage() {
         />
         <button type="button" onClick={() => handleQuickSelect('expired')} style={{ background: 'rgba(237,137,54,0.2)', color: '#fbd38d', border: '1px solid rgba(237,137,54,0.4)', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '11.5px', fontWeight: 600 }}>Vencidos</button>
         <button type="button" onClick={() => handleQuickSelect('expiring_soon')} style={{ background: 'rgba(236,201,75,0.2)', color: '#faf089', border: '1px solid rgba(236,201,75,0.4)', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '11.5px', fontWeight: 600 }}>Próx. vencer</button>
+        <button type="button" onClick={() => handleQuickSelect('never_bought')} style={{ background: 'rgba(56,189,248,0.2)', color: '#7dd3fc', border: '1px solid rgba(56,189,248,0.4)', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '11.5px', fontWeight: 600 }}>Nunca assinaram</button>
         <button type="button" onClick={() => handleQuickSelect('active')} style={{ background: 'rgba(72,187,120,0.2)', color: '#86efac', border: '1px solid rgba(72,187,120,0.4)', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '11.5px', fontWeight: 600 }}>Ativos</button>
         <button type="button" onClick={() => handleQuickSelect('all')} style={{ background: '#2d3748', color: '#fff', border: 'none', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '11.5px' }}>Todos</button>
         <button type="button" onClick={() => handleQuickSelect('none')} style={{ background: '#2d3748', color: '#fff', border: 'none', padding: '5px 8px', borderRadius: '6px', cursor: 'pointer', fontSize: '11.5px' }}>Nenhum</button>
@@ -588,6 +610,22 @@ export function AdminComunicadosPage() {
 
                 {activeTab === 'campanha' && (
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => applyTemplate('never_bought')}
+                      style={{
+                        background: 'rgba(56, 189, 248, 0.14)',
+                        border: '1px solid rgba(56, 189, 248, 0.4)',
+                        color: '#7dd3fc',
+                        borderRadius: '7px',
+                        padding: '6px 10px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ✨ Modelo: Nunca Assinaram
+                    </button>
                     <button
                       type="button"
                       onClick={() => applyTemplate('expired_coupon')}
