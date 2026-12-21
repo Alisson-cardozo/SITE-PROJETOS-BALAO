@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError } from './api';
-import type { User } from '../types';
+import type { RegisterPendingResponse, User } from '../types';
 
 const TOKEN_STORAGE_KEY = 'plotter_token';
 const USER_STORAGE_KEY = 'plotter_user_v1';
@@ -93,7 +93,8 @@ interface AuthContextValue {
   token: string | null;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, acceptedTerms: boolean, referralCode?: string) => Promise<void>;
+  register: (name: string, email: string, password: string, acceptedTerms: boolean, referralCode?: string) => Promise<RegisterPendingResponse | null>;
+  confirmRegister: (email: string, code: string, password?: string) => Promise<void>;
   logout: (options?: { skipServer?: boolean }) => Promise<void>;
   updateUser: (patch: Partial<User>) => void;
 }
@@ -187,7 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(response.user);
   }, []);
 
-  const register = useCallback(async (name: string, email: string, password: string, acceptedTerms: boolean, referralCode?: string) => {
+  const register = useCallback(async (name: string, email: string, password: string, acceptedTerms: boolean, referralCode?: string): Promise<RegisterPendingResponse | null> => {
     const response = await api.register({
       name,
       email,
@@ -195,10 +196,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accepted_terms: acceptedTerms,
       referral_code: referralCode?.trim() || undefined,
     });
+    if ('requires_verification' in response) {
+      return response;
+    }
     saveSessionStorage(response.token, response.user);
     try {
       sessionStorage.setItem('temp_user_pwd', password);
     } catch {}
+    setToken(response.token);
+    setUser(response.user);
+    return null;
+  }, []);
+
+  const confirmRegister = useCallback(async (email: string, code: string, password?: string) => {
+    const response = await api.confirmRegister({ email, code });
+    saveSessionStorage(response.token, response.user);
+    if (password) {
+      try {
+        sessionStorage.setItem('temp_user_pwd', password);
+      } catch {}
+    }
     setToken(response.token);
     setUser(response.user);
   }, []);
@@ -226,8 +243,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, token, isLoading, login, register, logout, updateUser }),
-    [user, token, isLoading, login, register, logout, updateUser]
+    () => ({ user, token, isLoading, login, register, confirmRegister, logout, updateUser }),
+    [user, token, isLoading, login, register, confirmRegister, logout, updateUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

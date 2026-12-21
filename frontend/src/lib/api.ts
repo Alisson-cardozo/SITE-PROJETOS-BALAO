@@ -4,6 +4,7 @@ import type {
   AffiliateConfig,
   AffiliateMeData,
   AuthResponse,
+  RegisterPendingResponse,
   AutoDispatchOverview,
   AutoDispatchRule,
   AutoDispatchRulePayload,
@@ -125,7 +126,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 export const api = {
   register: (payload: { name: string; email: string; password: string; accepted_terms: boolean; referral_code?: string }) =>
-    request<AuthResponse>('/auth/register', { method: 'POST', body: payload }),
+    request<AuthResponse | RegisterPendingResponse>('/auth/register', { method: 'POST', body: payload }),
+  confirmRegister: (payload: { email: string; code: string }) =>
+    request<AuthResponse>('/auth/register/confirm', { method: 'POST', body: payload }),
+  resendRegisterCode: (email: string) =>
+    request<{ sent: boolean; expires_at: string; message?: string }>('/auth/register/resend', { method: 'POST', body: { email } }),
   login: (payload: { email: string; password: string }) =>
     request<AuthResponse>('/auth/login', { method: 'POST', body: payload }),
   forgotPassword: (email: string) =>

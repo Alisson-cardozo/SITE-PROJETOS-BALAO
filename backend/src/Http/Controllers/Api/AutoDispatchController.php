@@ -65,7 +65,8 @@ final class AutoDispatchController
             return Response::json(['error' => 'Regra inválida.'], 422);
         }
         try {
-            $result = $this->service->runRuleById($id);
+            // Lote seguro de 25 por clique (evita timeout de 60s do Nginx e conta em tempo real)
+            $result = $this->service->runRuleById($id, 25);
             return Response::json(['data' => $result]);
         } catch (Throwable $e) {
             return Response::json(['error' => $e->getMessage()], 422);
@@ -76,7 +77,7 @@ final class AutoDispatchController
     {
         @set_time_limit(240);
         try {
-            $result = $this->service->runAllEnabled();
+            $result = $this->service->runAllEnabled(25);
             return Response::json(['data' => $result]);
         } catch (Throwable $e) {
             return Response::json(['error' => $e->getMessage()], 500);

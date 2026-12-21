@@ -13,12 +13,16 @@ import './LandingPage.css';
 type Mode = 'login' | 'register' | 'forgot';
 
 export function LoginPage() {
-  const { login, register } = useAuth();
+  const { login, register, confirmRegister } = useAuth();
   const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [registerStep, setRegisterStep] = useState<'form' | 'verify'>('form');
+  const [registerCode, setRegisterCode] = useState('');
+  const [registerExpiresAt, setRegisterExpiresAt] = useState<string | null>(null);
+  const [registerSecondsLeft, setRegisterSecondsLeft] = useState<number | null>(null);
   const [forgotStep, setForgotStep] = useState<'request' | 'verify'>('request');
   const [resetCode, setResetCode] = useState('');
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
@@ -184,10 +188,55 @@ export function LoginPage() {
     setFormError(null);
     setFormSuccess(null);
     setConfirmPassword('');
+    setRegisterStep('form');
+    setRegisterCode('');
+    setRegisterExpiresAt(null);
+    setRegisterSecondsLeft(null);
     if (nextMode === 'forgot') {
       setForgotStep('request');
       setResetCode('');
       setPassword('');
+    }
+  }
+
+  useEffect(() => {
+    if (mode !== 'register' || registerStep !== 'verify' || !registerExpiresAt) {
+      setRegisterSecondsLeft(null);
+      return;
+    }
+    const targetMs = new Date(registerExpiresAt.replace(' ', 'T')).getTime();
+    if (!Number.isFinite(targetMs)) return;
+
+    const tick = () => {
+      const left = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+      setRegisterSecondsLeft(left);
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [mode, registerStep, registerExpiresAt]);
+
+  async function handleResendRegisterCode() {
+    setFormError(null);
+    setFormSuccess(null);
+    setIsSubmitting(true);
+    try {
+      const res = await api.resendRegisterCode(email.trim());
+      if (res.expires_at) setRegisterExpiresAt(res.expires_at);
+      setFormSuccess(res.message ?? 'Novo código enviado para o seu e-mail!');
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 410) {
+          setRegisterStep('form');
+          setRegisterCode('');
+          setRegisterExpiresAt(null);
+        }
+        setFormError(error.message);
+      } else {
+        setFormError('Não foi possível reenviar o código agora.');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -264,6 +313,31 @@ export function LoginPage() {
       return;
     }
 
+    if (mode === 'register' && registerStep === 'verify') {
+      if (!/^\d{6}$/.test(registerCode.trim())) {
+        setFieldErrors({ registerCode: 'Digite o código de 6 dígitos enviado para o seu e-mail.' });
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        await confirmRegister(email.trim(), registerCode.trim(), password);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          if (error.status === 410) {
+            setRegisterStep('form');
+            setRegisterCode('');
+            setRegisterExpiresAt(null);
+          }
+          setFormError(error.message);
+        } else {
+          setFormError('Não foi possível validar o código. Tente novamente.');
+        }
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     if (mode === 'register' && password !== confirmPassword) {
       setFieldErrors({ confirmPassword: 'As senhas nao sao iguais.' });
       return;
@@ -280,7 +354,17 @@ export function LoginPage() {
       if (mode === 'login') {
         await login(email, password);
       } else {
-        await register(name, email, password, acceptedTerms, referralCode);
+        const pending = await register(name, email, password, acceptedTerms, referralCode);
+        if (pending && pending.requires_verification) {
+          setEmail(pending.email);
+          setRegisterExpiresAt(pending.expires_at);
+          setRegisterCode('');
+          setRegisterStep('verify');
+          setFormSuccess(
+            pending.message ??
+              `Enviamos um código de 6 dígitos para ${pending.email}. Digite abaixo para concluir a criação da sua conta.`
+          );
+        }
       }
     } catch (error) {
       if (error instanceof ApiError) {
@@ -366,6 +450,45 @@ export function LoginPage() {
               {formSuccess}
             </div>
           )}
+          {mode === 'register' && registerStep === 'verify' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.35)', borderRadius: '10px', padding: '12px', fontSize: '12.5px', color: '#e2e8f0', lineHeight: 1.5 }}>
+                <strong style={{ color: '#7dd3fc', display: 'block', marginBottom: '4px' }}>
+                  Confirme seu e-mail para criar a conta
+                </strong>
+                Enviamos um código de 6 dígitos para <strong style={{ color: '#fff' }}>{email}</strong>.
+                <br />
+                <span style={{ color: '#fca5a5', fontWeight: 600 }}>
+                  Sua conta só será criada após digitar este código.
+                  {registerSecondsLeft !== null && (
+                    <>
+                      {' '}
+                      {registerSecondsLeft > 0
+                        ? `Tempo restante: ${String(Math.floor(registerSecondsLeft / 60)).padStart(2, '0')}:${String(registerSecondsLeft % 60).padStart(2, '0')}.`
+                        : 'Prazo expirado! Volte e tente novamente.'}
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <label className="auth-field">
+                <span>Código de 6 dígitos (enviado no e-mail)</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoFocus
+                  placeholder="000000"
+                  value={registerCode}
+                  onChange={(event) => setRegisterCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  style={{ fontSize: '20px', letterSpacing: '6px', textAlign: 'center', fontWeight: 700 }}
+                  required
+                />
+                {fieldErrors.registerCode && <small className="auth-error">{fieldErrors.registerCode}</small>}
+              </label>
+            </div>
+          ) : (
+            <>
           {mode === 'register' && referralCode && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(52, 211, 153, 0.35)', color: '#6ee7b7', borderRadius: '9px', padding: '8px 11px', fontSize: '12px', fontWeight: 600 }}>
               <Gift size={15} />
@@ -537,6 +660,8 @@ export function LoginPage() {
               {fieldErrors.terms && <small className="auth-error">{fieldErrors.terms}</small>}
             </div>
           )}
+            </>
+          )}
 
           {formError && <p className="auth-form-error">{formError}</p>}
 
@@ -544,18 +669,67 @@ export function LoginPage() {
             type="submit"
             className="auth-submit"
             data-testid={mode === 'forgot' ? (forgotStep === 'request' ? 'forgot-send-code-btn' : 'forgot-submit-reset-btn') : undefined}
-            disabled={isSubmitting}
+            disabled={isSubmitting || (mode === 'register' && registerStep === 'verify' && registerSecondsLeft === 0)}
           >
             {isSubmitting
               ? 'Aguarde...'
               : mode === 'login'
                 ? 'Entrar'
                 : mode === 'register'
-                  ? 'Criar conta'
+                  ? registerStep === 'verify'
+                    ? 'Confirmar código e criar conta'
+                    : 'Enviar código no e-mail'
                   : forgotStep === 'request'
                     ? 'Enviar código no e-mail'
                     : 'Trocar senha'}
           </button>
+
+          {mode === 'register' && registerStep === 'verify' && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => void handleResendRegisterCode()}
+                style={{
+                  flex: 1,
+                  background: 'transparent',
+                  border: '1px solid rgba(148, 163, 184, 0.3)',
+                  color: '#cbd5e1',
+                  borderRadius: 9,
+                  padding: '8px 12px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Reenviar código
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setRegisterStep('form');
+                  setRegisterCode('');
+                  setRegisterExpiresAt(null);
+                  setFormError(null);
+                  setFormSuccess(null);
+                }}
+                style={{
+                  flex: 1,
+                  background: 'transparent',
+                  border: '1px solid rgba(148, 163, 184, 0.3)',
+                  color: '#94a3b8',
+                  borderRadius: 9,
+                  padding: '8px 12px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Corrigir e-mail / Voltar
+              </button>
+            </div>
+          )}
 
           {mode === 'forgot' && forgotStep === 'verify' && (
             <button

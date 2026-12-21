@@ -49,6 +49,25 @@ final class UserService
         return $this->findById($id) ?? [];
     }
 
+    /** Cria usuario ja com e-mail validado (usado apos confirmacao do codigo no pre-cadastro). */
+    public function createVerifiedFromHash(string $name, string $email, string $passwordHash, ?int $referredByUserId = null): array
+    {
+        $stmt = Db::connection()->prepare(
+            'INSERT INTO users (name, email, password_hash, role, status, referred_by_user_id, email_verified_at)
+             VALUES (:name, :email, :password_hash, "user", "pending_payment", :referred_by, NOW())'
+        );
+        $stmt->execute([
+            'name' => $name,
+            'email' => $email,
+            'password_hash' => $passwordHash,
+            'referred_by' => $referredByUserId,
+        ]);
+
+        $id = (int) Db::connection()->lastInsertId();
+
+        return $this->findById($id) ?? [];
+    }
+
     public function updatePassword(int $userId, string $newPassword): void
     {
         $stmt = Db::connection()->prepare('UPDATE users SET password_hash = :password_hash WHERE id = :id');

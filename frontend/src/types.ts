@@ -256,6 +256,13 @@ export interface LojaPagamento {
   paid_at: string | null;
 }
 
+export interface RegisterPendingResponse {
+  requires_verification: true;
+  email: string;
+  expires_at: string;
+  message?: string;
+}
+
 export interface AuthResponse {
   user: User;
   token: string;
@@ -1021,6 +1028,7 @@ export interface AutoDispatchRunResult {
   rule_id: number;
   rule_name: string;
   matched: number;
+  remaining?: number;
   emails_sent: number;
   emails_failed: number;
   popups_scheduled: number;

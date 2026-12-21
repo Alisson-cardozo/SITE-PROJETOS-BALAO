@@ -288,10 +288,13 @@ export function AdminAutoDispatchPanel() {
       const res = await api.adminRunAutoDispatchRule(rule.id, token);
       const d = res.data;
       setRunFeedback(
-        `Regra "${d.rule_name}" executada: ${d.matched} cliente(s) encontrado(s) · ${d.emails_sent} e-mail(s) enviado(s)` +
+        `Regra "${d.rule_name}" executada: ${d.matched} cliente(s) neste lote · ${d.emails_sent} e-mail(s) enviado(s)` +
           (d.emails_failed > 0 ? ` · ${d.emails_failed} falha(s)` : '') +
           (d.popups_scheduled > 0 ? ` · ${d.popups_scheduled} pop-up(s) agendado(s)` : '') +
-          (d.cupom_codigo ? ` · Cupom: ${d.cupom_codigo}` : '')
+          (d.cupom_codigo ? ` · Cupom: ${d.cupom_codigo}` : '') +
+          (d.remaining && d.remaining > 0
+            ? ` · Ainda restam ${d.remaining} na fila (clique novamente para enviar o próximo lote de 25 ou aguarde o envio automático de hora em hora).`
+            : '')
       );
       await load();
     } catch (err) {

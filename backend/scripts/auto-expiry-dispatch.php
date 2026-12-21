@@ -15,6 +15,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/../bootstrap/app.php';
 
 use App\Services\AutoDispatchService;
+use App\Support\Db;
+
+// Limpa pre-cadastros que expiraram sem confirmar o codigo de e-mail
+try {
+    Db::connection()->exec('DELETE FROM pending_registrations WHERE expires_at <= NOW()');
+} catch (\Throwable) {
+}
 
 $service = new AutoDispatchService();
 $res = $service->runAllEnabled(150);

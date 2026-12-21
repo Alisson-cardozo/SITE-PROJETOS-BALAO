@@ -94,12 +94,32 @@ final class AutoDispatchService
         $pdo = Db::connection();
 
         $rows = $pdo->query("
-            SELECT * FROM auto_dispatch_rules
-            ORDER BY FIELD(trigger_type, 'before_expiry', 'after_expiry', 'never_subscribed'), days_offset ASC, id ASC
+            SELECT
+                r.*,
+                (SELECT COUNT(*) FROM auto_dispatch_logs l WHERE l.rule_id = r.id) AS logged_total,
+                (SELECT MAX(l2.sent_at) FROM auto_dispatch_logs l2 WHERE l2.rule_id = r.id) AS logged_last_at
+            FROM auto_dispatch_rules r
+            ORDER BY FIELD(r.trigger_type, 'before_expiry', 'after_expiry', 'never_subscribed'), r.days_offset ASC, r.id ASC
         ")->fetchAll();
 
         $rules = [];
         foreach ($rows as $r) {
+            $loggedTotal = (int) ($r['logged_total'] ?? 0);
+            if ($loggedTotal > (int) ($r['total_sent'] ?? 0)) {
+                $r['total_sent'] = $loggedTotal;
+                try {
+                    $pdo->prepare('UPDATE auto_dispatch_rules SET total_sent = :tot, last_run_at = COALESCE(last_run_at, :last_at) WHERE id = :id')
+                        ->execute([
+                            'tot' => $loggedTotal,
+                            'last_at' => $r['logged_last_at'] ?? null,
+                            'id' => (int) $r['id'],
+                        ]);
+                } catch (Throwable) {
+                }
+            }
+            if (empty($r['last_run_at']) && !empty($r['logged_last_at'])) {
+                $r['last_run_at'] = $r['logged_last_at'];
+            }
             $eligible = $this->findEligibleUsers($pdo, $r, 500);
             $rules[] = $this->toPublicRule($r, count($eligible));
         }
@@ -255,6 +275,8 @@ final class AutoDispatchService
      */
     private function executeRule(array $rule, int $limit): array
     {
+        @ignore_user_abort(true);
+        @set_time_limit(240);
         $pdo = Db::connection();
         $ruleId = (int) $rule['id'];
         $sendEmail = ((int) $rule['send_email']) === 1;
@@ -318,6 +340,11 @@ final class AutoDispatchService
             VALUES
                 (:rule_id, :user_id, :cycle_expires_at, :email_sent, :popup_created, :cupom_codigo)
         ');
+        $incRuleStmt = $pdo->prepare('
+            UPDATE auto_dispatch_rules
+            SET last_run_at = NOW(), total_sent = total_sent + 1
+            WHERE id = :id
+        ');
 
         foreach ($users as $u) {
             $uid = (int) $u['id'];
@@ -354,6 +381,9 @@ final class AutoDispatchService
                 'popup_created' => $showPopup ? 1 : 0,
                 'cupom_codigo' => $couponInfo['codigo'] ?? null,
             ]);
+            if ($logStmt->rowCount() > 0) {
+                $incRuleStmt->execute(['id' => $ruleId]);
+            }
 
             UserDispatchLogService::record(
                 $uid,
@@ -392,16 +422,14 @@ final class AutoDispatchService
             }
         }
 
-        $pdo->prepare('
-            UPDATE auto_dispatch_rules
-            SET last_run_at = NOW(), total_sent = total_sent + :inc
-            WHERE id = :id
-        ')->execute(['inc' => count($users), 'id' => $ruleId]);
+        $pdo->prepare('UPDATE auto_dispatch_rules SET last_run_at = NOW() WHERE id = :id')->execute(['id' => $ruleId]);
+        $remainingCount = count($this->findEligibleUsers($pdo, $rule, 500));
 
         return [
             'rule_id' => $ruleId,
             'rule_name' => (string) $rule['name'],
             'matched' => count($users),
+            'remaining' => $remainingCount,
             'emails_sent' => $emailsSent,
             'emails_failed' => $emailsFailed,
             'popups_scheduled' => $showPopup ? count($users) : 0,
