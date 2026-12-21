@@ -1066,7 +1066,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
-        downloadBlob(blob, `${slugifyFilename(nome || 'lanternagem-bojo')}.pdf`);
+        downloadBlob(blob, `${slugifyFilename(nome || 'lanternagem-bojo')}.pdf`, 'lanternagem');
       } catch (err) {
         setPdfError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF.');
       } finally {
@@ -1079,7 +1079,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
     const canvas = canvasRef.current;
     if (!canvas || !colors) return;
     const filename = `${slugifyFilename(nome || 'lanternagem-bojo')}.png`;
-    downloadCanvasAsPng(canvas, filename);
+    downloadCanvasAsPng(canvas, filename, 'lanternagem');
   }
 
   function openWorkspaceEmailModal() {

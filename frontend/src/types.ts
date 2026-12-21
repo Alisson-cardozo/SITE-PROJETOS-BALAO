@@ -58,6 +58,10 @@ export interface UserUsageStats {
   bandeiras_enviadas_email: number;
   paineis_baixados: number;
   paineis_enviados_email: number;
+  lanternagem_criadas?: number;
+  lanternagem_baixadas?: number;
+  lanternagem_enviadas_email?: number;
+  gaiola_prato_criados?: number;
   outros_criados: number;
   outros_baixados: number;
   outros_enviados_email: number;

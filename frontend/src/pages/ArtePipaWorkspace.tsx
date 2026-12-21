@@ -1795,7 +1795,7 @@ export function ArtePipaWorkspace() {
                     await ensurePipaOverlayImageLoaded(cfg.artworkOverlay.displayDataUrl || cfg.artworkOverlay.originalDataUrl);
                   }
                   const blob = buildPipaProjetoSheetPdf(cfg, nome, sheetFmt);
-                  downloadBlob(blob, `projeto-pipa-${sheetFmt}-${slugifyFilename(nome)}.pdf`);
+                  downloadBlob(blob, `projeto-pipa-${sheetFmt}-${slugifyFilename(nome)}.pdf`, 'pipa');
                 }}
               >
                 <Download size={15} /> Baixar Projeto da Pipa (PDF {sheetFmt.toUpperCase()})
@@ -1892,7 +1892,7 @@ export function ArtePipaWorkspace() {
                     await ensurePipaOverlayImageLoaded(cfg.artworkOverlay.displayDataUrl || cfg.artworkOverlay.originalDataUrl);
                   }
                   const blob = buildPipaMolde1to1Pdf(cfg, nome, moldeMode);
-                  downloadBlob(blob, `molde-pipa-1-1-${moldeMode}-${slugifyFilename(nome)}.pdf`);
+                  downloadBlob(blob, `molde-pipa-1-1-${moldeMode}-${slugifyFilename(nome)}.pdf`, 'pipa');
                 }}
               >
                 <Printer size={15} /> Baixar Molde do Papel 1:1 (PDF)
@@ -1915,7 +1915,7 @@ export function ArtePipaWorkspace() {
                 style={{ background: '#d97706', color: '#ffffff' }}
                 onClick={() => {
                   const blob = buildPipaForma1to1Pdf(cfg, nome, moldeMode);
-                  downloadBlob(blob, `forma-pipa-1-1-${moldeMode}-${slugifyFilename(nome)}.pdf`);
+                  downloadBlob(blob, `forma-pipa-1-1-${moldeMode}-${slugifyFilename(nome)}.pdf`, 'pipa');
                 }}
               >
                 <Ruler size={15} /> Baixar Molde da Forma 1:1 ({moldeMode === 'whole' ? 'Plotter' : moldeMode.toUpperCase()})
@@ -1931,7 +1931,7 @@ export function ArtePipaWorkspace() {
               <button
                 type="button"
                 className="gomo-wiz-btn"
-                onClick={() => finalCanvasRef.current && downloadCanvasAsPng(finalCanvasRef.current, `${slugifyFilename(nome)}.png`)}
+                onClick={() => finalCanvasRef.current && downloadCanvasAsPng(finalCanvasRef.current, `${slugifyFilename(nome)}.png`, 'pipa')}
               >
                 <Download size={14} /> Baixar Imagem PNG
               </button>
@@ -1989,7 +1989,7 @@ export function ArtePipaWorkspace() {
                         type="button"
                         className="gomo-wiz-btn"
                         style={{ padding: '5px 10px', fontSize: '0.75rem' }}
-                        onClick={() => downloadBlob(buildPipaMolde1to1Pdf(proj.state.pipaConfig!, proj.nome, 'whole'), `molde-${slugifyFilename(proj.nome)}.pdf`)}
+                        onClick={() => downloadBlob(buildPipaMolde1to1Pdf(proj.state.pipaConfig!, proj.nome, 'whole'), `molde-${slugifyFilename(proj.nome)}.pdf`, 'pipa')}
                       >
                         <Download size={13} /> Molde 1:1
                       </button>

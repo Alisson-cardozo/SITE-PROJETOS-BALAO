@@ -776,7 +776,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       cestoAlturaCm: cestoAlturaEffective,
       cestoRepeats: bCfg.cestoRepeats,
     });
-    downloadBlob(blob, `plotter-${slugifyFilename(nome || 'biscoito-golfier')}-escala-1-1.pdf`);
+    downloadBlob(blob, `plotter-${slugifyFilename(nome || 'biscoito-golfier')}-escala-1-1.pdf`, 'biscoito');
   }
 
   async function handleDownloadPdf() {
@@ -798,12 +798,12 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       cestoAlturaCm: cestoAlturaEffective,
       cestoRepeats: bCfg.cestoRepeats,
     });
-    downloadBlob(blob, `${slugifyFilename(nome || 'biscoito-golfier')}.pdf`);
+    downloadBlob(blob, `${slugifyFilename(nome || 'biscoito-golfier')}.pdf`, 'biscoito');
   }
 
   function handleDownloadPng() {
     if (canvas2dRef.current) {
-      downloadCanvasAsPng(canvas2dRef.current, `${slugifyFilename(nome || 'biscoito-golfier')}-molde`);
+      downloadCanvasAsPng(canvas2dRef.current, `${slugifyFilename(nome || 'biscoito-golfier')}-molde`, 'biscoito');
     }
   }
 
@@ -828,7 +828,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       cestoRepeats: bCfg.cestoRepeats,
       pageSize,
     });
-    downloadBlob(blob, `projeto-${pageSize}-${slugifyFilename(nome || 'biscoito-golfier')}.pdf`);
+    downloadBlob(blob, `projeto-${pageSize}-${slugifyFilename(nome || 'biscoito-golfier')}.pdf`, 'biscoito');
   }
 
   async function handleDownloadMoldeTaqueado() {
@@ -851,7 +851,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       cestoAlturaCm: cestoAlturaEffective,
       cestoRepeats: bCfg.cestoRepeats,
     });
-    downloadBlob(blob, `molde-taqueado-1-1-${slugifyFilename(nome || 'biscoito-golfier')}.pdf`);
+    downloadBlob(blob, `molde-taqueado-1-1-${slugifyFilename(nome || 'biscoito-golfier')}.pdf`, 'biscoito');
   }
 
   const activeArtMode: 'geometric' | 'taqueado' = isTaqueadoActiveForSurface(bCfg, drawSurface)

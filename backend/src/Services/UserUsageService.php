@@ -110,6 +110,10 @@ final class UserUsageService
             'bandeiras_enviadas_email' => 0,
             'paineis_baixados' => 0,
             'paineis_enviados_email' => 0,
+            'lanternagem_criadas' => 0,
+            'lanternagem_baixadas' => 0,
+            'lanternagem_enviadas_email' => 0,
+            'gaiola_prato_criados' => 0,
             'outros_criados' => 0,
             'outros_baixados' => 0,
             'outros_enviados_email' => 0,
@@ -181,6 +185,12 @@ final class UserUsageService
                     } else {
                         $map[$uid]['paineis_enviados_email'] += $qtd;
                     }
+                } elseif ($mod === 'lanternagem') {
+                    if ($act === 'download') {
+                        $map[$uid]['lanternagem_baixadas'] += $qtd;
+                    } else {
+                        $map[$uid]['lanternagem_enviadas_email'] += $qtd;
+                    }
                 } else {
                     if ($act === 'download') {
                         $map[$uid]['outros_baixados'] += $qtd;
@@ -228,30 +238,45 @@ final class UserUsageService
         } catch (Throwable) {
         }
 
-        // 4. Outros projetos salvos (lanterna_projects + gaiola_prato_projects)
-        foreach (['lanterna_projects', 'gaiola_prato_projects'] as $tbl) {
-            try {
-                $rows = $pdo->query("
-                    SELECT created_by AS uid, COUNT(*) AS qtd, MAX(created_at) AS last_at
-                    FROM {$tbl}
-                    GROUP BY created_by
-                ")->fetchAll();
-                foreach ($rows as $r) {
-                    $uid = (int) ($r['uid'] ?? 0);
-                    if ($uid <= 0) continue;
-                    $ensure($uid);
-                    $map[$uid]['outros_criados'] += (int) $r['qtd'];
-                    $updateLast($uid, $r['last_at'] ? (string) $r['last_at'] : null);
-                }
-            } catch (Throwable) {
+        // 4. Lanternagem de Bojo e Gaiolas/Pratos salvos
+        try {
+            $rows = $pdo->query("
+                SELECT created_by AS uid, COUNT(*) AS qtd, MAX(created_at) AS last_at
+                FROM lanterna_projects
+                GROUP BY created_by
+            ")->fetchAll();
+            foreach ($rows as $r) {
+                $uid = (int) ($r['uid'] ?? 0);
+                if ($uid <= 0) continue;
+                $ensure($uid);
+                $map[$uid]['lanternagem_criadas'] += (int) $r['qtd'];
+                $updateLast($uid, $r['last_at'] ? (string) $r['last_at'] : null);
             }
+        } catch (Throwable) {
+        }
+
+        try {
+            $rows = $pdo->query("
+                SELECT created_by AS uid, COUNT(*) AS qtd, MAX(created_at) AS last_at
+                FROM gaiola_prato_projects
+                GROUP BY created_by
+            ")->fetchAll();
+            foreach ($rows as $r) {
+                $uid = (int) ($r['uid'] ?? 0);
+                if ($uid <= 0) continue;
+                $ensure($uid);
+                $map[$uid]['gaiola_prato_criados'] += (int) $r['qtd'];
+                $map[$uid]['outros_criados'] += (int) $r['qtd'];
+                $updateLast($uid, $r['last_at'] ? (string) $r['last_at'] : null);
+            }
+        } catch (Throwable) {
         }
 
         // Consolida totais por usuario
         foreach ($map as $uid => $st) {
-            $totalCriados = $st['moldes_criados'] + $st['bandeiras_criadas'] + $st['outros_criados'];
-            $totalBaixados = $st['moldes_baixados'] + $st['bandeiras_baixadas'] + $st['paineis_baixados'] + $st['outros_baixados'];
-            $totalEmail = $st['moldes_enviados_email'] + $st['bandeiras_enviadas_email'] + $st['paineis_enviados_email'] + $st['outros_enviados_email'];
+            $totalCriados = $st['moldes_criados'] + $st['bandeiras_criadas'] + $st['lanternagem_criadas'] + $st['outros_criados'];
+            $totalBaixados = $st['moldes_baixados'] + $st['bandeiras_baixadas'] + $st['paineis_baixados'] + $st['lanternagem_baixadas'] + $st['outros_baixados'];
+            $totalEmail = $st['moldes_enviados_email'] + $st['bandeiras_enviadas_email'] + $st['paineis_enviados_email'] + $st['lanternagem_enviadas_email'] + $st['outros_enviados_email'];
 
             $map[$uid]['total_criados'] = $totalCriados;
             $map[$uid]['total_baixados'] = $totalBaixados;
@@ -280,6 +305,10 @@ final class UserUsageService
             'bandeiras_enviadas_email' => 0,
             'paineis_baixados' => 0,
             'paineis_enviados_email' => 0,
+            'lanternagem_criadas' => 0,
+            'lanternagem_baixadas' => 0,
+            'lanternagem_enviadas_email' => 0,
+            'gaiola_prato_criados' => 0,
             'outros_criados' => 0,
             'outros_baixados' => 0,
             'outros_enviados_email' => 0,
@@ -299,6 +328,10 @@ final class UserUsageService
             'bandeiras_enviadas_email',
             'paineis_baixados',
             'paineis_enviados_email',
+            'lanternagem_criadas',
+            'lanternagem_baixadas',
+            'lanternagem_enviadas_email',
+            'gaiola_prato_criados',
             'outros_criados',
             'outros_baixados',
             'outros_enviados_email',

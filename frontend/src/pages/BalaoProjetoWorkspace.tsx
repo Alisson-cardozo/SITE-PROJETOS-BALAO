@@ -1731,7 +1731,7 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
     setTimeout(() => {
       try {
         const blob = buildPdfBlob();
-        downloadBlob(blob, `${slugifyFilename(nome || 'projeto-balao')}.pdf`);
+        downloadBlob(blob, `${slugifyFilename(nome || 'projeto-balao')}.pdf`, 'balao');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Erro ao gerar PDF.');
       } finally {
@@ -1743,7 +1743,7 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
   function handleDownloadPng(withOverlays: boolean) {
     if (!colors) return;
     if (withOverlays && canvasRef.current) {
-      downloadCanvasAsPng(canvasRef.current, `${slugifyFilename(nome || 'projeto-balao')}-grade.png`);
+      downloadCanvasAsPng(canvasRef.current, `${slugifyFilename(nome || 'projeto-balao')}-grade.png`, 'balao');
       return;
     }
     const clean = document.createElement('canvas');
@@ -1757,7 +1757,7 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
         ctx.fillRect(x, y, 1, 1);
       }
     }
-    downloadCanvasAsPng(clean, `${slugifyFilename(nome || 'projeto-balao')}-arte.png`);
+    downloadCanvasAsPng(clean, `${slugifyFilename(nome || 'projeto-balao')}-arte.png`, 'balao');
   }
 
   function handleExportJson() {

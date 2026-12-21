@@ -29,6 +29,10 @@ function UsageCell({ stats }: { stats?: UserUsageStats | null }) {
 
   const hasMoldes = stats.moldes_baixados > 0 || stats.moldes_enviados_email > 0 || stats.moldes_criados > 0;
   const hasBandeiras = stats.bandeiras_criadas > 0 || stats.bandeiras_baixadas > 0 || stats.bandeiras_enviadas_email > 0;
+  const lantCriadas = stats.lanternagem_criadas ?? 0;
+  const lantBaix = stats.lanternagem_baixadas ?? 0;
+  const lantEmail = stats.lanternagem_enviadas_email ?? 0;
+  const hasLanternagem = lantCriadas > 0 || lantBaix > 0 || lantEmail > 0;
   const outrosBaix = stats.paineis_baixados + stats.outros_baixados;
   const outrosEmail = stats.paineis_enviados_email + stats.outros_enviados_email;
   const hasOutros = outrosBaix > 0 || outrosEmail > 0 || stats.outros_criados > 0;
@@ -78,11 +82,42 @@ function UsageCell({ stats }: { stats?: UserUsageStats | null }) {
           title="Bandeiras feitas/salvas, baixadas (PDF/PNG) e enviadas por e-mail"
         >
           <strong style={{ color: '#6ee7b7' }}>Bandeiras:</strong>
-          <span>{stats.bandeiras_criadas} feit</span>
+          <span>{stats.bandeiras_criadas} feitas</span>
           <span>·</span>
           <span>{stats.bandeiras_baixadas} baix</span>
           <span>·</span>
           <span>{stats.bandeiras_enviadas_email} e-mail</span>
+        </div>
+      )}
+      {hasLanternagem && (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '5px',
+            padding: '3px 7px',
+            borderRadius: '6px',
+            background: 'rgba(245, 158, 11, 0.14)',
+            border: '1px solid rgba(245, 158, 11, 0.32)',
+            color: '#fde68a',
+          }}
+          title="Lanternagem de Bojo: salvas, baixadas e enviadas por e-mail"
+        >
+          <strong style={{ color: '#fbbf24' }}>Lanternagem:</strong>
+          <span>{lantCriadas} salvas</span>
+          {lantBaix > 0 && (
+            <>
+              <span>·</span>
+              <span>{lantBaix} baix</span>
+            </>
+          )}
+          {lantEmail > 0 && (
+            <>
+              <span>·</span>
+              <span>{lantEmail} e-mail</span>
+            </>
+          )}
         </div>
       )}
       {hasOutros && (
@@ -98,7 +133,7 @@ function UsageCell({ stats }: { stats?: UserUsageStats | null }) {
             border: '1px solid rgba(56, 189, 248, 0.28)',
             color: '#bae6fd',
           }}
-          title="Painéis, Lanternagem, Gaiolas/Pratos, Biscoito e Pipa"
+          title="Painéis, Gaiolas/Pratos, Biscoito e Pipa"
         >
           <strong style={{ color: '#7dd3fc' }}>Painéis/Outros:</strong>
           <span>{outrosBaix} baix</span>
@@ -468,52 +503,72 @@ export function AdminDashboardPage() {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
                     gap: '12px',
                   }}
                 >
                   <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #2e1065 0%, #4c1d95 100%)', border: '1px solid rgba(167, 139, 250, 0.3)' }}>
                     <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#ede9fe' }}>Moldes Baixados / Impressos</span>
-                      <h3 className="admin-stat-value">{r.uso_sistema.moldes_baixados}</h3>
+                      <span className="admin-stat-label" style={{ color: '#ede9fe' }}>Moldes (E-mail · Baixados · Salvos)</span>
+                      <h3 className="admin-stat-value">
+                        {r.uso_sistema.moldes_enviados_email}{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#ddd6fe' }}>e-mail</span>
+                      </h3>
                       <span className="admin-stat-sub" style={{ color: '#ddd6fe' }}>
-                        <strong>{r.uso_sistema.moldes_enviados_email}</strong> por e-mail · <strong>{r.uso_sistema.moldes_criados}</strong> salvos
+                        <strong>{r.uso_sistema.moldes_baixados}</strong> baix./imp. · <strong>{r.uso_sistema.moldes_criados}</strong> salvos
                       </span>
                     </div>
                     <div className="admin-stat-icon"><Printer size={22} color="#ddd6fe" /></div>
                   </div>
 
-                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #0c4a6e 0%, #0369a1 100%)', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                    <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#e0f2fe' }}>Moldes Enviados por E-mail</span>
-                      <h3 className="admin-stat-value">{r.uso_sistema.moldes_enviados_email}</h3>
-                      <span className="admin-stat-sub" style={{ color: '#bae6fd' }}>
-                        Total de e-mails (todos módulos): <strong>{r.uso_sistema.total_enviados_email}</strong>
-                      </span>
-                    </div>
-                    <div className="admin-stat-icon"><Mail size={22} color="#bae6fd" /></div>
-                  </div>
-
                   <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #064e3b 0%, #047857 100%)', border: '1px solid rgba(52, 211, 153, 0.3)' }}>
                     <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#d1fae5' }}>Bandeiras (Feitas · Baixadas · E-mail)</span>
+                      <span className="admin-stat-label" style={{ color: '#d1fae5' }}>Bandeiras (E-mail · Baixadas · Feitas)</span>
                       <h3 className="admin-stat-value">
-                        {r.uso_sistema.bandeiras_baixadas}{' '}
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#a7f3d0' }}>baix.</span>
+                        {r.uso_sistema.bandeiras_enviadas_email}{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#a7f3d0' }}>por e-mail</span>
                       </h3>
                       <span className="admin-stat-sub" style={{ color: '#a7f3d0' }}>
-                        <strong>{r.uso_sistema.bandeiras_criadas}</strong> feitas · <strong>{r.uso_sistema.bandeiras_enviadas_email}</strong> por e-mail
+                        <strong>{r.uso_sistema.bandeiras_baixadas}</strong> baixadas · <strong>{r.uso_sistema.bandeiras_criadas}</strong> salvas
                       </span>
                     </div>
                     <div className="admin-stat-icon"><Flag size={22} color="#a7f3d0" /></div>
                   </div>
 
+                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #78350f 0%, #92400e 100%)', border: '1px solid rgba(251, 191, 36, 0.35)' }}>
+                    <div className="admin-stat-info">
+                      <span className="admin-stat-label" style={{ color: '#fef3c7' }}>Lanternagem de Bojo</span>
+                      <h3 className="admin-stat-value">
+                        {r.uso_sistema.lanternagem_criadas ?? 0}{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#fde68a' }}>salvas</span>
+                      </h3>
+                      <span className="admin-stat-sub" style={{ color: '#fde68a' }}>
+                        <strong>{r.uso_sistema.lanternagem_baixadas ?? 0}</strong> baixadas · <strong>{r.uso_sistema.lanternagem_enviadas_email ?? 0}</strong> por e-mail
+                      </span>
+                    </div>
+                    <div className="admin-stat-icon"><Hammer size={22} color="#fde68a" /></div>
+                  </div>
+
+                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #0c4a6e 0%, #0369a1 100%)', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                    <div className="admin-stat-info">
+                      <span className="admin-stat-label" style={{ color: '#e0f2fe' }}>Total Enviados por E-mail</span>
+                      <h3 className="admin-stat-value">{r.uso_sistema.total_enviados_email}</h3>
+                      <span className="admin-stat-sub" style={{ color: '#bae6fd' }}>
+                        Moldes: <strong>{r.uso_sistema.moldes_enviados_email}</strong> · Band.: <strong>{r.uso_sistema.bandeiras_enviadas_email}</strong> · Painéis: <strong>{r.uso_sistema.paineis_enviados_email}</strong>
+                      </span>
+                    </div>
+                    <div className="admin-stat-icon"><Mail size={22} color="#bae6fd" /></div>
+                  </div>
+
                   <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', border: '1px solid #334155' }}>
                     <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#cbd5e1' }}>Total Geral Baixado no Sistema</span>
-                      <h3 className="admin-stat-value" style={{ color: '#38bdf8' }}>{r.uso_sistema.total_baixados}</h3>
+                      <span className="admin-stat-label" style={{ color: '#cbd5e1' }}>Total Geral (Salvos + Baixados)</span>
+                      <h3 className="admin-stat-value" style={{ color: '#38bdf8' }}>
+                        {r.uso_sistema.total_criados}{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#94a3b8' }}>salvos · {r.uso_sistema.total_baixados} baix.</span>
+                      </h3>
                       <span className="admin-stat-sub" style={{ color: '#94a3b8' }}>
-                        Painéis: <strong>{r.uso_sistema.paineis_baixados}</strong> baix. / <strong>{r.uso_sistema.paineis_enviados_email}</strong> e-mail · Outros: <strong>{r.uso_sistema.outros_baixados}</strong>
+                        Gaiolas/Pratos: <strong>{r.uso_sistema.gaiola_prato_criados ?? r.uso_sistema.outros_criados}</strong> · Painéis: <strong>{r.uso_sistema.paineis_baixados}</strong> baix. / <strong>{r.uso_sistema.paineis_enviados_email}</strong> e-mail
                       </span>
                     </div>
                     <div className="admin-stat-icon"><Download size={22} color="#38bdf8" /></div>

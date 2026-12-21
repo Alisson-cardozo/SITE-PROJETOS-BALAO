@@ -3,7 +3,6 @@ import { Eye, FileDown, Loader2, Mail, Search, Shapes, Trash2, UserRound, Users,
 import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
 import { PlotterSheetPreview } from '../components/PlotterSheetPreview';
 import { SeparatedPiecesModal } from '../components/SeparatedPiecesModal';
-import { PdfWatermarkCard } from '../components/PdfWatermarkCard';
 import { useLogoWatermark } from '../hooks/useLogoWatermark';
 import { api, ApiError, sendPlotterEmail, sendProjectEmail } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -158,6 +157,7 @@ export function MoldGallery() {
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [ownerFilter, setOwnerFilter] = useState<'all' | 'mine'>('all');
+  const [creatorFilter, setCreatorFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Viewer modal state ("Ver molde")
@@ -365,10 +365,28 @@ export function MoldGallery() {
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
+  const creatorOptions = useMemo(() => {
+    const counts = new Map<number, { id: number; name: string; count: number }>();
+    for (const m of molds) {
+      const id = m.created_by.id;
+      const cur = counts.get(id);
+      if (cur) cur.count += 1;
+      else counts.set(id, { id, name: m.created_by.name || `Usuário #${id}`, count: 1 });
+    }
+    for (const p of legacyProjects) {
+      const id = p.created_by.id;
+      const cur = counts.get(id);
+      if (cur) cur.count += 1;
+      else counts.set(id, { id, name: p.created_by.name || `Usuário #${id}`, count: 1 });
+    }
+    return Array.from(counts.values()).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [molds, legacyProjects]);
+
   const filteredMolds = useMemo(
     () =>
       molds.filter((m) => {
         if (ownerFilter === 'mine' && user && m.created_by.id !== user.id) return false;
+        if (creatorFilter !== 'all' && String(m.created_by.id) !== creatorFilter) return false;
         if (!normalizedQuery) return true;
         return (
           m.nome.toLowerCase().includes(normalizedQuery) ||
@@ -376,13 +394,14 @@ export function MoldGallery() {
           (m.created_by.name || '').toLowerCase().includes(normalizedQuery)
         );
       }),
-    [molds, ownerFilter, user, normalizedQuery]
+    [molds, ownerFilter, creatorFilter, user, normalizedQuery]
   );
 
   const filteredLegacyProjects = useMemo(
     () =>
       legacyProjects.filter((p) => {
         if (ownerFilter === 'mine' && user && p.created_by.id !== user.id) return false;
+        if (creatorFilter !== 'all' && String(p.created_by.id) !== creatorFilter) return false;
         if (!normalizedQuery) return true;
         return (
           p.display_nome.toLowerCase().includes(normalizedQuery) ||
@@ -390,7 +409,7 @@ export function MoldGallery() {
           (p.created_by.name || '').toLowerCase().includes(normalizedQuery)
         );
       }),
-    [legacyProjects, ownerFilter, user, normalizedQuery]
+    [legacyProjects, ownerFilter, creatorFilter, user, normalizedQuery]
   );
 
   const totalAllCount = molds.length + legacyProjects.length;
@@ -425,12 +444,15 @@ export function MoldGallery() {
           marginBottom: 16,
         }}
       >
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button
             type="button"
-            className={`mold-card-btn ${ownerFilter === 'all' ? 'plot' : 'edit'}`}
+            className={`mold-card-btn ${ownerFilter === 'all' && creatorFilter === 'all' ? 'plot' : 'edit'}`}
             style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-            onClick={() => setOwnerFilter('all')}
+            onClick={() => {
+              setOwnerFilter('all');
+              setCreatorFilter('all');
+            }}
           >
             <Users size={15} />
             Todos os moldes ({totalAllCount})
@@ -439,11 +461,39 @@ export function MoldGallery() {
             type="button"
             className={`mold-card-btn ${ownerFilter === 'mine' ? 'plot' : 'edit'}`}
             style={{ padding: '8px 14px', fontSize: '0.84rem' }}
-            onClick={() => setOwnerFilter('mine')}
+            onClick={() => {
+              setOwnerFilter('mine');
+              setCreatorFilter('all');
+            }}
           >
             <UserRound size={15} />
             Meus moldes ({totalMineCount})
           </button>
+          {creatorOptions.length > 1 && (
+            <select
+              value={creatorFilter}
+              onChange={(e) => {
+                setCreatorFilter(e.target.value);
+                if (e.target.value !== 'all') setOwnerFilter('all');
+              }}
+              aria-label="Filtrar moldes por cliente"
+              style={{
+                ...modalInputStyle,
+                width: 'auto',
+                minWidth: 210,
+                padding: '8px 12px',
+                fontSize: '0.84rem',
+                background: 'rgba(15, 23, 42, 0.85)',
+              }}
+            >
+              <option value="all">Filtrar por cliente (todos)</option>
+              {creatorOptions.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name} ({c.count})
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div style={{ position: 'relative', minWidth: 220, flex: '0 1 300px' }}>
@@ -475,10 +525,6 @@ export function MoldGallery() {
       </div>
 
       {error && <p className="mold-import-error">{error}</p>}
-
-      <div style={{ marginBottom: 14, maxWidth: 460 }}>
-        <PdfWatermarkCard wm={wm} title="Logo nos PDFs da Galeria" compact />
-      </div>
 
       {loading && totalAllCount === 0 ? (
         <div className="mold-gallery-empty">

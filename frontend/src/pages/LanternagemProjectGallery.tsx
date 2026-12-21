@@ -167,7 +167,7 @@ export function LanternagemProjectGallery({ onOpen, refreshKey = 0 }: Lanternage
     window.setTimeout(() => {
       try {
         const { blob, filename } = buildProjectLanternaPdf(project);
-        downloadBlob(blob, filename);
+        downloadBlob(blob, filename, 'lanternagem');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF deste projeto.');
       } finally {

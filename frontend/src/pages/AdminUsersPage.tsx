@@ -1272,6 +1272,34 @@ export function AdminUsersPage() {
                         <span>{u.usage_stats.bandeiras_enviadas_email} e-mail</span>
                       </span>
 
+                      {((u.usage_stats.lanternagem_criadas ?? 0) > 0 ||
+                        (u.usage_stats.lanternagem_baixadas ?? 0) > 0 ||
+                        (u.usage_stats.lanternagem_enviadas_email ?? 0) > 0) && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '3px 9px',
+                            borderRadius: '7px',
+                            background: 'rgba(245, 158, 11, 0.14)',
+                            border: '1px solid rgba(245, 158, 11, 0.35)',
+                            color: '#fde68a',
+                          }}
+                        >
+                          <strong>Lanternagem:</strong>
+                          <span>{u.usage_stats.lanternagem_criadas ?? 0} salvas</span>
+                          <span>·</span>
+                          <span>{u.usage_stats.lanternagem_baixadas ?? 0} baix</span>
+                          {(u.usage_stats.lanternagem_enviadas_email ?? 0) > 0 && (
+                            <>
+                              <span>·</span>
+                              <span>{u.usage_stats.lanternagem_enviadas_email ?? 0} e-mail</span>
+                            </>
+                          )}
+                        </span>
+                      )}
+
                       {(u.usage_stats.paineis_baixados > 0 ||
                         u.usage_stats.paineis_enviados_email > 0 ||
                         u.usage_stats.outros_baixados > 0 ||

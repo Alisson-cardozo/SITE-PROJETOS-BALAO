@@ -842,19 +842,19 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
   const handleDownloadSvg = () => {
     const svg = buildGaiolaPratoSvg(state, nome);
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-    downloadBlob(blob, `${slugifyFilename(nome || state.tipo)}-vetor.svg`);
+    downloadBlob(blob, `${slugifyFilename(nome || state.tipo)}-vetor.svg`, 'gaiola_prato');
   };
 
   const handleDownloadPdf = async (targetState = state, targetName = nome) => {
     await preloadStateSurfaceOverlays(targetState, token);
     const blob = buildGaiolaPratoPdf(targetState, targetName);
-    downloadBlob(blob, `${slugifyFilename(targetName || targetState.tipo)}-escala-real.pdf`);
+    downloadBlob(blob, `${slugifyFilename(targetName || targetState.tipo)}-escala-real.pdf`, 'gaiola_prato');
   };
 
   const handleDownloadProjetoSheet = async (fmt: 'a4' | 'a3') => {
     await preloadStateSurfaceOverlays(state, token);
     const blob = buildGaiolaPratoProjetoSheetPdf(state, nome, fmt);
-    downloadBlob(blob, `projeto-${fmt}-${slugifyFilename(nome || state.tipo)}.pdf`);
+    downloadBlob(blob, `projeto-${fmt}-${slugifyFilename(nome || state.tipo)}.pdf`, 'gaiola_prato');
   };
 
   const handleDownloadMoldeTaqueado = () => {
@@ -863,7 +863,7 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
       bainhaCm: Math.max(0, state.bainhaCm ?? 1),
       tacoSeamCm: Math.max(0, tacoSeamCm || 0),
     });
-    downloadBlob(blob, `molde-taqueado-1-1-${slugifyFilename(nome || state.tipo)}.pdf`);
+    downloadBlob(blob, `molde-taqueado-1-1-${slugifyFilename(nome || state.tipo)}.pdf`, 'gaiola_prato');
   };
 
   const activeArtMode: 'geometric' | 'taqueado' = isTaqueadoActiveForSurface(state, activeSurface)
@@ -905,7 +905,7 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     } else {
       renderGaiolaPratoSurface(exportCanvas, activeSurface, state, 900, { omitGridHelpers: activeSurface === 'prato' });
     }
-    downloadCanvasAsPng(exportCanvas, `${slugifyFilename(nome || activeSurface)}.png`);
+    downloadCanvasAsPng(exportCanvas, `${slugifyFilename(nome || activeSurface)}.png`, 'gaiola_prato');
   };
 
   const handleDeleteSaved = async (proj: GaiolaPratoProject) => {
