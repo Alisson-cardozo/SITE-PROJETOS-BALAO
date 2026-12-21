@@ -18,6 +18,7 @@ import {
   Target,
 } from 'lucide-react';
 import { AdminAutoDispatchPanel } from '../components/AdminAutoDispatchPanel';
+import { CouponPricePreviewCard } from '../components/CouponPricePreviewCard';
 import { api, ApiError } from '../lib/api';
 import { isExpired } from '../lib/access';
 import { useAuth } from '../lib/auth';
@@ -26,6 +27,7 @@ import type {
   ComunicadoAudienceCounts,
   ComunicadoAudienceType,
   Cupom,
+  Plano,
   User,
 } from '../types';
 
@@ -77,6 +79,7 @@ export function AdminComunicadosPage() {
   const [comunicados, setComunicados] = useState<Comunicado[]>([]);
   const [systemUsers, setSystemUsers] = useState<User[]>([]);
   const [cupons, setCupons] = useState<Cupom[]>([]);
+  const [planos, setPlanos] = useState<Plano[]>([]);
   const [counts, setCounts] = useState<ComunicadoAudienceCounts | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -112,8 +115,8 @@ export function AdminComunicadosPage() {
 
   // Cupom de desconto (usado na aba Campanha — opcional e começa em "none" se quiser)
   const [couponMode, setCouponMode] = useState<'none' | 'quick' | 'existing'>('none');
-  const [couponPercentual, setCouponPercentual] = useState<number>(20);
-  const [couponCodigo, setCouponCodigo] = useState<string>('VOLTA20');
+  const [couponPercentual, setCouponPercentual] = useState<number>(10);
+  const [couponCodigo, setCouponCodigo] = useState<string>('MINHA-RENOVACAO');
   const [couponCodigoEdited, setCouponCodigoEdited] = useState<boolean>(false);
   const [couponValidDays, setCouponValidDays] = useState<number>(7);
   const [selectedCouponId, setSelectedCouponId] = useState<number | ''>('');
@@ -135,16 +138,18 @@ export function AdminComunicadosPage() {
     setLoading(true);
     setError(null);
     try {
-      const [commRes, usersRes, cuponsRes] = await Promise.all([
+      const [commRes, usersRes, cuponsRes, planosRes] = await Promise.all([
         api.adminListComunicados(token),
         api.adminListUsers(token),
         api.adminListCupons(token),
+        api.adminListPlanos(token).catch(() => ({ data: [] as Plano[] })),
       ]);
       setComunicados(commRes.data);
       const clients = usersRes.data.filter((u) => u.role === 'user' && u.email);
       setSystemUsers(clients);
       setSelectedEmails(clients.map((u) => u.email));
       setCupons(cuponsRes.data);
+      setPlanos(planosRes.data);
       const firstActive = cuponsRes.data.find((c) => c.ativo);
       if (firstActive && selectedCouponId === '') {
         setSelectedCouponId(firstActive.id);
@@ -184,20 +189,26 @@ export function AdminComunicadosPage() {
     if (kind === 'expired_coupon') {
       setCampanhaAudience('expired');
       setCouponMode('quick');
+      setCouponPercentual(10);
+      setCouponCodigo('MINHA-RENOVACAO');
+      setCouponCodigoEdited(true);
       setSendEmail(true);
       setShowPopup(true);
-      setTitulo('Volte para o Alisson Projetos com {{desconto}} de desconto!');
+      setTitulo('Renove com {{desconto}} OFF — de {{valor_original}} por apenas {{valor_com_desconto}}!');
       setConteudo(
-        'Olá {{nome}},\n\nNotamos que o seu acesso ao Alisson Projetos venceu e queremos você de volta!\n\nPreparamos um cupom exclusivo de {{desconto}} OFF para você renovar ou contratar seu plano agora mesmo:\n\nCupom: {{cupom}}\n\nClique no botão abaixo para acessar a tela de planos já com o seu desconto aplicado!'
+        'Olá {{nome}},\n\nNotamos que o seu acesso ao Alisson Projetos venceu e queremos você de volta!\n\nPreparamos um cupom exclusivo de {{desconto}} OFF para sua renovação: de {{valor_original}}, você paga apenas {{valor_com_desconto}} usando o cupom {{cupom}}!\n\nClique no botão abaixo para renovar já com o seu desconto aplicado!'
       );
     } else if (kind === 'never_bought') {
       setCampanhaAudience('never_bought');
-      setCouponMode('none');
+      setCouponMode('quick');
+      setCouponPercentual(20);
+      setCouponCodigo('MINHA-PRIMEIRA-ASSINATURA');
+      setCouponCodigoEdited(true);
       setSendEmail(true);
       setShowPopup(true);
-      setTitulo('Ative sua conta no Alisson Projetos e libere todas as ferramentas!');
+      setTitulo('Sua primeira assinatura com {{desconto}} OFF — de {{valor_original}} por apenas {{valor_com_desconto}}!');
       setConteudo(
-        'Olá {{nome}},\n\nVimos que você já criou sua conta no Alisson Projetos, mas ainda não assinou um plano.\n\nAtive agora mesmo o seu acesso para criar e baixar moldes taqueados, riscados, leque, bandeiras, painéis, lanternagem de bojo e muito mais!'
+        'Olá {{nome}},\n\nVimos que você já criou sua conta no Alisson Projetos, mas ainda não ativou um plano.\n\nLiberamos um cupom exclusivo de {{desconto}} OFF para a sua primeira assinatura: de {{valor_original}}, você paga apenas {{valor_com_desconto}} usando o cupom {{cupom}}!\n\nAtive agora e libere moldes taqueados, riscados, leque, bandeiras, painéis, lanternagem de bojo e muito mais!'
       );
     } else {
       setCampanhaAudience('expiring_soon');
@@ -1018,25 +1029,87 @@ export function AdminComunicadosPage() {
                             </select>
                           </div>
                         </div>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCouponPercentual(20);
+                              setCouponCodigo('MINHA-PRIMEIRA-ASSINATURA');
+                              setCouponCodigoEdited(true);
+                            }}
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              border: couponCodigo === 'MINHA-PRIMEIRA-ASSINATURA' ? '1px solid #38bdf8' : '1px solid #334155',
+                              background: couponCodigo === 'MINHA-PRIMEIRA-ASSINATURA' ? 'rgba(56, 189, 248, 0.22)' : '#0b0f18',
+                              color: '#bae6fd',
+                            }}
+                          >
+                            1ª Assinatura: MINHA-PRIMEIRA-ASSINATURA (20% OFF)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCouponPercentual(10);
+                              setCouponCodigo('MINHA-RENOVACAO');
+                              setCouponCodigoEdited(true);
+                            }}
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              border: couponCodigo === 'MINHA-RENOVACAO' ? '1px solid #4ade80' : '1px solid #334155',
+                              background: couponCodigo === 'MINHA-RENOVACAO' ? 'rgba(34, 197, 94, 0.22)' : '#0b0f18',
+                              color: '#86efac',
+                            }}
+                          >
+                            Renovação: MINHA-RENOVACAO (10% OFF)
+                          </button>
+                        </div>
+
+                        <CouponPricePreviewCard
+                          planos={planos}
+                          percentual={couponPercentual}
+                          codigo={couponCodigo}
+                        />
                       </div>
                     )}
 
                     {couponMode === 'existing' && (
-                      <div style={{ background: '#161e2e', border: '1px solid #2d3748', borderRadius: '8px', padding: '12px' }}>
+                      <div style={{ background: '#161e2e', border: '1px solid #2d3748', borderRadius: '8px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                         {activeCupons.length === 0 ? (
                           <span style={{ color: '#fca5a5', fontSize: '13px' }}>Nenhum cupom ativo. Use "Escolher % agora".</span>
                         ) : (
-                          <select
-                            value={selectedCouponId}
-                            onChange={(e) => setSelectedCouponId(Number(e.target.value))}
-                            style={{ width: '100%', padding: '9px 10px', background: '#0b0f18', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '13.5px' }}
-                          >
-                            {activeCupons.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.codigo} — {c.percentual}% OFF ({c.nome})
-                              </option>
-                            ))}
-                          </select>
+                          <>
+                            <select
+                              value={selectedCouponId}
+                              onChange={(e) => setSelectedCouponId(Number(e.target.value))}
+                              style={{ width: '100%', padding: '9px 10px', background: '#0b0f18', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '13.5px' }}
+                            >
+                              {activeCupons.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.codigo} — {c.percentual}% OFF ({c.nome})
+                                </option>
+                              ))}
+                            </select>
+                            {(() => {
+                              const picked = activeCupons.find((c) => c.id === Number(selectedCouponId));
+                              if (!picked) return null;
+                              return (
+                                <CouponPricePreviewCard
+                                  planos={planos}
+                                  percentual={picked.percentual}
+                                  codigo={picked.codigo}
+                                  planOverrides={picked.planos}
+                                />
+                              );
+                            })()}
+                          </>
                         )}
                       </div>
                     )}
@@ -1077,7 +1150,7 @@ export function AdminComunicadosPage() {
                       Variáveis opcionais: <code>{'{{nome}}'}</code>
                       {activeTab === 'campanha' && (
                         <>
-                          , <code>{'{{cupom}}'}</code>, <code>{'{{desconto}}'}</code>, <code>{'{{data_vencimento}}'}</code>, <code>{'{{dias_restantes}}'}</code>, <code>{'{{dias_vencido}}'}</code>
+                          , <code>{'{{valor_original}}'}</code>, <code>{'{{valor_com_desconto}}'}</code>, <code>{'{{economia}}'}</code>, <code>{'{{cupom}}'}</code>, <code>{'{{desconto}}'}</code>, <code>{'{{data_vencimento}}'}</code>, <code>{'{{dias_restantes}}'}</code>, <code>{'{{dias_vencido}}'}</code>
                         </>
                       )}
                     </span>

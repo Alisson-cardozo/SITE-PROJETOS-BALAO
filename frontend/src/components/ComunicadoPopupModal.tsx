@@ -3,9 +3,13 @@ import { Check, Copy, Sparkles, Ticket } from 'lucide-react';
 import type { Comunicado } from '../types';
 
 interface Props {
-  comunicado: Pick<Comunicado, 'id' | 'titulo' | 'conteudo' | 'cupom_codigo' | 'cupom_percentual' | 'cupom_valido_ate'>;
+  comunicado: Pick<Comunicado, 'id' | 'titulo' | 'conteudo' | 'cupom_codigo' | 'cupom_percentual' | 'cupom_valido_ate' | 'cupom_precos'>;
   onClose: () => void;
   onUseCoupon?: (codigo: string) => void;
+}
+
+function formatBrl(value: number): string {
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value || 0);
 }
 
 function formatDateBr(iso: string | null | undefined): string | null {
@@ -161,6 +165,50 @@ export function ComunicadoPopupModal({ comunicado, onClose, onUseCoupon }: Props
               <span style={{ fontSize: '12px', color: '#cbd5e1' }}>
                 Válido até <strong style={{ color: '#fff' }}>{cupomValidoAte}</strong>
               </span>
+            )}
+            {comunicado.cupom_precos && comunicado.cupom_precos.length > 0 && (
+              <div
+                style={{
+                  width: '100%',
+                  marginTop: '4px',
+                  background: 'rgba(11, 15, 24, 0.82)',
+                  border: '1px solid rgba(74, 222, 128, 0.35)',
+                  borderRadius: '9px',
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  textAlign: 'left',
+                  boxSizing: 'border-box',
+                }}
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Quanto você paga usando o cupom {cupomCodigo}:
+                </span>
+                {comunicado.cupom_precos.map((p) => (
+                  <div
+                    key={p.plano_id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      flexWrap: 'wrap',
+                      fontSize: '13px',
+                    }}
+                  >
+                    <strong style={{ color: '#f8fafc' }}>{p.nome}</strong>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '7px' }}>
+                      <span style={{ fontSize: '12px', color: '#94a3b8', textDecoration: 'line-through' }}>
+                        De {formatBrl(p.valor_original)}
+                      </span>
+                      <span style={{ fontSize: '16px', fontWeight: 800, color: '#4ade80' }}>
+                        por {formatBrl(p.valor_final)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '4px', width: '100%' }}>
               <button

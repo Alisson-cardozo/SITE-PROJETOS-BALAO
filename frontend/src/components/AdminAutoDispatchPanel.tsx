@@ -17,11 +17,13 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { CouponPricePreviewCard } from './CouponPricePreviewCard';
 import type {
   AutoDispatchOverview,
   AutoDispatchRule,
   AutoDispatchRulePayload,
   AutoDispatchTriggerType,
+  Plano,
 } from '../types';
 
 function formatDataHora(iso: string | null | undefined): string {
@@ -42,9 +44,9 @@ const emptyRuleForm: AutoDispatchRulePayload = {
   show_popup: true,
   titulo: '',
   conteudo: '',
-  coupon_enabled: false,
-  coupon_percentual: 20,
-  coupon_codigo: 'VOLTA20',
+  coupon_enabled: true,
+  coupon_percentual: 10,
+  coupon_codigo: 'MINHA-RENOVACAO',
   coupon_valid_days: 7,
 };
 
@@ -63,6 +65,7 @@ const inputStyle: React.CSSProperties = {
 export function AdminAutoDispatchPanel() {
   const { token } = useAuth();
   const [overview, setOverview] = useState<AutoDispatchOverview | null>(null);
+  const [planos, setPlanos] = useState<Plano[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,8 +86,12 @@ export function AdminAutoDispatchPanel() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.adminListAutoDispatchRules(token);
+      const [res, planosRes] = await Promise.all([
+        api.adminListAutoDispatchRules(token),
+        api.adminListPlanos(token).catch(() => ({ data: [] as Plano[] })),
+      ]);
       setOverview(res.data);
+      setPlanos(planosRes.data);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Não foi possível carregar as regras automáticas.');
     } finally {
@@ -119,36 +126,36 @@ export function AdminAutoDispatchPanel() {
       });
     } else if (trigger === 'never_subscribed') {
       setForm({
-        name: 'Alerta: Clientes que nunca assinaram',
+        name: 'Alerta: Clientes que nunca assinaram (20% OFF)',
         trigger_type: 'never_subscribed',
         days_offset: 0,
         days_max: null,
         enabled: true,
         send_email: true,
         show_popup: true,
-        titulo: 'Libere agora seu acesso completo ao Alisson Projetos!',
+        titulo: 'Sua primeira assinatura com {{desconto}} OFF — de {{valor_original}} por apenas {{valor_com_desconto}}!',
         conteudo:
-          'Olá {{nome}},\n\nVimos que você já criou sua conta no Alisson Projetos, mas ainda não ativou um plano.\n\nAtive sua assinatura agora mesmo para liberar todas as ferramentas de moldes, bandeiras, painéis, lanternagem e projetos!',
-        coupon_enabled: false,
+          'Olá {{nome}},\n\nVimos que você já criou sua conta no Alisson Projetos, mas ainda não ativou um plano.\n\nLiberamos um cupom exclusivo de {{desconto}} OFF para sua primeira assinatura: de {{valor_original}} você paga apenas {{valor_com_desconto}} usando o cupom {{cupom}}!',
+        coupon_enabled: true,
         coupon_percentual: 20,
-        coupon_codigo: 'PRIMEIRA20',
+        coupon_codigo: 'MINHA-PRIMEIRA-ASSINATURA',
         coupon_valid_days: 7,
       });
     } else {
       setForm({
-        name: 'Retorno: Vencido de 1 a 10 dias',
+        name: 'Retorno: Vencido de 1 a 10 dias (10% OFF)',
         trigger_type: 'after_expiry',
         days_offset: 1,
         days_max: 10,
         enabled: true,
         send_email: true,
         show_popup: true,
-        titulo: 'Volte para o Alisson Projetos com {{desconto}} de desconto!',
+        titulo: 'Renove com {{desconto}} OFF — de {{valor_original}} por apenas {{valor_com_desconto}}!',
         conteudo:
-          'Olá {{nome}},\n\nSeu plano venceu há {{dias_vencido}} e preparamos uma condição especial para você voltar.\n\nUse o cupom {{cupom}} para ganhar {{desconto}} OFF na renovação!',
+          'Olá {{nome}},\n\nSeu plano venceu há {{dias_vencido}} e preparamos um desconto especial de {{desconto}} OFF para sua renovação: de {{valor_original}} você paga apenas {{valor_com_desconto}} usando o cupom {{cupom}}!',
         coupon_enabled: true,
-        coupon_percentual: 20,
-        coupon_codigo: 'VOLTA20',
+        coupon_percentual: 10,
+        coupon_codigo: 'MINHA-RENOVACAO',
         coupon_valid_days: 7,
       });
     }
@@ -931,6 +938,7 @@ export function AdminAutoDispatchPanel() {
               </label>
 
               {form.coupon_enabled && (
+                <>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '11.5px', color: '#94a3b8', marginBottom: '4px' }}>Desconto (%)</label>
@@ -939,13 +947,17 @@ export function AdminAutoDispatchPanel() {
                       min={1}
                       max={95}
                       style={inputStyle}
-                      value={form.coupon_percentual ?? 20}
+                      value={form.coupon_percentual ?? 10}
                       onChange={(e) => {
                         const pct = Math.max(1, Math.min(95, Number(e.target.value) || 1));
                         setForm({
                           ...form,
                           coupon_percentual: pct,
-                          coupon_codigo: codeEdited ? form.coupon_codigo : `VOLTA${pct}`,
+                          coupon_codigo: codeEdited
+                            ? form.coupon_codigo
+                            : form.trigger_type === 'never_subscribed'
+                              ? 'MINHA-PRIMEIRA-ASSINATURA'
+                              : 'MINHA-RENOVACAO',
                         });
                       }}
                     />
@@ -973,6 +985,12 @@ export function AdminAutoDispatchPanel() {
                     />
                   </div>
                 </div>
+                <CouponPricePreviewCard
+                  planos={planos}
+                  percentual={form.coupon_percentual ?? 0}
+                  codigo={form.coupon_codigo ?? ''}
+                />
+                </>
               )}
             </div>
 
@@ -994,7 +1012,7 @@ export function AdminAutoDispatchPanel() {
                 onChange={(e) => setForm({ ...form, conteudo: e.target.value })}
               />
               <span style={{ fontSize: '11px', color: '#64748b' }}>
-                Variáveis: <code>{'{{nome}}'}</code>, <code>{'{{dias_cadastro}}'}</code>, <code>{'{{data_vencimento}}'}</code>, <code>{'{{dias_restantes}}'}</code>, <code>{'{{dias_vencido}}'}</code>, <code>{'{{cupom}}'}</code>, <code>{'{{desconto}}'}</code>
+                Variáveis: <code>{'{{nome}}'}</code>, <code>{'{{valor_original}}'}</code>, <code>{'{{valor_com_desconto}}'}</code>, <code>{'{{economia}}'}</code>, <code>{'{{cupom}}'}</code>, <code>{'{{desconto}}'}</code>, <code>{'{{dias_cadastro}}'}</code>, <code>{'{{data_vencimento}}'}</code>, <code>{'{{dias_restantes}}'}</code>, <code>{'{{dias_vencido}}'}</code>
               </span>
             </div>
 

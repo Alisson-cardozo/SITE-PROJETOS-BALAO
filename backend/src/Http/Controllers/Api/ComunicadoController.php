@@ -10,6 +10,7 @@ use App\Core\Response;
 use App\Services\CupomService;
 use App\Services\UserDispatchLogService;
 use App\Services\WebPushService;
+use App\Support\CouponPricingHelper;
 use App\Support\Db;
 use App\Support\Mailer;
 use Throwable;
@@ -411,13 +412,17 @@ final class ComunicadoController
             'percentual' => (float) ($row['cupom_percentual'] ?? 0),
             'valido_ate' => $row['cupom_valido_ate'] ?? null,
         ] : null;
+        $planPrices = $couponInfo !== null
+            ? CouponPricingHelper::activePlanPricesForCode($couponInfo['codigo'], $couponInfo['percentual'])
+            : [];
 
         $row['id'] = (int) $row['id'];
-        $row['titulo'] = $this->applyPlaceholders((string) $row['titulo'], $u, $couponInfo);
-        $row['conteudo'] = $this->applyPlaceholders((string) $row['conteudo'], $u, $couponInfo);
+        $row['titulo'] = $this->applyPlaceholders((string) $row['titulo'], $u, $couponInfo, $planPrices);
+        $row['conteudo'] = $this->applyPlaceholders((string) $row['conteudo'], $u, $couponInfo, $planPrices);
         $row['show_popup'] = ((int) ($row['show_popup'] ?? 1)) === 1;
         $row['send_email'] = ((int) ($row['send_email'] ?? 1)) === 1;
         $row['cupom_percentual'] = $row['cupom_percentual'] !== null ? (float) $row['cupom_percentual'] : null;
+        $row['cupom_precos'] = $planPrices;
 
         return Response::json(['data' => $row]);
     }
@@ -460,6 +465,9 @@ final class ComunicadoController
         if (is_array($row)) {
             $row['id'] = (int) $row['id'];
             $row['cupom_percentual'] = $row['cupom_percentual'] !== null ? (float) $row['cupom_percentual'] : null;
+            $row['cupom_precos'] = !empty($row['cupom_codigo']) && $row['cupom_percentual'] !== null
+                ? CouponPricingHelper::activePlanPricesForCode((string) $row['cupom_codigo'], $row['cupom_percentual'])
+                : [];
         }
 
         return Response::json(['data' => $row !== false ? $row : null]);
@@ -483,6 +491,9 @@ final class ComunicadoController
         if (is_array($row)) {
             $row['id'] = (int) $row['id'];
             $row['cupom_percentual'] = $row['cupom_percentual'] !== null ? (float) $row['cupom_percentual'] : null;
+            $row['cupom_precos'] = !empty($row['cupom_codigo']) && $row['cupom_percentual'] !== null
+                ? CouponPricingHelper::activePlanPricesForCode((string) $row['cupom_codigo'], $row['cupom_percentual'])
+                : [];
         }
 
         return Response::json(['data' => $row !== false ? $row : null]);
@@ -730,9 +741,10 @@ final class ComunicadoController
 
     /**
      * @param array<string,mixed> $user
-     * @param array{codigo:string, percentual:float, valido_ate:?string}|null $couponInfo
+     * @param array{id?:int, codigo:string, percentual:float, valido_ate:?string}|null $couponInfo
+     * @param array<int, array{plano_id:int, nome:string, dias_acesso:int, valor_original:float, percentual:float, valor_final:float, economia:float}> $planPrices
      */
-    private function applyPlaceholders(string $text, array $user, ?array $couponInfo): string
+    private function applyPlaceholders(string $text, array $user, ?array $couponInfo, array $planPrices = []): string
     {
         $fullName = trim((string) ($user['name'] ?? ''));
         $firstName = $fullName !== '' ? (explode(' ', $fullName)[0] ?? $fullName) : 'cliente';
@@ -755,10 +767,28 @@ final class ComunicadoController
         }
         $cupomCodigo = $couponInfo['codigo'] ?? '';
         $cupomPct = $couponInfo !== null ? $this->formatPercent((float) $couponInfo['percentual']) . '%' : '';
+        if ($planPrices === [] && $couponInfo !== null) {
+            $planPrices = CouponPricingHelper::activePlanPrices((float) $couponInfo['percentual'], isset($couponInfo['id']) ? (int) $couponInfo['id'] : null);
+        }
+        $pp = CouponPricingHelper::primaryPlaceholders($planPrices);
 
         return str_replace(
-            ['{{nome}}', '{{Nome}}', '{{cupom}}', '{{Cupom}}', '{{desconto}}', '{{Desconto}}', '{{data_vencimento}}', '{{dias_restantes}}', '{{dias_vencido}}'],
-            [$firstName, $firstName, $cupomCodigo, $cupomCodigo, $cupomPct, $cupomPct, $expiryLabel, $diasRestantes, $diasVencido],
+            [
+                '{{nome}}', '{{Nome}}',
+                '{{cupom}}', '{{Cupom}}',
+                '{{desconto}}', '{{Desconto}}',
+                '{{data_vencimento}}', '{{dias_restantes}}', '{{dias_vencido}}',
+                '{{plano_nome}}', '{{valor_original}}', '{{preco_original}}',
+                '{{valor_com_desconto}}', '{{preco_desconto}}', '{{economia}}',
+            ],
+            [
+                $firstName, $firstName,
+                $cupomCodigo, $cupomCodigo,
+                $cupomPct, $cupomPct,
+                $expiryLabel, $diasRestantes, $diasVencido,
+                $pp['plano_nome'], $pp['valor_original'], $pp['valor_original'],
+                $pp['valor_com_desconto'], $pp['valor_com_desconto'], $pp['economia'],
+            ],
             $text
         );
     }
@@ -793,8 +823,12 @@ final class ComunicadoController
         if ($couponInfo !== null) {
             $pct = $this->formatPercent((float) $couponInfo['percentual']);
             $link = $appUrl . '/?cupom=' . rawurlencode($couponInfo['codigo']);
+            $planPrices = CouponPricingHelper::activePlanPrices((float) $couponInfo['percentual'], isset($couponInfo['id']) ? (int) $couponInfo['id'] : null);
             $lines[] = '';
             $lines[] = "🎁 CUPOM EXCLUSIVO DE DESCONTO: {$couponInfo['codigo']} ({$pct}% OFF)";
+            foreach (CouponPricingHelper::buildPlainTextLines($planPrices, (string) $couponInfo['codigo']) as $pl) {
+                $lines[] = $pl;
+            }
             if (!empty($couponInfo['valido_ate'])) {
                 $ts = strtotime((string) $couponInfo['valido_ate']);
                 if ($ts !== false) {
@@ -825,6 +859,8 @@ final class ComunicadoController
             $safeCode = htmlspecialchars($couponInfo['codigo'], ENT_QUOTES, 'UTF-8');
             $pctLabel = $this->formatPercent((float) $couponInfo['percentual']);
             $ctaUrl = htmlspecialchars($appUrl . '/?cupom=' . rawurlencode($couponInfo['codigo']), ENT_QUOTES, 'UTF-8');
+            $planPrices = CouponPricingHelper::activePlanPrices((float) $couponInfo['percentual'], isset($couponInfo['id']) ? (int) $couponInfo['id'] : null);
+            $priceTableHtml = CouponPricingHelper::buildHtmlBlock($planPrices, (string) $couponInfo['codigo']);
             $validHtml = '';
             if (!empty($couponInfo['valido_ate'])) {
                 $ts = strtotime((string) $couponInfo['valido_ate']);
@@ -839,6 +875,7 @@ final class ComunicadoController
                 <div style="font-size: 32px; font-weight: 800; letter-spacing: 4px; color: #1a202c; margin: 10px 0; font-family: monospace;">{$safeCode}</div>
                 <div style="display: inline-block; background-color: #2f855a; color: #ffffff; font-size: 15px; font-weight: bold; padding: 5px 14px; border-radius: 999px;">{$pctLabel}% DE DESCONTO</div>
                 {$validHtml}
+                {$priceTableHtml}
                 <div style="margin-top: 18px;">
                     <a href="{$ctaUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 15px; padding: 12px 26px; border-radius: 8px;">Contratar / Renovar com Desconto</a>
                 </div>

@@ -853,6 +853,16 @@ export type ComunicadoAudienceType =
   | 'expired_or_pending'
   | 'selected';
 
+export interface ComunicadoCouponPlanPrice {
+  plano_id: number;
+  nome: string;
+  dias_acesso: number;
+  valor_original: number;
+  percentual: number;
+  valor_final: number;
+  economia: number;
+}
+
 export interface Comunicado {
   id: number;
   titulo: string;
@@ -865,6 +875,7 @@ export interface Comunicado {
   cupom_codigo?: string | null;
   cupom_percentual?: number | null;
   cupom_valido_ate?: string | null;
+  cupom_precos?: ComunicadoCouponPlanPrice[];
   target_count?: number;
 }
 

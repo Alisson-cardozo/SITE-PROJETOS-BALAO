@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Core\Application;
+use App\Support\CouponPricingHelper;
 use App\Support\Db;
 use App\Support\Mailer;
 use RuntimeException;
@@ -708,10 +709,28 @@ final class AutoDispatchService
 
         $cupomCodigo = $couponInfo['codigo'] ?? '';
         $cupomPct = $couponInfo !== null ? $this->formatPercent((float) $couponInfo['percentual']) . '%' : '';
+        $planPrices = $couponInfo !== null
+            ? CouponPricingHelper::activePlanPrices((float) $couponInfo['percentual'], isset($couponInfo['id']) ? (int) $couponInfo['id'] : null)
+            : [];
+        $pp = CouponPricingHelper::primaryPlaceholders($planPrices);
 
         return str_replace(
-            ['{{nome}}', '{{Nome}}', '{{cupom}}', '{{Cupom}}', '{{desconto}}', '{{Desconto}}', '{{data_vencimento}}', '{{dias_restantes}}', '{{dias_vencido}}', '{{dias_cadastro}}'],
-            [$firstName, $firstName, $cupomCodigo, $cupomCodigo, $cupomPct, $cupomPct, $expiryLabel, $diasRestantes, $diasVencido, $diasCadastro],
+            [
+                '{{nome}}', '{{Nome}}',
+                '{{cupom}}', '{{Cupom}}',
+                '{{desconto}}', '{{Desconto}}',
+                '{{data_vencimento}}', '{{dias_restantes}}', '{{dias_vencido}}', '{{dias_cadastro}}',
+                '{{plano_nome}}', '{{valor_original}}', '{{preco_original}}',
+                '{{valor_com_desconto}}', '{{preco_desconto}}', '{{economia}}',
+            ],
+            [
+                $firstName, $firstName,
+                $cupomCodigo, $cupomCodigo,
+                $cupomPct, $cupomPct,
+                $expiryLabel, $diasRestantes, $diasVencido, $diasCadastro,
+                $pp['plano_nome'], $pp['valor_original'], $pp['valor_original'],
+                $pp['valor_com_desconto'], $pp['valor_com_desconto'], $pp['economia'],
+            ],
             $text
         );
     }
@@ -743,8 +762,12 @@ final class AutoDispatchService
         if ($couponInfo !== null) {
             $pct = $this->formatPercent((float) $couponInfo['percentual']);
             $link = $appUrl . '/?cupom=' . rawurlencode($couponInfo['codigo']);
+            $planPrices = CouponPricingHelper::activePlanPrices((float) $couponInfo['percentual'], isset($couponInfo['id']) ? (int) $couponInfo['id'] : null);
             $lines[] = '';
             $lines[] = "🎁 CUPOM EXCLUSIVO DE DESCONTO: {$couponInfo['codigo']} ({$pct}% OFF)";
+            foreach (CouponPricingHelper::buildPlainTextLines($planPrices, (string) $couponInfo['codigo']) as $pl) {
+                $lines[] = $pl;
+            }
             $lines[] = "Acesse para contratar/renovar com desconto: {$link}";
         } else {
             $lines[] = '';
@@ -765,6 +788,8 @@ final class AutoDispatchService
             $safeCode = htmlspecialchars($couponInfo['codigo'], ENT_QUOTES, 'UTF-8');
             $pctLabel = $this->formatPercent((float) $couponInfo['percentual']);
             $ctaUrl = htmlspecialchars($appUrl . '/?cupom=' . rawurlencode($couponInfo['codigo']), ENT_QUOTES, 'UTF-8');
+            $planPrices = CouponPricingHelper::activePlanPrices((float) $couponInfo['percentual'], isset($couponInfo['id']) ? (int) $couponInfo['id'] : null);
+            $priceTableHtml = CouponPricingHelper::buildHtmlBlock($planPrices, (string) $couponInfo['codigo']);
             $validHtml = '';
             if (!empty($couponInfo['valido_ate'])) {
                 $ts = strtotime((string) $couponInfo['valido_ate']);
@@ -778,6 +803,7 @@ final class AutoDispatchService
                 <div style="font-size: 32px; font-weight: 800; letter-spacing: 4px; color: #1a202c; margin: 10px 0; font-family: monospace;">{$safeCode}</div>
                 <div style="display: inline-block; background-color: #2f855a; color: #ffffff; font-size: 15px; font-weight: bold; padding: 5px 14px; border-radius: 999px;">{$pctLabel}% DE DESCONTO</div>
                 {$validHtml}
+                {$priceTableHtml}
                 <div style="margin-top: 18px;">
                     <a href="{$ctaUrl}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 15px; padding: 12px 26px; border-radius: 8px;">Contratar / Renovar com Desconto</a>
                 </div>
