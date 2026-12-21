@@ -47,7 +47,7 @@ export function App() {
     return (
       <UserArea
         extraNavGroups={[adminNavItems]}
-        extraRoutes={(activeId) => {
+        extraRoutes={(activeId, navigateTo) => {
           if (activeId === 'admin-dashboard') return <AdminDashboardPage />;
           if (activeId === 'admin-usuarios') return <AdminUsersPage />;
           if (activeId === 'admin-redes-sociais') return <AdminSocialPage />;
@@ -56,7 +56,7 @@ export function App() {
           if (activeId === 'admin-afiliados') return <AdminAfiliadosPage />;
           if (activeId === 'admin-cupons') return <AdminCuponsPage />;
           if (activeId === 'admin-loja') return <AdminLojaPage />;
-          if (activeId === 'admin-notificacoes') return <AdminNotificacoesPage />;
+          if (activeId === 'admin-notificacoes') return <AdminNotificacoesPage onOpenSupport={() => navigateTo('admin-suporte')} />;
           if (activeId === 'admin-comunicacao') return <AdminComunicadosPage />;
           if (activeId === 'admin-suporte') return <AdminSuportePage />;
           return null;

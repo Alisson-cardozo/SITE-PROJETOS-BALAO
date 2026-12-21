@@ -843,3 +843,18 @@ CREATE TABLE IF NOT EXISTS gaiola_prato_projects (
   CONSTRAINT fk_gaiola_prato_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_gaiola_prato_updated_by FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Historico de downloads/impressoes e envios por e-mail por usuario (moldes, bandeiras, paineis, etc.)
+CREATE TABLE IF NOT EXISTS user_usage_events (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NOT NULL,
+  module VARCHAR(32) NOT NULL DEFAULT 'outro',
+  action ENUM('download', 'email') NOT NULL DEFAULT 'download',
+  filename VARCHAR(255) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_uue_user_mod_act (user_id, module, action),
+  KEY idx_uue_mod_act (module, action),
+  KEY idx_uue_created (created_at),
+  CONSTRAINT fk_uue_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

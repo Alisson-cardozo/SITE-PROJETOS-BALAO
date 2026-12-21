@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, BellRing, Check, Coins, CreditCard, Gift, Hammer, Loader2, QrCode, ShoppingBag, UserPlus, Wallet, Wrench } from 'lucide-react';
+import { Bell, BellRing, Check, Coins, CreditCard, Gift, Hammer, LifeBuoy, Loader2, QrCode, ShoppingBag, UserPlus, Wallet, Wrench } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { Notificacao } from '../types';
@@ -25,7 +25,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-export function AdminNotificacoesPage() {
+export function AdminNotificacoesPage({ onOpenSupport }: { onOpenSupport?: () => void } = {}) {
   const { token } = useAuth();
   const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
   const [loading, setLoading] = useState(true);
@@ -149,7 +149,7 @@ export function AdminNotificacoesPage() {
       <div className="bandeira-main-panel">
         <div className="bandeira-panel-header">
           <h2>Notificações</h2>
-          <p>Receba avisos no celular e veja aqui novos cadastros de clientes, pagamentos de planos, compras de créditos, novos afiliados e saques.</p>
+          <p>Receba avisos no celular e veja aqui novos cadastros de clientes, chamados no suporte, pagamentos de planos, compras de créditos, novos afiliados e saques.</p>
         </div>
 
         {/* Ativação do push neste dispositivo */}
@@ -216,6 +216,7 @@ export function AdminNotificacoesPage() {
             {notificacoes.map((n) => {
               const metodo = n.dados?.metodo;
               const renderIcon = () => {
+                if (n.tipo === 'suporte') return <LifeBuoy size={18} color="#38bdf8" />;
                 if (n.tipo === 'cadastro') return <UserPlus size={18} color="#38bdf8" />;
                 if (n.tipo === 'credito') return <Coins size={18} color="#fbbf24" />;
                 if (n.tipo === 'afiliado') return <Gift size={18} color="#34d399" />;
@@ -236,6 +237,21 @@ export function AdminNotificacoesPage() {
                     </span>
                     {n.dados?.cliente_email ? <span className="notif-item-sub">{n.dados.cliente_email}</span> : null}
                     <span className="notif-item-sub">{formatDataHora(n.created_at)}</span>
+                    {n.tipo === 'suporte' && onOpenSupport ? (
+                      <div style={{ marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className="mold-secondary-button"
+                          style={{ fontSize: '12px', padding: '5px 10px' }}
+                          onClick={() => {
+                            if (!n.lida) void marcarLida(n.id);
+                            onOpenSupport();
+                          }}
+                        >
+                          <LifeBuoy size={13} /> Abrir Suporte (Chamados)
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                   {!n.lida ? (
                     <button

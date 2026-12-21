@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\UserDispatchLogService;
+use App\Services\UserUsageService;
 use App\Support\Db;
 
 final class AdminDashboardController
@@ -261,9 +262,12 @@ final class AdminDashboardController
         $matchedEmails = [];
         $clientesAtivos = 0;
         $dispatchMap = UserDispatchLogService::summaryByUser();
+        $usageMap = UserUsageService::statsByUser();
+        $clientUserIds = [];
 
         foreach ($usersRows as $u) {
             $uid = (int) $u['id'];
+            $clientUserIds[] = $uid;
             $emailLower = strtolower(trim((string) $u['email']));
             $matchedEmails[$emailLower] = true;
 
@@ -313,6 +317,7 @@ final class AdminDashboardController
                     'ultima_compra_at' => $dates[0] ?? null,
                     'tipos' => $tipos,
                     'dispatch_info' => $dispatchMap[$uid] ?? null,
+                    'usage_stats' => $usageMap[$uid] ?? UserUsageService::emptyUserStats(),
                 ];
             } else {
                 $naoComprando[] = [
@@ -328,6 +333,7 @@ final class AdminDashboardController
                     'created_at' => $u['created_at'] ?? null,
                     'last_activity' => $u['last_activity'] ?? null,
                     'dispatch_info' => $dispatchMap[$uid] ?? null,
+                    'usage_stats' => $usageMap[$uid] ?? UserUsageService::emptyUserStats(),
                 ];
             }
         }
@@ -406,6 +412,7 @@ final class AdminDashboardController
                     'clientes_ativos' => $clientesAtivos,
                     'clientes_comprando' => count($comprando),
                     'clientes_nao_comprando' => count($naoComprando),
+                    'uso_sistema' => UserUsageService::globalTotalsForUsers($usageMap, $clientUserIds),
                 ],
                 'comprando' => $comprando,
                 'nao_comprando' => $naoComprando,

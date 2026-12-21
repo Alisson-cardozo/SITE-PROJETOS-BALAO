@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { trackUsageDownload } from './pdfExport';
 import {
   buildCellPatternSegments,
   type GomoGeometry,
@@ -2306,6 +2307,7 @@ export async function exportLequePdf(
 ): Promise<void> {
   const { doc, filename } = await buildLequePdfDoc(projectName, geom, taq, smooth, sheetPlan, watermarkUrl, artwork);
   doc.save(filename);
+  trackUsageDownload('leque', filename);
 }
 
 export async function buildLequePdfBlob(
@@ -2332,6 +2334,7 @@ export async function exportLequeReal1to1Pdf(
 ): Promise<void> {
   const { doc, filename } = await buildLequeReal1to1PdfDoc(projectName, geom, taq, smooth, plan, watermarkUrl, artwork);
   doc.save(filename);
+  trackUsageDownload('leque', filename);
 }
 
 export async function buildLequeReal1to1PdfBlob(

@@ -45,6 +45,31 @@ export interface User {
   has_pending_payment?: boolean;
   /** Resumo de disparos recebidos pelo cliente (e-mail, pop-up, com/sem desconto). */
   dispatch_info?: UserDispatchInfo | null;
+  /** Estatisticas de uso/producao do cliente no sistema (moldes, bandeiras, paineis). */
+  usage_stats?: UserUsageStats | null;
+}
+
+export interface UserUsageStats {
+  moldes_criados: number;
+  moldes_baixados: number;
+  moldes_enviados_email: number;
+  bandeiras_criadas: number;
+  bandeiras_baixadas: number;
+  bandeiras_enviadas_email: number;
+  paineis_baixados: number;
+  paineis_enviados_email: number;
+  outros_criados: number;
+  outros_baixados: number;
+  outros_enviados_email: number;
+  total_criados: number;
+  total_baixados: number;
+  total_enviados_email: number;
+  total_acoes: number;
+  last_usage_at?: string | null;
+}
+
+export interface AdminDashboardUsageTotals extends Omit<UserUsageStats, 'last_usage_at'> {
+  usuarios_com_uso: number;
 }
 
 export interface UserDispatchInfo {
@@ -1086,6 +1111,7 @@ export interface AdminDashboardResumo {
   clientes_ativos: number;
   clientes_comprando: number;
   clientes_nao_comprando: number;
+  uso_sistema?: AdminDashboardUsageTotals;
 }
 
 export interface AdminDashboardBuyer {
@@ -1105,6 +1131,7 @@ export interface AdminDashboardBuyer {
   ultima_compra_at: string | null;
   tipos: string[];
   dispatch_info?: UserDispatchInfo | null;
+  usage_stats?: UserUsageStats | null;
 }
 
 export interface AdminDashboardNonBuyer {
@@ -1120,6 +1147,7 @@ export interface AdminDashboardNonBuyer {
   created_at: string | null;
   last_activity: string | null;
   dispatch_info?: UserDispatchInfo | null;
+  usage_stats?: UserUsageStats | null;
 }
 
 export interface AdminDashboardData {

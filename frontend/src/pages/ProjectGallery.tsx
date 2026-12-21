@@ -102,7 +102,7 @@ export function ProjectGallery({ onModify, showModify = true }: ProjectGalleryPr
         },
         paper
       );
-      downloadBlob(blob, `${slugifyFilename(project.display_nome)}-${paper}.pdf`);
+      downloadBlob(blob, `${slugifyFilename(project.display_nome)}-${paper}.pdf`, 'molde');
     } catch (err) {
       setError(err instanceof Error ? err.message : `Nao foi possivel gerar o PDF fatiado (${paper.toUpperCase()}).`);
     }
@@ -126,7 +126,7 @@ export function ProjectGallery({ onModify, showModify = true }: ProjectGalleryPr
         plotterConfig: project.plotter_config,
         mode: 'pieces',
       });
-      downloadBlob(blob, `${slugifyFilename(project.display_nome)}.pdf`);
+      downloadBlob(blob, `${slugifyFilename(project.display_nome)}.pdf`, 'molde');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF.');
     } finally {

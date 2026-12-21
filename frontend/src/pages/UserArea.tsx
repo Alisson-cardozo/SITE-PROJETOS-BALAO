@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Smartphone } from 'lucide-react';
+import { LifeBuoy, Smartphone, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { SectionPlaceholder } from '../components/SectionPlaceholder';
 import { PushActivationCard } from '../components/PushActivationCard';
@@ -17,7 +17,7 @@ import {
 import { api } from '../lib/api';
 import { hasPaidAccess } from '../lib/access';
 import { useAuth } from '../lib/auth';
-import type { LanternaProject, SystemSettings, Comunicado } from '../types';
+import type { LanternaProject, Notificacao, SystemSettings, Comunicado } from '../types';
 import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 // Tela de planos fica "eager" — e o que o cliente SEM plano ve (caso mais
 // comum), entao nao vale a pena separar num pedaco a parte.
@@ -58,7 +58,7 @@ interface UserAreaProps {
   /** Grupos de navegacao extras (ex: "Usuarios" no menu do admin), somados aos padroes. */
   extraNavGroups?: NavItem[][];
   /** Rotas extras — recebe o activeId e devolve o conteudo, ou null se nao for dela. */
-  extraRoutes?: (activeId: string) => ReactNode | null;
+  extraRoutes?: (activeId: string, navigateTo: (id: string) => void) => ReactNode | null;
 }
 
 export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
@@ -66,6 +66,9 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
   const [pendingComm, setPendingComm] = useState<Comunicado | null>(null);
   const [adminUnreadNotifs, setAdminUnreadNotifs] = useState<number>(0);
+  const [adminUnreadSupport, setAdminUnreadSupport] = useState<number>(0);
+  const [supportAlertNotif, setSupportAlertNotif] = useState<Notificacao | null>(null);
+  const [dismissedSupportIds, setDismissedSupportIds] = useState<number[]>([]);
 
   // Card flutuante "Baixar App & Ativar Notificações" — visivel pra quem ainda nao
   // instalou o app ou nao ativou push. Pode ser minimizado para um atalho discreto no canto.
@@ -402,7 +405,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     setActiveId('moldes-galeria');
   }
 
-  const extraContent = extraRoutes?.(activeId) ?? null;
+  const extraContent = extraRoutes?.(activeId, handleSelect) ?? null;
 
   // Rede de seguranca: se o activeId atual corresponde a uma aba escondida
   // (chegou ali por algum atalho que a gente deixou passar), mostra o
@@ -416,6 +419,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     activeId !== 'solicitar-acesso' &&
     activeId !== 'prestador-servico' &&
     activeId !== 'seja-afiliado' &&
+    activeId !== 'suporte' &&
     activeId !== 'configuracoes' &&
     activeId !== 'baixar-app' &&
     (locked || isBlockedByPlano(activeId));
@@ -423,12 +427,20 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   useEffect(() => {
     if (!token || user?.role !== 'admin') {
       setAdminUnreadNotifs(0);
+      setAdminUnreadSupport(0);
+      setSupportAlertNotif(null);
       return;
     }
     const fetchPending = () => {
       api
         .adminGetPendingNotificacoes(token)
-        .then((res) => setAdminUnreadNotifs(res.count))
+        .then((res) => {
+          setAdminUnreadNotifs(res.count);
+          const supportPending = (res.data ?? []).filter((n) => n.tipo === 'suporte');
+          setAdminUnreadSupport(supportPending.length);
+          const latestSupport = supportPending.find((n) => !dismissedSupportIds.includes(n.id)) ?? null;
+          setSupportAlertNotif(activeId === 'admin-suporte' ? null : latestSupport);
+        })
         .catch(() => {});
     };
     fetchPending();
@@ -438,7 +450,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       window.clearInterval(timer);
       window.removeEventListener('admin-notifs-updated', fetchPending);
     };
-  }, [token, user?.role, activeId]);
+  }, [token, user?.role, activeId, dismissedSupportIds]);
 
   return (
     <>
@@ -450,6 +462,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       onLogout={(opts) => void logout(opts)}
       socialLinks={systemSettings}
       adminUnreadNotifs={adminUnreadNotifs}
+      adminUnreadSupport={adminUnreadSupport}
     >
       <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center', color: '#94a3b8' }}>Carregando…</div>}>
       {blocked ? (
@@ -594,6 +607,126 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
           App e Avisos
         </button>
       )
+    )}
+
+    {/* Alerta em tempo real no app do dono quando chega um chamado no Suporte */}
+    {user.role === 'admin' && supportAlertNotif && activeId !== 'admin-suporte' && (
+      <div
+        role="alert"
+        style={{
+          position: 'fixed',
+          top: '76px',
+          right: '18px',
+          zIndex: 9200,
+          width: 'min(360px, calc(100vw - 32px))',
+          background: 'linear-gradient(135deg, #0f172a 0%, #172554 100%)',
+          border: '1px solid rgba(56, 189, 248, 0.65)',
+          borderRadius: '14px',
+          padding: '14px 16px',
+          boxShadow: '0 20px 45px rgba(2, 6, 23, 0.7), 0 0 0 1px rgba(56, 189, 248, 0.25)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <span
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 8,
+                background: 'rgba(14, 165, 233, 0.22)',
+                border: '1px solid rgba(56, 189, 248, 0.5)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <LifeBuoy size={16} color="#38bdf8" />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#f8fafc', lineHeight: 1.3 }}>
+                {supportAlertNotif.titulo}
+              </div>
+              <div style={{ fontSize: '12px', color: '#bae6fd', marginTop: '2px', lineHeight: 1.35 }}>
+                {supportAlertNotif.mensagem}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar aviso"
+            onClick={() => {
+              setDismissedSupportIds((prev) => [...prev, supportAlertNotif.id]);
+              setSupportAlertNotif(null);
+            }}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#94a3b8',
+              cursor: 'pointer',
+              padding: '2px',
+              flexShrink: 0,
+            }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setDismissedSupportIds((prev) => [...prev, supportAlertNotif.id]);
+              setSupportAlertNotif(null);
+            }}
+            style={{
+              padding: '6px 10px',
+              borderRadius: '8px',
+              border: '1px solid #334155',
+              background: 'rgba(15, 23, 42, 0.65)',
+              color: '#cbd5e1',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Depois
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nid = supportAlertNotif.id;
+              setDismissedSupportIds((prev) => [...prev, nid]);
+              setSupportAlertNotif(null);
+              if (token) {
+                void api
+                  .adminMarkNotificacaoRead(nid, token)
+                  .then(() => window.dispatchEvent(new CustomEvent('admin-notifs-updated')))
+                  .catch(() => {});
+              }
+              handleSelect('admin-suporte');
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: 'none',
+              background: '#0284c7',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+            }}
+          >
+            <LifeBuoy size={13} /> Abrir Suporte
+          </button>
+        </div>
+      </div>
     )}
 
     {/* Pop-up de Comunicado */}

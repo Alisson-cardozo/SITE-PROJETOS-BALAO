@@ -8,6 +8,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Services\UserDispatchLogService;
 use App\Services\UserService;
+use App\Services\UserUsageService;
 use PDOException;
 
 final class AdminUserController
@@ -23,9 +24,12 @@ final class AdminUserController
     {
         $usersRaw = $this->users->listAll();
         $dispatchMap = UserDispatchLogService::summaryByUser();
-        $data = array_map(function (array $user) use ($dispatchMap): array {
+        $usageMap = UserUsageService::statsByUser();
+        $data = array_map(function (array $user) use ($dispatchMap, $usageMap): array {
             $pub = $this->users->toPublicArray($user);
-            $pub['dispatch_info'] = $dispatchMap[(int) $user['id']] ?? null;
+            $uid = (int) $user['id'];
+            $pub['dispatch_info'] = $dispatchMap[$uid] ?? null;
+            $pub['usage_stats'] = $usageMap[$uid] ?? UserUsageService::emptyUserStats();
             return $pub;
         }, $usersRaw);
 

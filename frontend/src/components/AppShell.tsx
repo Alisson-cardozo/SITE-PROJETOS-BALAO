@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, Bell, CalendarCheck, ChevronDown, CreditCard, Lock, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
+import { AlertTriangle, Bell, CalendarCheck, ChevronDown, CreditCard, LifeBuoy, Lock, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
 import { EcoCommitmentBanner, SocialLinksRow } from './EcoCommitmentFooter';
 import { LogoCreditsModal, type LogoCreditPackageItem } from './LogoCreditsModal';
 import type { NavItem } from '../config/userNavigation';
@@ -17,6 +17,7 @@ interface AppShellProps {
   onLogout: (options?: { skipServer?: boolean }) => void;
   socialLinks?: SystemSettings | null;
   adminUnreadNotifs?: number;
+  adminUnreadSupport?: number;
   children: ReactNode;
 }
 
@@ -61,7 +62,7 @@ function findOpenParentId(navGroups: NavItem[][], activeId: string): string | nu
   return null;
 }
 
-export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, adminUnreadNotifs = 0, children }: AppShellProps) {
+export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, adminUnreadNotifs = 0, adminUnreadSupport = 0, children }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_STORAGE_KEY) === '1');
   const [openIds, setOpenIds] = useState<Set<string>>(() => {
@@ -178,6 +179,7 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
       id === 'solicitar-acesso' ||
       id === 'prestador-servico' ||
       id === 'seja-afiliado' ||
+      id === 'suporte' ||
       id === 'configuracoes' ||
       id === 'baixar-app'
     ) {
@@ -390,11 +392,36 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
             </button>
           )}
 
+          {user.role === 'admin' && adminUnreadSupport > 0 && (
+            <button
+              type="button"
+              onClick={() => handleSelect('admin-suporte')}
+              title="Há novos chamados aguardando resposta no Suporte"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '7px 11px',
+                borderRadius: 10,
+                background: 'rgba(14, 165, 233, 0.22)',
+                border: '1px solid rgba(56, 189, 248, 0.65)',
+                color: '#bae6fd',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <LifeBuoy size={14} />
+              <span>Suporte ({adminUnreadSupport})</span>
+            </button>
+          )}
+
           {user.role === 'admin' && (
             <button
               type="button"
               onClick={() => handleSelect('admin-notificacoes')}
-              title="Ver notificações do sistema (novos clientes, pagamentos, créditos e afiliados)"
+              title="Ver notificações do sistema (novos clientes, chamados de suporte, pagamentos, créditos e afiliados)"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -520,6 +547,12 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
                 }
 
                 const isActive = item.id === activeId;
+                const badgeCount =
+                  user.role === 'admin' && item.id === 'admin-notificacoes'
+                    ? adminUnreadNotifs
+                    : user.role === 'admin' && item.id === 'admin-suporte'
+                      ? adminUnreadSupport
+                      : 0;
                 return (
                   <button
                     key={item.id}
@@ -531,6 +564,26 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
                   >
                     <Icon size={18} />
                     <span>{item.label}</span>
+                    {badgeCount > 0 && !collapsed && (
+                      <span
+                        style={{
+                          marginLeft: 'auto',
+                          minWidth: 20,
+                          height: 20,
+                          padding: '0 6px',
+                          borderRadius: '999px',
+                          background: item.id === 'admin-suporte' ? '#0284c7' : '#d97706',
+                          color: '#fff',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
                     {isItemLocked(item.id) && <Lock size={12} className="app-nav-lock-icon" />}
                   </button>
                 );

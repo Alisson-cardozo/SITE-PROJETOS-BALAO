@@ -274,6 +274,46 @@ final class NotificacaoService
         );
     }
 
+    /**
+     * Notifica o admin (historico interno + sino + Web Push no app) quando um cliente
+     * abre um novo chamado de Suporte ou envia nova mensagem num chamado aberto.
+     */
+    public function criarSuporteNotificacao(
+        int $ticketId,
+        int $userId,
+        string $clienteNome,
+        string $clienteEmail,
+        string $categoriaLabel,
+        string $assunto,
+        bool $isReply = false
+    ): void {
+        $nomeLimpo = trim($clienteNome) !== '' ? trim($clienteNome) : 'Cliente';
+        $assuntoCurto = mb_strimwidth(trim($assunto), 0, 110, '…');
+
+        $titulo = $isReply
+            ? "💬 Resposta no Suporte (#{$ticketId}) — {$nomeLimpo}"
+            : "🎫 Novo chamado no Suporte (#{$ticketId}) — {$nomeLimpo}";
+        $mensagem = "{$categoriaLabel} • {$assuntoCurto}";
+
+        $dados = [
+            'ticket_id' => $ticketId,
+            'user_id' => $userId,
+            'cliente_nome' => $nomeLimpo,
+            'cliente_email' => $clienteEmail,
+            'categoria_label' => $categoriaLabel,
+            'assunto' => $assuntoCurto,
+            'is_reply' => $isReply,
+        ];
+
+        $this->insertAndPush(
+            'suporte',
+            $titulo,
+            $mensagem,
+            $dados,
+            ['tipo' => 'suporte', 'url' => '/', 'ticket_id' => $ticketId, 'user_id' => $userId]
+        );
+    }
+
     /** @param array<string,mixed> $dados @param array<string,mixed> $pushData */
     private function insertAndPush(string $tipo, string $titulo, string $mensagem, array $dados, array $pushData): void
     {

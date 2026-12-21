@@ -41,6 +41,7 @@ use App\Http\Controllers\Api\SolicitacaoPublicController;
 use App\Http\Controllers\Api\SolicitacaoAdminController;
 use App\Http\Controllers\Api\ServiceProviderController;
 use App\Http\Controllers\Api\SupportTicketController;
+use App\Http\Controllers\Api\UsageController;
 use App\Http\Controllers\Api\NotificacaoController;
 use App\Http\Controllers\Api\LineArtController;
 use App\Http\Middleware\AbaAccessMiddleware;
@@ -371,6 +372,9 @@ $router->add('GET', '/api/suporte/chamados', [SupportTicketController::class, 'u
 $router->add('POST', '/api/suporte/chamados', [SupportTicketController::class, 'userStore'], $auth);
 $router->add('GET', '/api/suporte/chamados/{id}', [SupportTicketController::class, 'userShow'], $auth);
 $router->add('POST', '/api/suporte/chamados/{id}/responder', [SupportTicketController::class, 'userReply'], $auth);
+
+// Telemetria de uso (downloads/impressoes de moldes, bandeiras, paineis, etc.)
+$router->add('POST', '/api/usage/track', [UsageController::class, 'track'], $auth);
 
 $router->add('GET', '/api/admin/suporte/chamados', [SupportTicketController::class, 'adminIndex'], $adminOnly);
 $router->add('GET', '/api/admin/suporte/chamados/{id}', [SupportTicketController::class, 'adminShow'], $adminOnly);

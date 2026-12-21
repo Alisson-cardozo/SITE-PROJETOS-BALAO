@@ -10,6 +10,7 @@ use App\Core\Response;
 use App\Services\MoldProjectService;
 use App\Services\MoldService;
 use App\Services\UserService;
+use App\Services\UserUsageService;
 use App\Support\Mailer;
 use Throwable;
 
@@ -225,6 +226,8 @@ final class MoldProjectController
             return Response::json(['error' => 'Nao foi possivel enviar o email: ' . $exception->getMessage()], 502);
         }
 
+        UserUsageService::record((int) $user['id'], 'molde', 'email', (string) ($project['display_nome'] ?? $project['nome'] ?? 'molde'));
+
         return Response::json(['ok' => true]);
     }
 
@@ -332,6 +335,8 @@ HTML;
         } catch (Throwable $exception) {
             return Response::json(['error' => 'Nao foi possivel enviar o e-mail: ' . $exception->getMessage()], 502);
         }
+
+        UserUsageService::record((int) $user['id'], 'molde', 'email', $filename);
 
         return Response::json(['ok' => true]);
     }

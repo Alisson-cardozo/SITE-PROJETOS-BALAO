@@ -6,6 +6,7 @@ import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { jsPDF } from 'jspdf';
+import { trackUsageDownload } from '../lib/pdfExport';
 import './MoldCatalogGrid.css';
 
 const MODEL_OPTIONS = [
@@ -382,7 +383,9 @@ export function MoldTableForm({
       y += 6;
     });
 
-    doc.save(`escala_${nomeMolde.toLowerCase().replace(/\s+/g, '_')}.pdf`);
+    const pdfName = `escala_${nomeMolde.toLowerCase().replace(/\s+/g, '_')}.pdf`;
+    doc.save(pdfName);
+    trackUsageDownload('molde', pdfName);
   }
 
   function handleDownloadCSV() {

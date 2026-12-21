@@ -981,7 +981,7 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
-        downloadBlob(blob, `${slugifyFilename(nome || 'bandeira')}.pdf`);
+        downloadBlob(blob, `${slugifyFilename(nome || 'bandeira')}.pdf`, 'bandeira');
       } catch (err) {
         setPdfError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF.');
       } finally {
@@ -1006,7 +1006,7 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
         })
       : renderGridToCleanCanvas(colors, gridWidth, gridHeight);
     const filename = `${slugifyFilename(nome || 'bandeira')}.png`;
-    downloadCanvasAsPng(canvas, filename);
+    downloadCanvasAsPng(canvas, filename, 'bandeira');
   }
 
   return (

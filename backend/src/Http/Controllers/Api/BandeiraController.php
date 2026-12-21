@@ -9,6 +9,7 @@ use App\Core\Request;
 use App\Core\Response;
 use App\Services\BandeiraService;
 use App\Services\UserService;
+use App\Services\UserUsageService;
 use App\Support\Mailer;
 use Throwable;
 
@@ -201,6 +202,8 @@ final class BandeiraController
         } catch (Throwable $exception) {
             return Response::json(['error' => 'Nao foi possivel enviar o email: ' . $exception->getMessage()], 502);
         }
+
+        UserUsageService::record((int) $user['id'], 'bandeira', 'email', $filename);
 
         return Response::json(['ok' => true]);
     }

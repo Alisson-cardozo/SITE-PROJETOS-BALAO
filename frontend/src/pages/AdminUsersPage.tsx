@@ -1200,6 +1200,109 @@ export function AdminUsersPage() {
                     </div>
                   </div>
 
+                  {/* Relatório de Produção / Uso do cliente */}
+                  {u.usage_stats && (
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        background: 'rgba(15, 23, 42, 0.72)',
+                        border: '1px solid #1e293b',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '8px',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, color: '#94a3b8', marginRight: '4px', fontSize: '11.5px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Produção:
+                      </span>
+
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '3px 9px',
+                          borderRadius: '7px',
+                          background: u.usage_stats.moldes_baixados + u.usage_stats.moldes_enviados_email + u.usage_stats.moldes_criados > 0
+                            ? 'rgba(139, 92, 246, 0.16)'
+                            : 'rgba(51, 65, 85, 0.35)',
+                          border: u.usage_stats.moldes_baixados + u.usage_stats.moldes_enviados_email + u.usage_stats.moldes_criados > 0
+                            ? '1px solid rgba(139, 92, 246, 0.38)'
+                            : '1px solid rgba(71, 85, 105, 0.4)',
+                          color: u.usage_stats.moldes_baixados + u.usage_stats.moldes_enviados_email + u.usage_stats.moldes_criados > 0
+                            ? '#e9d5ff'
+                            : '#94a3b8',
+                        }}
+                      >
+                        <strong>Moldes:</strong>
+                        <span>{u.usage_stats.moldes_baixados} imp/baix</span>
+                        <span>·</span>
+                        <span>{u.usage_stats.moldes_enviados_email} e-mail</span>
+                        <span>·</span>
+                        <span>{u.usage_stats.moldes_criados} salvos</span>
+                      </span>
+
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          padding: '3px 9px',
+                          borderRadius: '7px',
+                          background: u.usage_stats.bandeiras_criadas + u.usage_stats.bandeiras_baixadas + u.usage_stats.bandeiras_enviadas_email > 0
+                            ? 'rgba(16, 185, 129, 0.15)'
+                            : 'rgba(51, 65, 85, 0.35)',
+                          border: u.usage_stats.bandeiras_criadas + u.usage_stats.bandeiras_baixadas + u.usage_stats.bandeiras_enviadas_email > 0
+                            ? '1px solid rgba(16, 185, 129, 0.36)'
+                            : '1px solid rgba(71, 85, 105, 0.4)',
+                          color: u.usage_stats.bandeiras_criadas + u.usage_stats.bandeiras_baixadas + u.usage_stats.bandeiras_enviadas_email > 0
+                            ? '#a7f3d0'
+                            : '#94a3b8',
+                        }}
+                      >
+                        <strong>Bandeiras:</strong>
+                        <span>{u.usage_stats.bandeiras_criadas} feitas</span>
+                        <span>·</span>
+                        <span>{u.usage_stats.bandeiras_baixadas} baix</span>
+                        <span>·</span>
+                        <span>{u.usage_stats.bandeiras_enviadas_email} e-mail</span>
+                      </span>
+
+                      {(u.usage_stats.paineis_baixados > 0 ||
+                        u.usage_stats.paineis_enviados_email > 0 ||
+                        u.usage_stats.outros_baixados > 0 ||
+                        u.usage_stats.outros_criados > 0) && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '3px 9px',
+                            borderRadius: '7px',
+                            background: 'rgba(56, 189, 248, 0.14)',
+                            border: '1px solid rgba(56, 189, 248, 0.35)',
+                            color: '#bae6fd',
+                          }}
+                        >
+                          <strong>Painéis/Outros:</strong>
+                          <span>{u.usage_stats.paineis_baixados + u.usage_stats.outros_baixados} baix</span>
+                          <span>·</span>
+                          <span>{u.usage_stats.paineis_enviados_email + u.usage_stats.outros_enviados_email} e-mail</span>
+                          {u.usage_stats.outros_criados > 0 && (
+                            <>
+                              <span>·</span>
+                              <span>{u.usage_stats.outros_criados} salvos</span>
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* Rodapé: ações */}
                   <div className="admin-user-actions-wrap">
                     {u.id === currentUser?.id ? (

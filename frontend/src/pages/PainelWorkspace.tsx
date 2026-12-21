@@ -952,7 +952,7 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
     setTimeout(() => {
       try {
         const blob = buildCurrentPdfBlob();
-        downloadBlob(blob, `${slugifyFilename(nome || 'painel')}.pdf`);
+        downloadBlob(blob, `${slugifyFilename(nome || 'painel')}.pdf`, 'painel');
       } catch (err) {
         setPdfError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF.');
       } finally {
@@ -981,7 +981,7 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
         })
       : renderGridToCleanCanvas(colors, gridWidth, gridHeight);
     const filename = `${slugifyFilename(nome || 'painel')}.png`;
-    downloadCanvasAsPng(canvas, filename);
+    downloadCanvasAsPng(canvas, filename, 'painel');
   }
 
   return (

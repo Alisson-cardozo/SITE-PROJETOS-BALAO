@@ -8,6 +8,7 @@ use App\Core\Application;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\UserService;
+use App\Services\UserUsageService;
 use App\Support\Mailer;
 use Throwable;
 
@@ -95,6 +96,8 @@ final class PainelController
         } catch (Throwable $exception) {
             return Response::json(['error' => 'Nao foi possivel enviar o email: ' . $exception->getMessage()], 502);
         }
+
+        UserUsageService::record((int) $user['id'], 'painel', 'email', $filename);
 
         return Response::json(['ok' => true]);
     }

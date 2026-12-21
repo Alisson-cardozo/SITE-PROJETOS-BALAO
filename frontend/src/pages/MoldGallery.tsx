@@ -272,7 +272,7 @@ export function MoldGallery() {
         plotterConfig: project.plotter_config,
         mode: 'pieces',
       });
-      downloadBlob(blob, `${slugifyFilename(project.display_nome)}.pdf`);
+      downloadBlob(blob, `${slugifyFilename(project.display_nome)}.pdf`, 'molde');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Nao foi possivel gerar o PDF.');
     } finally {

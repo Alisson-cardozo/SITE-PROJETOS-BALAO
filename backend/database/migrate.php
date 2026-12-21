@@ -886,4 +886,23 @@ try {
 } catch (Throwable $e) {
 }
 
+// Historico de uso por cliente (downloads/impressoes e envios por e-mail)
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS user_usage_events (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id BIGINT UNSIGNED NOT NULL,
+        module VARCHAR(32) NOT NULL DEFAULT 'outro',
+        action ENUM('download', 'email') NOT NULL DEFAULT 'download',
+        filename VARCHAR(255) NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_uue_user_mod_act (user_id, module, action),
+        KEY idx_uue_mod_act (module, action),
+        KEY idx_uue_created (created_at),
+        CONSTRAINT fk_uue_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    echo "Tabela user_usage_events aplicada.\n";
+} catch (Throwable $e) {
+}
+
 echo "Schema aplicado com sucesso.\n";

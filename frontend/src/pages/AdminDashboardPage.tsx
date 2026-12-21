@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
   CheckCircle2,
   Coins,
   CreditCard,
   DollarSign,
+  Download,
+  Flag,
   Hammer,
   Loader2,
+  Mail,
+  Printer,
   RefreshCw,
   Search,
   ShoppingBag,
@@ -15,7 +20,105 @@ import {
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import type { AdminDashboardData, UserDispatchInfo } from '../types';
+import type { AdminDashboardData, UserDispatchInfo, UserUsageStats } from '../types';
+
+function UsageCell({ stats }: { stats?: UserUsageStats | null }) {
+  if (!stats || stats.total_acoes <= 0) {
+    return <span style={{ fontSize: '12px', color: '#64748b' }}>Sem uso ainda</span>;
+  }
+
+  const hasMoldes = stats.moldes_baixados > 0 || stats.moldes_enviados_email > 0 || stats.moldes_criados > 0;
+  const hasBandeiras = stats.bandeiras_criadas > 0 || stats.bandeiras_baixadas > 0 || stats.bandeiras_enviadas_email > 0;
+  const outrosBaix = stats.paineis_baixados + stats.outros_baixados;
+  const outrosEmail = stats.paineis_enviados_email + stats.outros_enviados_email;
+  const hasOutros = outrosBaix > 0 || outrosEmail > 0 || stats.outros_criados > 0;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px', lineHeight: 1.35 }}>
+      {hasMoldes && (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '5px',
+            padding: '3px 7px',
+            borderRadius: '6px',
+            background: 'rgba(139, 92, 246, 0.14)',
+            border: '1px solid rgba(139, 92, 246, 0.3)',
+            color: '#ddd6fe',
+          }}
+          title="Moldes criados/salvos, baixados/impressos (PDF) e enviados por e-mail"
+        >
+          <strong style={{ color: '#c4b5fd' }}>Moldes:</strong>
+          <span>{stats.moldes_baixados} imp/baix</span>
+          <span>·</span>
+          <span>{stats.moldes_enviados_email} e-mail</span>
+          {stats.moldes_criados > 0 && (
+            <>
+              <span>·</span>
+              <span style={{ color: '#a78bfa' }}>{stats.moldes_criados} salvos</span>
+            </>
+          )}
+        </div>
+      )}
+      {hasBandeiras && (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '5px',
+            padding: '3px 7px',
+            borderRadius: '6px',
+            background: 'rgba(16, 185, 129, 0.13)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            color: '#a7f3d0',
+          }}
+          title="Bandeiras feitas/salvas, baixadas (PDF/PNG) e enviadas por e-mail"
+        >
+          <strong style={{ color: '#6ee7b7' }}>Bandeiras:</strong>
+          <span>{stats.bandeiras_criadas} feit</span>
+          <span>·</span>
+          <span>{stats.bandeiras_baixadas} baix</span>
+          <span>·</span>
+          <span>{stats.bandeiras_enviadas_email} e-mail</span>
+        </div>
+      )}
+      {hasOutros && (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '5px',
+            padding: '3px 7px',
+            borderRadius: '6px',
+            background: 'rgba(56, 189, 248, 0.12)',
+            border: '1px solid rgba(56, 189, 248, 0.28)',
+            color: '#bae6fd',
+          }}
+          title="Painéis, Lanternagem, Gaiolas/Pratos, Biscoito e Pipa"
+        >
+          <strong style={{ color: '#7dd3fc' }}>Painéis/Outros:</strong>
+          <span>{outrosBaix} baix</span>
+          {outrosEmail > 0 && (
+            <>
+              <span>·</span>
+              <span>{outrosEmail} e-mail</span>
+            </>
+          )}
+          {stats.outros_criados > 0 && (
+            <>
+              <span>·</span>
+              <span>{stats.outros_criados} salvos</span>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function DispatchCell({ info }: { info?: UserDispatchInfo | null }) {
   if (!info || info.total_envios <= 0) {
@@ -251,6 +354,116 @@ export function AdminDashboardPage() {
           </div>
         ) : r ? (
           <>
+            {/* Relatório Total de Produção e Uso dos Usuários no Topo */}
+            {r.uso_sistema && (
+              <section
+                style={{
+                  background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(17, 24, 39, 0.95) 100%)',
+                  border: '1px solid #26354f',
+                  borderRadius: '12px',
+                  padding: '16px 18px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <span
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 9,
+                        background: 'rgba(139, 92, 246, 0.16)',
+                        border: '1px solid rgba(139, 92, 246, 0.4)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <BarChart3 size={18} color="#c084fc" />
+                    </span>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#f8fafc' }}>
+                        Relatório Total de Produção no Sistema (Usuários)
+                      </h3>
+                      <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#94a3b8' }}>
+                        Total acumulado de moldes, bandeiras e painéis criados, baixados/impressos e enviados por e-mail pelos clientes.
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: '#bae6fd',
+                      background: 'rgba(14, 165, 233, 0.14)',
+                      border: '1px solid rgba(56, 189, 248, 0.35)',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                    }}
+                  >
+                    {r.uso_sistema.usuarios_com_uso} cliente(s) com produção registrada
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: '12px',
+                  }}
+                >
+                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #2e1065 0%, #4c1d95 100%)', border: '1px solid rgba(167, 139, 250, 0.3)' }}>
+                    <div className="admin-stat-info">
+                      <span className="admin-stat-label" style={{ color: '#ede9fe' }}>Moldes Baixados / Impressos</span>
+                      <h3 className="admin-stat-value">{r.uso_sistema.moldes_baixados}</h3>
+                      <span className="admin-stat-sub" style={{ color: '#ddd6fe' }}>
+                        <strong>{r.uso_sistema.moldes_enviados_email}</strong> por e-mail · <strong>{r.uso_sistema.moldes_criados}</strong> salvos
+                      </span>
+                    </div>
+                    <div className="admin-stat-icon"><Printer size={22} color="#ddd6fe" /></div>
+                  </div>
+
+                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #0c4a6e 0%, #0369a1 100%)', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                    <div className="admin-stat-info">
+                      <span className="admin-stat-label" style={{ color: '#e0f2fe' }}>Moldes Enviados por E-mail</span>
+                      <h3 className="admin-stat-value">{r.uso_sistema.moldes_enviados_email}</h3>
+                      <span className="admin-stat-sub" style={{ color: '#bae6fd' }}>
+                        Total de e-mails (todos módulos): <strong>{r.uso_sistema.total_enviados_email}</strong>
+                      </span>
+                    </div>
+                    <div className="admin-stat-icon"><Mail size={22} color="#bae6fd" /></div>
+                  </div>
+
+                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #064e3b 0%, #047857 100%)', border: '1px solid rgba(52, 211, 153, 0.3)' }}>
+                    <div className="admin-stat-info">
+                      <span className="admin-stat-label" style={{ color: '#d1fae5' }}>Bandeiras (Feitas · Baixadas · E-mail)</span>
+                      <h3 className="admin-stat-value">
+                        {r.uso_sistema.bandeiras_baixadas}{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#a7f3d0' }}>baix.</span>
+                      </h3>
+                      <span className="admin-stat-sub" style={{ color: '#a7f3d0' }}>
+                        <strong>{r.uso_sistema.bandeiras_criadas}</strong> feitas · <strong>{r.uso_sistema.bandeiras_enviadas_email}</strong> por e-mail
+                      </span>
+                    </div>
+                    <div className="admin-stat-icon"><Flag size={22} color="#a7f3d0" /></div>
+                  </div>
+
+                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', border: '1px solid #334155' }}>
+                    <div className="admin-stat-info">
+                      <span className="admin-stat-label" style={{ color: '#cbd5e1' }}>Total Geral Baixado no Sistema</span>
+                      <h3 className="admin-stat-value" style={{ color: '#38bdf8' }}>{r.uso_sistema.total_baixados}</h3>
+                      <span className="admin-stat-sub" style={{ color: '#94a3b8' }}>
+                        Painéis: <strong>{r.uso_sistema.paineis_baixados}</strong> baix. / <strong>{r.uso_sistema.paineis_enviados_email}</strong> e-mail · Outros: <strong>{r.uso_sistema.outros_baixados}</strong>
+                      </span>
+                    </div>
+                    <div className="admin-stat-icon"><Download size={22} color="#38bdf8" /></div>
+                  </div>
+                </div>
+              </section>
+            )}
+
             {/* Cards financeiros principais */}
             <div className="admin-stats-grid">
               <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #134e4a 0%, #166534 100%)', border: 'none' }}>
@@ -404,6 +617,7 @@ export function AdminDashboardPage() {
                         <th style={{ padding: '10px 8px' }}>Molde Avulso</th>
                         <th style={{ padding: '10px 8px' }}>Total Gasto</th>
                         <th style={{ padding: '10px 8px' }}>Última Compra</th>
+                        <th style={{ padding: '10px 8px' }}>Produção / Uso</th>
                         <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
                       </tr>
                     </thead>
@@ -445,6 +659,9 @@ export function AdminDashboardPage() {
                             </td>
                             <td style={{ padding: '10px 8px', color: '#cbd5e1', fontSize: '12px' }}>
                               {formatDataHora(b.ultima_compra_at)}
+                            </td>
+                            <td style={{ padding: '10px 8px', minWidth: '215px' }}>
+                              <UsageCell stats={b.usage_stats} />
                             </td>
                             <td style={{ padding: '10px 8px', minWidth: '190px' }}>
                               <DispatchCell info={b.dispatch_info} />
@@ -522,6 +739,7 @@ export function AdminDashboardPage() {
                         <th style={{ padding: '10px 8px' }}>E-mail</th>
                         <th style={{ padding: '10px 8px' }}>Cadastro</th>
                         <th style={{ padding: '10px 8px' }}>Última atividade</th>
+                        <th style={{ padding: '10px 8px' }}>Produção / Uso</th>
                         <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
                       </tr>
                     </thead>
@@ -552,6 +770,9 @@ export function AdminDashboardPage() {
                             </td>
                             <td style={{ padding: '10px 8px', fontSize: '12px', color: '#94a3b8' }}>
                               {formatDataHora(u.last_activity)}
+                            </td>
+                            <td style={{ padding: '10px 8px', minWidth: '215px' }}>
+                              <UsageCell stats={u.usage_stats} />
                             </td>
                             <td style={{ padding: '10px 8px', minWidth: '190px' }}>
                               <DispatchCell info={u.dispatch_info} />

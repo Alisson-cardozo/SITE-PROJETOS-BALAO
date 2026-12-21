@@ -137,17 +137,23 @@ final class SupportTicketService
             throw $e;
         }
 
-        // Notifica ADM por Web Push (silencioso se nao houver inscricao)
+        // Notifica o dono/ADM no aplicativo (historico de Notificacoes + sino + alerta + Web Push)
         try {
-            $userStmt = $pdo->prepare('SELECT name FROM users WHERE id = :id LIMIT 1');
+            $userStmt = $pdo->prepare('SELECT name, email FROM users WHERE id = :id LIMIT 1');
             $userStmt->execute(['id' => $userId]);
-            $userName = (string) ($userStmt->fetchColumn() ?: 'Cliente');
+            $uRow = $userStmt->fetch();
+            $userName = (string) ($uRow['name'] ?? 'Cliente');
+            $userEmail = (string) ($uRow['email'] ?? '');
             $catLabel = self::VALID_CATEGORIES[$categoria] ?? $categoria;
-            (new WebPushService())->sendToAdmins([
-                'title' => "Novo chamado #{$ticketId} ({$catLabel})",
-                'body' => "{$userName}: " . mb_strimwidth($assunto, 0, 110, '…'),
-                'data' => ['url' => '/'],
-            ]);
+            (new NotificacaoService())->criarSuporteNotificacao(
+                $ticketId,
+                $userId,
+                $userName,
+                $userEmail,
+                $catLabel,
+                $assunto,
+                false
+            );
         } catch (Throwable) {
         }
 
@@ -275,7 +281,7 @@ final class SupportTicketService
         }
 
         $pdo = Db::connection();
-        $stmt = $pdo->prepare('SELECT id, user_id, status, assunto FROM support_tickets WHERE id = :id LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, user_id, categoria, status, assunto FROM support_tickets WHERE id = :id LIMIT 1');
         $stmt->execute(['id' => $ticketId]);
         $ticket = $stmt->fetch();
         if ($ticket === false || (int) $ticket['user_id'] !== $userId) {
@@ -303,6 +309,27 @@ final class SupportTicketService
             'status_check' => $nextStatus,
             'id' => $ticketId,
         ]);
+
+        // Notifica o dono/ADM no aplicativo sobre a nova mensagem do cliente no chamado
+        try {
+            $userStmt = $pdo->prepare('SELECT name, email FROM users WHERE id = :id LIMIT 1');
+            $userStmt->execute(['id' => $userId]);
+            $uRow = $userStmt->fetch();
+            $userName = (string) ($uRow['name'] ?? 'Cliente');
+            $userEmail = (string) ($uRow['email'] ?? '');
+            $cat = (string) ($ticket['categoria'] ?? 'ajuda_configuracao');
+            $catLabel = self::VALID_CATEGORIES[$cat] ?? $cat;
+            (new NotificacaoService())->criarSuporteNotificacao(
+                $ticketId,
+                $userId,
+                $userName,
+                $userEmail,
+                $catLabel,
+                (string) ($ticket['assunto'] ?? $message),
+                true
+            );
+        } catch (Throwable) {
+        }
 
         return $this->getDetail($ticketId, $userId, false);
     }

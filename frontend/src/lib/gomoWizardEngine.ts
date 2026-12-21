@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import type { MoldPoint } from '../types';
+import { trackUsageDownload } from './pdfExport';
 
 export interface BaseCatalogMold {
   key: string;
@@ -2035,6 +2036,7 @@ export async function exportPlotterPdf(
 ): Promise<void> {
   const { doc, filename } = await buildPlotterPdfDoc(projectName, geom, taq, layout, bainhaTacoCm, watermarkUrl);
   doc.save(filename);
+  trackUsageDownload('molde', filename);
 }
 
 /**
