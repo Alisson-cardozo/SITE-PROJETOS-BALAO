@@ -28,6 +28,7 @@ import type {
   SolicitacaoPedidoAdminRow,
   AdminSolicitacaoConfig,
   AdminDashboardData,
+  AdminDashboardUsageTotals,
   AdminSupportTicketsData,
   Notificacao,
   SupportTicketCategory,
@@ -247,6 +248,7 @@ export const api = {
         molds_sold_total?: number;
         molds_billing?: number;
         total_billing?: number;
+        uso_sistema?: AdminDashboardUsageTotals;
       };
     }>('/admin/users', { token }),
   adminUpdateUserStatus: (id: number, status: 'active' | 'blocked', token: string) =>

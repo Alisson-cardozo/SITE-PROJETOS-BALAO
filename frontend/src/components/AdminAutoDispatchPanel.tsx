@@ -335,15 +335,11 @@ export function AdminAutoDispatchPanel() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Explicação e ações do topo */}
       <div
+        className="admin-sub-card"
         style={{
-          background: '#111622',
-          border: '1px solid #1f293d',
-          borderRadius: '12px',
-          padding: '20px',
-          display: 'flex',
+          flexDirection: 'row',
           justifyContent: 'space-between',
           alignItems: 'center',
-          gap: '14px',
           flexWrap: 'wrap',
         }}
       >
@@ -507,7 +503,7 @@ export function AdminAutoDispatchPanel() {
           Use os botões <strong>+ Nova regra (Antes de vencer)</strong> ou <strong>+ Nova regra (Após vencer)</strong> acima para criar quantas quiser.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '16px' }}>
+        <div className="admin-auto-rules-grid">
           {rules.map((rule) => {
             const isBefore = rule.trigger_type === 'before_expiry';
             const isNever = rule.trigger_type === 'never_subscribed';
@@ -515,8 +511,8 @@ export function AdminAutoDispatchPanel() {
             return (
               <div
                 key={rule.id}
+                className="admin-sub-card"
                 style={{
-                  background: '#111622',
                   border: rule.enabled
                     ? isBefore
                       ? '1.5px solid rgba(236, 201, 75, 0.6)'
@@ -524,15 +520,11 @@ export function AdminAutoDispatchPanel() {
                         ? '1.5px solid rgba(56, 189, 248, 0.6)'
                         : '1.5px solid rgba(34, 197, 94, 0.6)'
                     : '1px solid #1f293d',
-                  borderRadius: '12px',
-                  padding: '18px',
-                  display: 'flex',
-                  flexDirection: 'column',
                   gap: '12px',
                 }}
               >
                 {/* Cabeçalho do card */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <span
@@ -714,8 +706,8 @@ export function AdminAutoDispatchPanel() {
       )}
 
       {/* Histórico recente de disparos automáticos */}
-      <div style={{ background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '18px' }}>
-        <h4 style={{ margin: '0 0 12px', fontSize: '15.5px', fontWeight: 700, color: '#f8fafc' }}>
+      <div className="admin-sub-card">
+        <h4 style={{ margin: '0 0 6px', fontSize: '15.5px', fontWeight: 700, color: '#f8fafc' }}>
           Últimos disparos automáticos enviados ({logs.length})
         </h4>
         {logs.length === 0 ? (
@@ -723,38 +715,60 @@ export function AdminAutoDispatchPanel() {
             Nenhum disparo automático realizado ainda. Ligue uma regra acima (ou clique em "Executar agora") para começar.
           </p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', minWidth: '640px' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>Data</th>
-                  <th style={{ padding: '8px' }}>Regra</th>
-                  <th style={{ padding: '8px' }}>Cliente</th>
-                  <th style={{ padding: '8px' }}>Canais</th>
-                  <th style={{ padding: '8px' }}>Cupom</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.map((l) => (
-                  <tr key={l.id} style={{ borderBottom: '1px solid #161f30', color: '#e2e8f0' }}>
-                    <td style={{ padding: '8px', color: '#94a3b8', whiteSpace: 'nowrap' }}>{formatDataHora(l.sent_at)}</td>
-                    <td style={{ padding: '8px', fontWeight: 600 }}>{l.rule_name}</td>
-                    <td style={{ padding: '8px' }}>
-                      <div>{l.user_name}</div>
-                      <div style={{ fontSize: '11px', color: '#64748b' }}>{l.user_email}</div>
-                    </td>
-                    <td style={{ padding: '8px' }}>
-                      <div style={{ display: 'flex', gap: '5px' }}>
-                        {l.email_sent && <span style={{ fontSize: '11px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(56,189,248,0.14)', color: '#7dd3fc' }}>E-mail</span>}
-                        {l.popup_created && <span style={{ fontSize: '11px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(34,197,94,0.14)', color: '#86efac' }}>Pop-up</span>}
-                      </div>
-                    </td>
-                    <td style={{ padding: '8px', fontFamily: 'monospace', color: '#fde047' }}>{l.cupom_codigo || '—'}</td>
+          <>
+            <div className="admin-desktop-table">
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', minWidth: '640px' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
+                    <th style={{ padding: '8px' }}>Data</th>
+                    <th style={{ padding: '8px' }}>Regra</th>
+                    <th style={{ padding: '8px' }}>Cliente</th>
+                    <th style={{ padding: '8px' }}>Canais</th>
+                    <th style={{ padding: '8px' }}>Cupom</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {logs.map((l) => (
+                    <tr key={l.id} style={{ borderBottom: '1px solid #161f30', color: '#e2e8f0' }}>
+                      <td style={{ padding: '8px', color: '#94a3b8', whiteSpace: 'nowrap' }}>{formatDataHora(l.sent_at)}</td>
+                      <td style={{ padding: '8px', fontWeight: 600 }}>{l.rule_name}</td>
+                      <td style={{ padding: '8px' }}>
+                        <div>{l.user_name}</div>
+                        <div style={{ fontSize: '11px', color: '#64748b' }}>{l.user_email}</div>
+                      </td>
+                      <td style={{ padding: '8px' }}>
+                        <div style={{ display: 'flex', gap: '5px' }}>
+                          {l.email_sent && <span style={{ fontSize: '11px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(56,189,248,0.14)', color: '#7dd3fc' }}>E-mail</span>}
+                          {l.popup_created && <span style={{ fontSize: '11px', padding: '2px 6px', borderRadius: '4px', background: 'rgba(34,197,94,0.14)', color: '#86efac' }}>Pop-up</span>}
+                        </div>
+                      </td>
+                      <td style={{ padding: '8px', fontFamily: 'monospace', color: '#fde047' }}>{l.cupom_codigo || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="admin-mobile-cards">
+              {logs.map((l) => (
+                <div key={`m-log-${l.id}`} className="admin-mobile-card">
+                  <div className="admin-mobile-card-head">
+                    <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+                      <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '13.5px' }}>{l.user_name}</div>
+                      <div style={{ fontSize: '11.5px', color: '#94a3b8', wordBreak: 'break-all' }}>{l.user_email}</div>
+                    </div>
+                    <span style={{ fontSize: '11px', color: '#94a3b8', whiteSpace: 'nowrap' }}>{formatDataHora(l.sent_at)}</span>
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#cbd5e1', fontWeight: 600 }}>{l.rule_name}</div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {l.email_sent && <span style={{ fontSize: '11px', padding: '2px 7px', borderRadius: '5px', background: 'rgba(56,189,248,0.14)', color: '#7dd3fc' }}>E-mail</span>}
+                    {l.popup_created && <span style={{ fontSize: '11px', padding: '2px 7px', borderRadius: '5px', background: 'rgba(34,197,94,0.14)', color: '#86efac' }}>Pop-up</span>}
+                    {l.cupom_codigo && <span style={{ fontSize: '11px', fontFamily: 'monospace', padding: '2px 7px', borderRadius: '5px', background: 'rgba(234,179,8,0.16)', color: '#fde047' }}>{l.cupom_codigo}</span>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
         )}
       </div>
 
@@ -797,7 +811,7 @@ export function AdminAutoDispatchPanel() {
               </button>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div className="admin-modal-grid-2">
               <div style={{ gridColumn: '1 / -1' }}>
                 <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>Nome da regra</label>
                 <input
@@ -844,7 +858,7 @@ export function AdminAutoDispatchPanel() {
                   />
                 </div>
               ) : form.trigger_type === 'never_subscribed' ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="admin-modal-grid-2" style={{ gap: '8px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>
                       Cadastrado há (min. dias)
@@ -878,7 +892,7 @@ export function AdminAutoDispatchPanel() {
                   </div>
                 </div>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="admin-modal-grid-2" style={{ gap: '8px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>
                       Vencido de (dias)
@@ -942,7 +956,7 @@ export function AdminAutoDispatchPanel() {
 
               {form.coupon_enabled && (
                 <>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                <div className="admin-modal-grid-3">
                   <div>
                     <label style={{ display: 'block', fontSize: '11.5px', color: '#94a3b8', marginBottom: '4px' }}>Desconto (%)</label>
                     <input

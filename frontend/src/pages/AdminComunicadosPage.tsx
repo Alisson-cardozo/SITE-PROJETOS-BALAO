@@ -489,20 +489,10 @@ export function AdminComunicadosPage() {
   );
 
   return (
-    <div className="bandeira-workspace" style={{ padding: '24px' }}>
-      <div style={{ width: '100%', maxWidth: '1260px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="bandeira-workspace admin-page-shell">
+      <div style={{ width: '100%', maxWidth: '1260px', minWidth: 0, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Cabeçalho + 3 Abas Organizadas */}
-        <div
-          style={{
-            background: '#111622',
-            border: '1px solid #1f293d',
-            borderRadius: '12px',
-            padding: '20px 24px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '16px',
-          }}
-        >
+        <div className="admin-sub-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div>
               <h2 style={{ fontSize: '23px', fontWeight: 700, color: '#f7fafc', margin: 0 }}>
@@ -515,17 +505,7 @@ export function AdminComunicadosPage() {
           </div>
 
           {/* Seletor de 3 Abas */}
-          <div
-            style={{
-              display: 'flex',
-              gap: '8px',
-              flexWrap: 'wrap',
-              background: '#0b0f18',
-              padding: '6px',
-              borderRadius: '10px',
-              border: '1px solid #1f293d',
-            }}
-          >
+          <div className="admin-segmented-tabs">
             <button
               type="button"
               onClick={() => { setActiveTab('geral'); setSendResult(null); }}
@@ -602,8 +582,8 @@ export function AdminComunicadosPage() {
           <AdminAutoDispatchPanel />
         ) : (
           /* ABAS 1 E 3: COMUNICADO GERAL OU CAMPANHA MANUAL + HISTÓRICO */
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(360px, 1.35fr) minmax(300px, 0.9fr)', gap: '20px', alignItems: 'start' }}>
-            <div style={{ background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '22px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div className="admin-two-col-split">
+            <div className="admin-sub-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                 <h3 style={{ fontSize: '17px', fontWeight: 700, color: '#f7fafc', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                   {activeTab === 'geral' ? (
@@ -686,7 +666,7 @@ export function AdminComunicadosPage() {
                     <label style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>
                       1. Quem vai receber o comunicado?
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div className="admin-modal-grid-2">
                       <button
                         type="button"
                         onClick={() => setGeralAudience('all')}
@@ -734,7 +714,7 @@ export function AdminComunicadosPage() {
                     <label style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>
                       1. Público da Campanha
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: '8px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 155px), 1fr))', gap: '8px' }}>
                       {campanhaOptions.map((opt) => {
                         const active = campanhaAudience === opt.id;
                         return (
@@ -885,7 +865,7 @@ export function AdminComunicadosPage() {
                   <label style={{ fontSize: '12.5px', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>
                     2. Canais de Envio
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '10px' }}>
                     <label
                       style={{
                         display: 'flex',
@@ -1220,7 +1200,7 @@ export function AdminComunicadosPage() {
             </div>
 
             {/* Histórico de Disparos */}
-            <div style={{ background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '22px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="admin-sub-card">
               <h3 style={{ fontSize: '17px', fontWeight: 700, color: '#f7fafc', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <MessageSquare size={18} color="#48bb78" />
                 Histórico de Comunicados

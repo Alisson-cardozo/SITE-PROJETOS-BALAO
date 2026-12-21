@@ -25,9 +25,13 @@ final class AdminUserController
         $usersRaw = $this->users->listAll();
         $dispatchMap = UserDispatchLogService::summaryByUser();
         $usageMap = UserUsageService::statsByUser();
-        $data = array_map(function (array $user) use ($dispatchMap, $usageMap): array {
+        $clientUserIds = [];
+        $data = array_map(function (array $user) use ($dispatchMap, $usageMap, &$clientUserIds): array {
             $pub = $this->users->toPublicArray($user);
             $uid = (int) $user['id'];
+            if (($user['role'] ?? 'user') === 'user') {
+                $clientUserIds[] = $uid;
+            }
             $pub['dispatch_info'] = $dispatchMap[$uid] ?? null;
             $pub['usage_stats'] = $usageMap[$uid] ?? UserUsageService::emptyUserStats();
             return $pub;
@@ -97,6 +101,7 @@ final class AdminUserController
                 'molds_sold_total' => $moldsSoldTotal,
                 'molds_billing' => $moldsBilling,
                 'total_billing' => $faturamento + $moldsBilling,
+                'uso_sistema' => UserUsageService::globalTotalsForUsers($usageMap, $clientUserIds),
             ]
         ]);
     }

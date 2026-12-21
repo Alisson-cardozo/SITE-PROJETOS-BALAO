@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3,
   CheckCircle2,
   Coins,
   CreditCard,
-  DollarSign,
-  Download,
-  Flag,
   Hammer,
   Loader2,
-  Mail,
-  Printer,
   RefreshCw,
   Search,
   ShoppingBag,
@@ -272,8 +266,6 @@ export function AdminDashboardPage() {
   const [buyerTypeFilter, setBuyerTypeFilter] = useState<string>('all');
   const [nonBuyerSearch, setNonBuyerSearch] = useState('');
   const [nonBuyerFilter, setNonBuyerFilter] = useState<string>('all');
-  const [syncingGmail, setSyncingGmail] = useState(false);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -292,24 +284,6 @@ export function AdminDashboardPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  const handleSyncUsageGmail = async () => {
-    if (!token || syncingGmail) return;
-    setSyncingGmail(true);
-    setSyncMsg(null);
-    try {
-      const res = await api.adminSyncUsageGmail(token);
-      const d = res.data;
-      setSyncMsg(
-        `Gmail sincronizado: ${d.imported} envio(s) novo(s) importado(s) (${d.matched_system_emails} e-mails do sistema analisados).`
-      );
-      await load();
-    } catch (err) {
-      setSyncMsg(err instanceof ApiError ? err.message : 'Não foi possível sincronizar o histórico do Gmail.');
-    } finally {
-      setSyncingGmail(false);
-    }
-  };
 
   const buyersFiltered = useMemo(() => {
     if (!data) return [];
@@ -335,22 +309,8 @@ export function AdminDashboardPage() {
   const r = data?.resumo;
 
   return (
-    <div className="bandeira-workspace admin-users-page" style={{ padding: '24px' }}>
-      <div
-        className="bandeira-main-panel admin-users-panel"
-        style={{
-          width: '100%',
-          maxWidth: '100%',
-          margin: '0 auto',
-          background: '#111622',
-          border: '1px solid #1f293d',
-          borderRadius: '14px',
-          padding: '24px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '22px',
-        }}
-      >
+    <div className="bandeira-workspace admin-page-shell">
+      <div className="bandeira-main-panel admin-main-card">
         {/* Header */}
         <div
           className="bandeira-panel-header"
@@ -409,175 +369,7 @@ export function AdminDashboardPage() {
           </div>
         ) : r ? (
           <>
-            {/* Relatório Total de Produção e Uso dos Usuários no Topo */}
-            {r.uso_sistema && (
-              <section
-                style={{
-                  background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(17, 24, 39, 0.95) 100%)',
-                  border: '1px solid #26354f',
-                  borderRadius: '12px',
-                  padding: '16px 18px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <span
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: 9,
-                        background: 'rgba(139, 92, 246, 0.16)',
-                        border: '1px solid rgba(139, 92, 246, 0.4)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <BarChart3 size={18} color="#c084fc" />
-                    </span>
-                    <div>
-                      <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#f8fafc' }}>
-                        Relatório Total de Produção no Sistema (Usuários)
-                      </h3>
-                      <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#94a3b8' }}>
-                        Envios por e-mail incluem histórico do Gmail + novos envios. Downloads/impressões no navegador são contabilizados em tempo real a partir de 20/12/2026.
-                      </p>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        color: '#bae6fd',
-                        background: 'rgba(14, 165, 233, 0.14)',
-                        border: '1px solid rgba(56, 189, 248, 0.35)',
-                        padding: '4px 10px',
-                        borderRadius: '999px',
-                      }}
-                    >
-                      {r.uso_sistema.usuarios_com_uso} cliente(s) com produção
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleSyncUsageGmail()}
-                      disabled={syncingGmail}
-                      title="Sincroniza os envios históricos de moldes, bandeiras e painéis da caixa de Enviados do Gmail"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '6px 11px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(56, 189, 248, 0.45)',
-                        background: 'rgba(14, 165, 233, 0.14)',
-                        color: '#bae6fd',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: syncingGmail ? 'default' : 'pointer',
-                      }}
-                    >
-                      {syncingGmail ? <Loader2 size={13} className="spin" /> : <Mail size={13} />}
-                      {syncingGmail ? 'Sincronizando Gmail...' : 'Sincronizar e-mails do Gmail'}
-                    </button>
-                  </div>
-                </div>
-                {syncMsg && (
-                  <div
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      background: 'rgba(16, 185, 129, 0.12)',
-                      border: '1px solid rgba(52, 211, 153, 0.35)',
-                      color: '#a7f3d0',
-                      fontSize: '12.5px',
-                    }}
-                  >
-                    {syncMsg}
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                    gap: '12px',
-                  }}
-                >
-                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #2e1065 0%, #4c1d95 100%)', border: '1px solid rgba(167, 139, 250, 0.3)' }}>
-                    <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#ede9fe' }}>Moldes (E-mail · Baixados · Salvos)</span>
-                      <h3 className="admin-stat-value">
-                        {r.uso_sistema.moldes_enviados_email}{' '}
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#ddd6fe' }}>e-mail</span>
-                      </h3>
-                      <span className="admin-stat-sub" style={{ color: '#ddd6fe' }}>
-                        <strong>{r.uso_sistema.moldes_baixados}</strong> baix./imp. · <strong>{r.uso_sistema.moldes_criados}</strong> salvos
-                      </span>
-                    </div>
-                    <div className="admin-stat-icon"><Printer size={22} color="#ddd6fe" /></div>
-                  </div>
-
-                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #064e3b 0%, #047857 100%)', border: '1px solid rgba(52, 211, 153, 0.3)' }}>
-                    <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#d1fae5' }}>Bandeiras (E-mail · Baixadas · Feitas)</span>
-                      <h3 className="admin-stat-value">
-                        {r.uso_sistema.bandeiras_enviadas_email}{' '}
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#a7f3d0' }}>por e-mail</span>
-                      </h3>
-                      <span className="admin-stat-sub" style={{ color: '#a7f3d0' }}>
-                        <strong>{r.uso_sistema.bandeiras_baixadas}</strong> baixadas · <strong>{r.uso_sistema.bandeiras_criadas}</strong> salvas
-                      </span>
-                    </div>
-                    <div className="admin-stat-icon"><Flag size={22} color="#a7f3d0" /></div>
-                  </div>
-
-                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #78350f 0%, #92400e 100%)', border: '1px solid rgba(251, 191, 36, 0.35)' }}>
-                    <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#fef3c7' }}>Lanternagem de Bojo</span>
-                      <h3 className="admin-stat-value">
-                        {r.uso_sistema.lanternagem_criadas ?? 0}{' '}
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#fde68a' }}>salvas</span>
-                      </h3>
-                      <span className="admin-stat-sub" style={{ color: '#fde68a' }}>
-                        <strong>{r.uso_sistema.lanternagem_baixadas ?? 0}</strong> baixadas · <strong>{r.uso_sistema.lanternagem_enviadas_email ?? 0}</strong> por e-mail
-                      </span>
-                    </div>
-                    <div className="admin-stat-icon"><Hammer size={22} color="#fde68a" /></div>
-                  </div>
-
-                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #0c4a6e 0%, #0369a1 100%)', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
-                    <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#e0f2fe' }}>Total Enviados por E-mail</span>
-                      <h3 className="admin-stat-value">{r.uso_sistema.total_enviados_email}</h3>
-                      <span className="admin-stat-sub" style={{ color: '#bae6fd' }}>
-                        Moldes: <strong>{r.uso_sistema.moldes_enviados_email}</strong> · Band.: <strong>{r.uso_sistema.bandeiras_enviadas_email}</strong> · Painéis: <strong>{r.uso_sistema.paineis_enviados_email}</strong>
-                      </span>
-                    </div>
-                    <div className="admin-stat-icon"><Mail size={22} color="#bae6fd" /></div>
-                  </div>
-
-                  <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', border: '1px solid #334155' }}>
-                    <div className="admin-stat-info">
-                      <span className="admin-stat-label" style={{ color: '#cbd5e1' }}>Total Geral (Salvos + Baixados)</span>
-                      <h3 className="admin-stat-value" style={{ color: '#38bdf8' }}>
-                        {r.uso_sistema.total_criados}{' '}
-                        <span style={{ fontSize: '13px', fontWeight: 600, color: '#94a3b8' }}>salvos · {r.uso_sistema.total_baixados} baix.</span>
-                      </h3>
-                      <span className="admin-stat-sub" style={{ color: '#94a3b8' }}>
-                        Gaiolas/Pratos: <strong>{r.uso_sistema.gaiola_prato_criados ?? r.uso_sistema.outros_criados}</strong> · Painéis: <strong>{r.uso_sistema.paineis_baixados}</strong> baix. / <strong>{r.uso_sistema.paineis_enviados_email}</strong> e-mail
-                      </span>
-                    </div>
-                    <div className="admin-stat-icon"><Download size={22} color="#38bdf8" /></div>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* Cards financeiros principais */}
+            {/* Cards financeiros principais (apenas faturamento) */}
             <div className="admin-stats-grid">
               <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #134e4a 0%, #166534 100%)', border: 'none' }}>
                 <div className="admin-stat-info">
@@ -644,41 +436,16 @@ export function AdminDashboardPage() {
                 </div>
                 <div className="admin-stat-icon"><CheckCircle2 size={22} color="#a5b4fc" /></div>
               </div>
-
-              <div className="admin-stat-card">
-                <div className="admin-stat-info">
-                  <span className="admin-stat-label">Conversão de Clientes</span>
-                  <h3 className="admin-stat-value" style={{ color: '#48bb78' }}>
-                    {r.clientes_comprando} <span style={{ fontSize: '14px', color: '#94a3b8', fontWeight: 500 }}>/ {r.clientes_total} cad.</span>
-                  </h3>
-                  <span className="admin-stat-sub" style={{ color: '#cbd5e1' }}>
-                    {r.clientes_ativos} ativo(s) · {r.clientes_nao_comprando} sem compra
-                  </span>
-                </div>
-                <div className="admin-stat-icon" style={{ background: 'rgba(72,187,120,0.12)' }}>
-                  <DollarSign size={22} color="#48bb78" />
-                </div>
-              </div>
             </div>
 
             {/* Clientes que estão comprando */}
-            <section
-              style={{
-                background: '#0b0f18',
-                border: '1px solid #1e293b',
-                borderRadius: '12px',
-                padding: '18px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '14px',
-              }}
-            >
+            <section className="admin-sub-card-dark">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ width: 34, height: 34, borderRadius: 9, background: 'rgba(72, 187, 120, 0.14)', border: '1px solid rgba(72, 187, 120, 0.35)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <span style={{ width: 34, height: 34, borderRadius: 9, background: 'rgba(72, 187, 120, 0.14)', border: '1px solid rgba(72, 187, 120, 0.35)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     <UserCheck size={18} color="#48bb78" />
                   </span>
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <h3 style={{ margin: 0, fontSize: '17px', color: '#f8fafc' }}>
                       Clientes que estão comprando ({buyersFiltered.length})
                     </h3>
@@ -688,15 +455,15 @@ export function AdminDashboardPage() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 1 320px', justifyContent: 'flex-end' }}>
-                  <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: '280px' }}>
+                <div className="admin-section-filters">
+                  <div className="admin-search-wrap">
                     <Search size={15} color="#718096" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
                     <input
                       type="text"
                       value={buyerSearch}
                       onChange={(e) => setBuyerSearch(e.target.value)}
                       placeholder="Buscar comprador..."
-                      style={{ width: '100%', padding: '8px 10px 8px 32px', background: '#111622', border: '1px solid #2d3748', borderRadius: '7px', color: '#f8fafc', fontSize: '13px', outline: 'none' }}
+                      style={{ width: '100%', padding: '8px 10px 8px 32px', background: '#111622', border: '1px solid #2d3748', borderRadius: '7px', color: '#f8fafc', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }}
                     />
                   </div>
                   <select
@@ -718,94 +485,153 @@ export function AdminDashboardPage() {
                   Nenhum comprador encontrado com esse filtro.
                 </div>
               ) : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '760px' }}>
-                    <thead>
-                      <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
-                        <th style={{ padding: '10px 8px' }}>Cliente</th>
-                        <th style={{ padding: '10px 8px' }}>Status</th>
-                        <th style={{ padding: '10px 8px' }}>O que comprou</th>
-                        <th style={{ padding: '10px 8px' }}>Planos</th>
-                        <th style={{ padding: '10px 8px' }}>Créditos</th>
-                        <th style={{ padding: '10px 8px' }}>Molde Avulso</th>
-                        <th style={{ padding: '10px 8px' }}>Total Gasto</th>
-                        <th style={{ padding: '10px 8px' }}>Última Compra</th>
-                        <th style={{ padding: '10px 8px' }}>Produção / Uso</th>
-                        <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {buyersFiltered.map((b, idx) => {
-                        const st = getStatusBadge(b.status);
-                        return (
-                          <tr key={`${b.email}-${idx}`} style={{ borderBottom: '1px solid #161f30', color: '#e2e8f0' }}>
-                            <td style={{ padding: '10px 8px' }}>
-                              <div style={{ fontWeight: 700, color: '#f8fafc' }}>{b.name}</div>
-                              <div style={{ fontSize: '12px', color: '#94a3b8' }}>{b.email}</div>
-                            </td>
-                            <td style={{ padding: '10px 8px' }}>
-                              <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
-                                {st.label}
+                <>
+                  <div className="admin-desktop-table">
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '760px' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
+                          <th style={{ padding: '10px 8px' }}>Cliente</th>
+                          <th style={{ padding: '10px 8px' }}>Status</th>
+                          <th style={{ padding: '10px 8px' }}>O que comprou</th>
+                          <th style={{ padding: '10px 8px' }}>Planos</th>
+                          <th style={{ padding: '10px 8px' }}>Créditos</th>
+                          <th style={{ padding: '10px 8px' }}>Molde Avulso</th>
+                          <th style={{ padding: '10px 8px' }}>Total Gasto</th>
+                          <th style={{ padding: '10px 8px' }}>Última Compra</th>
+                          <th style={{ padding: '10px 8px' }}>Produção / Uso</th>
+                          <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {buyersFiltered.map((b, idx) => {
+                          const st = getStatusBadge(b.status);
+                          return (
+                            <tr key={`${b.email}-${idx}`} style={{ borderBottom: '1px solid #161f30', color: '#e2e8f0' }}>
+                              <td style={{ padding: '10px 8px' }}>
+                                <div style={{ fontWeight: 700, color: '#f8fafc' }}>{b.name}</div>
+                                <div style={{ fontSize: '12px', color: '#94a3b8' }}>{b.email}</div>
+                              </td>
+                              <td style={{ padding: '10px 8px' }}>
+                                <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
+                                  {st.label}
+                                </span>
+                              </td>
+                              <td style={{ padding: '10px 8px' }}>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                  {b.tipos.map((t) => (
+                                    <span key={t} style={{ fontSize: '11px', fontWeight: 600, padding: '2px 7px', borderRadius: '6px', background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.3)', color: '#bae6fd' }}>
+                                      {t}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              <td style={{ padding: '10px 8px', color: b.planos_valor > 0 ? '#93c5fd' : '#64748b' }}>
+                                {formatCurrency(b.planos_valor)}
+                              </td>
+                              <td style={{ padding: '10px 8px', color: b.creditos_valor > 0 ? '#fcd34d' : '#64748b' }}>
+                                {formatCurrency(b.creditos_valor)}
+                              </td>
+                              <td style={{ padding: '10px 8px', color: b.moldes_valor > 0 ? '#d8b4fe' : '#64748b' }}>
+                                {formatCurrency(b.moldes_valor)}
+                              </td>
+                              <td style={{ padding: '10px 8px', fontWeight: 800, color: '#4ade80' }}>
+                                {formatCurrency(b.total_gasto)}
+                                <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 500 }}>{b.total_compras} compra(s)</div>
+                              </td>
+                              <td style={{ padding: '10px 8px', color: '#cbd5e1', fontSize: '12px' }}>
+                                {formatDataHora(b.ultima_compra_at)}
+                              </td>
+                              <td style={{ padding: '10px 8px', minWidth: '215px' }}>
+                                <UsageCell stats={b.usage_stats} />
+                              </td>
+                              <td style={{ padding: '10px 8px', minWidth: '190px' }}>
+                                <DispatchCell info={b.dispatch_info} />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="admin-mobile-cards">
+                    {buyersFiltered.map((b, idx) => {
+                      const st = getStatusBadge(b.status);
+                      return (
+                        <div key={`m-buyer-${b.email}-${idx}`} className="admin-mobile-card">
+                          <div className="admin-mobile-card-head">
+                            <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+                              <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '14px' }}>{b.name}</div>
+                              <div style={{ fontSize: '12px', color: '#94a3b8', wordBreak: 'break-all' }}>{b.email}</div>
+                            </div>
+                            <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
+                              {st.label}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                            {b.tipos.map((t) => (
+                              <span key={t} style={{ fontSize: '11px', fontWeight: 600, padding: '2px 7px', borderRadius: '6px', background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.3)', color: '#bae6fd' }}>
+                                {t}
                               </span>
-                            </td>
-                            <td style={{ padding: '10px 8px' }}>
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                {b.tipos.map((t) => (
-                                  <span key={t} style={{ fontSize: '11px', fontWeight: 600, padding: '2px 7px', borderRadius: '6px', background: 'rgba(56,189,248,0.12)', border: '1px solid rgba(56,189,248,0.3)', color: '#bae6fd' }}>
-                                    {t}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                            <td style={{ padding: '10px 8px', color: b.planos_valor > 0 ? '#93c5fd' : '#64748b' }}>
-                              {formatCurrency(b.planos_valor)}
-                            </td>
-                            <td style={{ padding: '10px 8px', color: b.creditos_valor > 0 ? '#fcd34d' : '#64748b' }}>
-                              {formatCurrency(b.creditos_valor)}
-                            </td>
-                            <td style={{ padding: '10px 8px', color: b.moldes_valor > 0 ? '#d8b4fe' : '#64748b' }}>
-                              {formatCurrency(b.moldes_valor)}
-                            </td>
-                            <td style={{ padding: '10px 8px', fontWeight: 800, color: '#4ade80' }}>
-                              {formatCurrency(b.total_gasto)}
-                              <div style={{ fontSize: '11px', color: '#94a3b8', fontWeight: 500 }}>{b.total_compras} compra(s)</div>
-                            </td>
-                            <td style={{ padding: '10px 8px', color: '#cbd5e1', fontSize: '12px' }}>
-                              {formatDataHora(b.ultima_compra_at)}
-                            </td>
-                            <td style={{ padding: '10px 8px', minWidth: '215px' }}>
+                            ))}
+                          </div>
+
+                          <div className="admin-mobile-card-grid">
+                            <div className="admin-mobile-card-field">
+                              <span>Total Gasto</span>
+                              <strong style={{ color: '#4ade80' }}>
+                                {formatCurrency(b.total_gasto)} ({b.total_compras}x)
+                              </strong>
+                            </div>
+                            <div className="admin-mobile-card-field">
+                              <span>Última Compra</span>
+                              <strong>{formatDataHora(b.ultima_compra_at)}</strong>
+                            </div>
+                            <div className="admin-mobile-card-field">
+                              <span>Planos</span>
+                              <strong style={{ color: b.planos_valor > 0 ? '#93c5fd' : '#64748b' }}>
+                                {formatCurrency(b.planos_valor)}
+                              </strong>
+                            </div>
+                            <div className="admin-mobile-card-field">
+                              <span>Créditos / Avulso</span>
+                              <strong style={{ color: b.creditos_valor + b.moldes_valor > 0 ? '#fcd34d' : '#64748b' }}>
+                                {formatCurrency(b.creditos_valor)} / {formatCurrency(b.moldes_valor)}
+                              </strong>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div>
+                              <span style={{ display: 'block', fontSize: '10.5px', textTransform: 'uppercase', color: '#8492a6', fontWeight: 700, marginBottom: '4px' }}>
+                                Produção / Uso
+                              </span>
                               <UsageCell stats={b.usage_stats} />
-                            </td>
-                            <td style={{ padding: '10px 8px', minWidth: '190px' }}>
+                            </div>
+                            <div>
+                              <span style={{ display: 'block', fontSize: '10.5px', textTransform: 'uppercase', color: '#8492a6', fontWeight: 700, marginBottom: '4px' }}>
+                                Disparos / Envios
+                              </span>
                               <DispatchCell info={b.dispatch_info} />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </section>
 
             {/* Clientes que NÃO estão comprando */}
-            <section
-              style={{
-                background: '#0b0f18',
-                border: '1px solid #1e293b',
-                borderRadius: '12px',
-                padding: '18px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '14px',
-              }}
-            >
+            <section className="admin-sub-card-dark">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ width: 34, height: 34, borderRadius: 9, background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <span style={{ width: 34, height: 34, borderRadius: 9, background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                     <UserX size={18} color="#fbbf24" />
                   </span>
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <h3 style={{ margin: 0, fontSize: '17px', color: '#f8fafc' }}>
                       Clientes que não estão comprando ({nonBuyersFiltered.length})
                     </h3>
@@ -815,15 +641,15 @@ export function AdminDashboardPage() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: '1 1 320px', justifyContent: 'flex-end' }}>
-                  <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: '280px' }}>
+                <div className="admin-section-filters">
+                  <div className="admin-search-wrap">
                     <Search size={15} color="#718096" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
                     <input
                       type="text"
                       value={nonBuyerSearch}
                       onChange={(e) => setNonBuyerSearch(e.target.value)}
                       placeholder="Buscar cliente sem compra..."
-                      style={{ width: '100%', padding: '8px 10px 8px 32px', background: '#111622', border: '1px solid #2d3748', borderRadius: '7px', color: '#f8fafc', fontSize: '13px', outline: 'none' }}
+                      style={{ width: '100%', padding: '8px 10px 8px 32px', background: '#111622', border: '1px solid #2d3748', borderRadius: '7px', color: '#f8fafc', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }}
                     />
                   </div>
                   <select
@@ -843,59 +669,117 @@ export function AdminDashboardPage() {
                   <CheckCircle2 size={16} color="#48bb78" /> Todos os clientes filtrados já possuem compras confirmadas!
                 </div>
               ) : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '680px' }}>
-                    <thead>
-                      <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
-                        <th style={{ padding: '10px 8px' }}>Cliente</th>
-                        <th style={{ padding: '10px 8px' }}>Situação</th>
-                        <th style={{ padding: '10px 8px' }}>E-mail</th>
-                        <th style={{ padding: '10px 8px' }}>Cadastro</th>
-                        <th style={{ padding: '10px 8px' }}>Última atividade</th>
-                        <th style={{ padding: '10px 8px' }}>Produção / Uso</th>
-                        <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {nonBuyersFiltered.map((u) => {
-                        const st = getStatusBadge(u.status, u.has_pending_payment);
-                        return (
-                          <tr key={u.user_id} style={{ borderBottom: '1px solid #161f30', color: '#e2e8f0' }}>
-                            <td style={{ padding: '10px 8px' }}>
-                              <div style={{ fontWeight: 700, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <>
+                  <div className="admin-desktop-table">
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '680px' }}>
+                      <thead>
+                        <tr style={{ borderBottom: '1px solid #1e293b', color: '#94a3b8', textAlign: 'left' }}>
+                          <th style={{ padding: '10px 8px' }}>Cliente</th>
+                          <th style={{ padding: '10px 8px' }}>Situação</th>
+                          <th style={{ padding: '10px 8px' }}>E-mail</th>
+                          <th style={{ padding: '10px 8px' }}>Cadastro</th>
+                          <th style={{ padding: '10px 8px' }}>Última atividade</th>
+                          <th style={{ padding: '10px 8px' }}>Produção / Uso</th>
+                          <th style={{ padding: '10px 8px' }}>Disparos / Envios</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nonBuyersFiltered.map((u) => {
+                          const st = getStatusBadge(u.status, u.has_pending_payment);
+                          return (
+                            <tr key={u.user_id} style={{ borderBottom: '1px solid #161f30', color: '#e2e8f0' }}>
+                              <td style={{ padding: '10px 8px' }}>
+                                <div style={{ fontWeight: 700, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                  {u.name}
+                                  {u.is_online && (
+                                    <span title="Online agora" style={{ width: 8, height: 8, borderRadius: '50%', background: '#48bb78', display: 'inline-block' }} />
+                                  )}
+                                </div>
+                                <div style={{ fontSize: '12px', color: '#94a3b8' }}>{u.email}</div>
+                              </td>
+                              <td style={{ padding: '10px 8px' }}>
+                                <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
+                                  {st.label}
+                                </span>
+                              </td>
+                              <td style={{ padding: '10px 8px', fontSize: '12px', color: u.email_verified ? '#68d391' : '#f6ad55' }}>
+                                {u.email_verified ? 'Validado' : 'Não validado'}
+                              </td>
+                              <td style={{ padding: '10px 8px', fontSize: '12px', color: '#cbd5e1' }}>
+                                {formatDataHora(u.created_at)}
+                              </td>
+                              <td style={{ padding: '10px 8px', fontSize: '12px', color: '#94a3b8' }}>
+                                {formatDataHora(u.last_activity)}
+                              </td>
+                              <td style={{ padding: '10px 8px', minWidth: '215px' }}>
+                                <UsageCell stats={u.usage_stats} />
+                              </td>
+                              <td style={{ padding: '10px 8px', minWidth: '190px' }}>
+                                <DispatchCell info={u.dispatch_info} />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="admin-mobile-cards">
+                    {nonBuyersFiltered.map((u) => {
+                      const st = getStatusBadge(u.status, u.has_pending_payment);
+                      return (
+                        <div key={`m-nonbuyer-${u.user_id}`} className="admin-mobile-card">
+                          <div className="admin-mobile-card-head">
+                            <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+                              <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                                 {u.name}
                                 {u.is_online && (
                                   <span title="Online agora" style={{ width: 8, height: 8, borderRadius: '50%', background: '#48bb78', display: 'inline-block' }} />
                                 )}
                               </div>
-                              <div style={{ fontSize: '12px', color: '#94a3b8' }}>{u.email}</div>
-                            </td>
-                            <td style={{ padding: '10px 8px' }}>
-                              <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: '999px', fontSize: '11.5px', fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
-                                {st.label}
+                              <div style={{ fontSize: '12px', color: '#94a3b8', wordBreak: 'break-all' }}>{u.email}</div>
+                            </div>
+                            <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, background: st.bg, color: st.color, border: `1px solid ${st.border}` }}>
+                              {st.label}
+                            </span>
+                          </div>
+
+                          <div className="admin-mobile-card-grid">
+                            <div className="admin-mobile-card-field">
+                              <span>E-mail</span>
+                              <strong style={{ color: u.email_verified ? '#68d391' : '#f6ad55' }}>
+                                {u.email_verified ? 'Validado' : 'Não validado'}
+                              </strong>
+                            </div>
+                            <div className="admin-mobile-card-field">
+                              <span>Cadastro</span>
+                              <strong>{formatDataHora(u.created_at)}</strong>
+                            </div>
+                            <div className="admin-mobile-card-field" style={{ gridColumn: '1 / -1' }}>
+                              <span>Última atividade</span>
+                              <strong>{formatDataHora(u.last_activity)}</strong>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div>
+                              <span style={{ display: 'block', fontSize: '10.5px', textTransform: 'uppercase', color: '#8492a6', fontWeight: 700, marginBottom: '4px' }}>
+                                Produção / Uso
                               </span>
-                            </td>
-                            <td style={{ padding: '10px 8px', fontSize: '12px', color: u.email_verified ? '#68d391' : '#f6ad55' }}>
-                              {u.email_verified ? 'Validado' : 'Não validado'}
-                            </td>
-                            <td style={{ padding: '10px 8px', fontSize: '12px', color: '#cbd5e1' }}>
-                              {formatDataHora(u.created_at)}
-                            </td>
-                            <td style={{ padding: '10px 8px', fontSize: '12px', color: '#94a3b8' }}>
-                              {formatDataHora(u.last_activity)}
-                            </td>
-                            <td style={{ padding: '10px 8px', minWidth: '215px' }}>
                               <UsageCell stats={u.usage_stats} />
-                            </td>
-                            <td style={{ padding: '10px 8px', minWidth: '190px' }}>
+                            </div>
+                            <div>
+                              <span style={{ display: 'block', fontSize: '10.5px', textTransform: 'uppercase', color: '#8492a6', fontWeight: 700, marginBottom: '4px' }}>
+                                Disparos / Envios
+                              </span>
                               <DispatchCell info={u.dispatch_info} />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </section>
           </>

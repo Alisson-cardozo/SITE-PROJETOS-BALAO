@@ -220,7 +220,7 @@ export function AdminAfiliadosPage() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))',
               gap: '12px',
               marginTop: '10px',
             }}
@@ -278,8 +278,8 @@ export function AdminAfiliadosPage() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-            gap: '12px',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 155px), 1fr))',
+            gap: '10px',
           }}
         >
           <div className="bandeira-create-panel" style={{ margin: 0 }}>
@@ -552,8 +552,10 @@ export function AdminAfiliadosPage() {
               background: '#0f172a',
               border: '1px solid #334155',
               borderRadius: '14px',
-              padding: '20px',
+              padding: '18px',
               maxWidth: '480px',
+              maxHeight: '92vh',
+              overflowY: 'auto',
               width: '100%',
               display: 'flex',
               flexDirection: 'column',

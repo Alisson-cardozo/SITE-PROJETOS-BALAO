@@ -167,19 +167,15 @@ export function AdminSuportePage() {
   const s = data?.summary;
 
   return (
-    <div className="bandeira-workspace" style={{ padding: '24px' }}>
-      <div style={{ width: '100%', maxWidth: '1320px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="bandeira-workspace admin-page-shell">
+      <div style={{ width: '100%', maxWidth: '1320px', minWidth: 0, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Header */}
         <div
+          className="admin-sub-card"
           style={{
-            background: '#111622',
-            border: '1px solid #1f293d',
-            borderRadius: '14px',
-            padding: '20px 24px',
-            display: 'flex',
+            flexDirection: 'row',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '12px',
             flexWrap: 'wrap',
           }}
         >
@@ -294,7 +290,7 @@ export function AdminSuportePage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | SupportTicketStatus)}
-            style={{ padding: '8px 10px', background: '#161e2e', border: '1px solid #2d3748', borderRadius: '7px', color: '#fff', fontSize: '13px' }}
+            style={{ flex: '1 1 150px', padding: '8px 10px', background: '#161e2e', border: '1px solid #2d3748', borderRadius: '7px', color: '#fff', fontSize: '13px', minWidth: 0 }}
           >
             <option value="all">Status: Todos</option>
             <option value="na_fila">Na fila</option>
@@ -305,7 +301,7 @@ export function AdminSuportePage() {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            style={{ padding: '8px 10px', background: '#161e2e', border: '1px solid #2d3748', borderRadius: '7px', color: '#fff', fontSize: '13px' }}
+            style={{ flex: '1 1 170px', padding: '8px 10px', background: '#161e2e', border: '1px solid #2d3748', borderRadius: '7px', color: '#fff', fontSize: '13px', minWidth: 0 }}
           >
             <option value="all">Tipo: Todos</option>
             <option value="ajuda_configuracao">Ajuda com configuração</option>
@@ -325,9 +321,9 @@ export function AdminSuportePage() {
         )}
 
         {/* Fila (esquerda) + Atendimento (direita) */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(310px, 0.95fr) minmax(380px, 1.5fr)', gap: '18px', alignItems: 'start' }}>
+        <div className="admin-support-split">
           {/* Fila de chamados */}
-          <div style={{ background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div className="admin-sub-card" style={{ gap: '10px' }}>
             <div style={{ fontSize: '14px', fontWeight: 700, color: '#cbd5e1' }}>
               Chamados ({filteredItems.length})
             </div>
@@ -393,7 +389,7 @@ export function AdminSuportePage() {
           </div>
 
           {/* Painel de Resposta e Status */}
-          <div style={{ background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px', minHeight: '420px' }}>
+          <div className="admin-sub-card" style={{ minHeight: '340px' }}>
             {!selected ? (
               <div style={{ margin: 'auto', textAlign: 'center', color: '#64748b', fontSize: '14px' }}>
                 <Headphones size={34} color="#334155" style={{ marginBottom: '10px' }} />

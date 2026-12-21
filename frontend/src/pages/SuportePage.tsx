@@ -214,19 +214,15 @@ export function SuportePage() {
   };
 
   return (
-    <div className="bandeira-workspace" style={{ padding: '24px' }}>
-      <div style={{ width: '100%', maxWidth: '1240px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="bandeira-workspace admin-page-shell">
+      <div style={{ width: '100%', maxWidth: '1240px', minWidth: 0, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Header */}
         <div
+          className="admin-sub-card"
           style={{
-            background: '#111622',
-            border: '1px solid #1f293d',
-            borderRadius: '14px',
-            padding: '20px 24px',
-            display: 'flex',
+            flexDirection: 'row',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '14px',
             flexWrap: 'wrap',
           }}
         >
@@ -284,9 +280,9 @@ export function SuportePage() {
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(290px, 0.9fr) minmax(360px, 1.5fr)', gap: '20px', alignItems: 'start' }}>
+        <div className="admin-support-split">
           {/* Lista dos Meus Chamados */}
-          <div style={{ background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div className="admin-sub-card" style={{ gap: '12px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#f8fafc' }}>
                 Meus Chamados ({tickets.length})
@@ -375,7 +371,7 @@ export function SuportePage() {
           </div>
 
           {/* Direita: Abrir Novo Chamado OU Conversa do Chamado Selecionado */}
-          <div style={{ background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '22px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="admin-sub-card">
             {mode === 'new' || !selected ? (
               <>
                 <div>
@@ -392,7 +388,7 @@ export function SuportePage() {
                     <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '8px' }}>
                       1. Qual tipo de suporte você precisa?
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))', gap: '8px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 155px), 1fr))', gap: '8px' }}>
                       {CATEGORIES.map((cat) => {
                         const active = categoria === cat.id;
                         return (

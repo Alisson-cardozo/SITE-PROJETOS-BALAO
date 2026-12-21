@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Trash2, Users, CheckCircle2, Clock, Search, Filter, Gift, Crown, X, MailWarning } from 'lucide-react';
+import { BarChart3, Loader2, Trash2, Users, CheckCircle2, Clock, Search, Filter, Gift, Crown, X, MailWarning, Mail, Printer, Flag, Hammer, Download } from 'lucide-react';
 import { AdminInvalidEmailsPanel } from '../components/AdminInvalidEmailsPanel';
 import { api, ApiError } from '../lib/api';
 import { isExpired } from '../lib/access';
 import { useAuth } from '../lib/auth';
-import type { User, Plano } from '../types';
+import type { AdminDashboardUsageTotals, User, Plano } from '../types';
 
 function formatDataHora(iso: string | null | undefined): string {
   if (!iso) return '-';
@@ -423,6 +423,9 @@ export function AdminUsersPage() {
     pending: 0,
     blocked: 0,
   });
+  const [usoSistema, setUsoSistema] = useState<AdminDashboardUsageTotals | null>(null);
+  const [syncingGmail, setSyncingGmail] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -577,6 +580,7 @@ export function AdminUsersPage() {
         pending: response.stats.pending,
         blocked: response.stats.blocked,
       });
+      setUsoSistema(response.stats.uso_sistema ?? null);
 
       // Carregar os planos na mesma request sequencial
       const planosResponse = await api.adminListPlanos(token);
@@ -598,6 +602,24 @@ export function AdminUsersPage() {
         .catch(() => {});
     }
   }, [load, loadBlocklist, token]);
+
+  const handleSyncUsageGmail = async () => {
+    if (!token || syncingGmail) return;
+    setSyncingGmail(true);
+    setSyncMsg(null);
+    try {
+      const res = await api.adminSyncUsageGmail(token);
+      const d = res.data;
+      setSyncMsg(
+        `Gmail sincronizado: ${d.imported} envio(s) novo(s) importado(s) (${d.matched_system_emails} e-mails do sistema analisados).`
+      );
+      await load();
+    } catch (err) {
+      setSyncMsg(err instanceof ApiError ? err.message : 'Não foi possível sincronizar o histórico do Gmail.');
+    } finally {
+      setSyncingGmail(false);
+    }
+  };
 
   const handleRowChanged = (updated: User) => {
     if (updated.id === -1) {
@@ -704,28 +726,28 @@ export function AdminUsersPage() {
   });
 
   return (
-    <div className="bandeira-workspace admin-users-page" style={{ padding: '24px' }}>
-      <div className="bandeira-main-panel admin-users-panel" style={{ width: '100%', maxWidth: '100%', margin: '0 auto', background: '#111622', border: '1px solid #1f293d', borderRadius: '14px', padding: '24px' }}>
+    <div className="bandeira-workspace admin-users-page admin-page-shell">
+      <div className="bandeira-main-panel admin-users-panel admin-main-card">
         
         {/* Header da Página */}
         <div
           className="bandeira-panel-header"
           style={{
-            marginBottom: '20px',
+            marginBottom: '6px',
             borderBottom: '1px solid #1f293d',
-            paddingBottom: '16px',
+            paddingBottom: '14px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '14px',
+            gap: '12px',
             flexWrap: 'wrap',
           }}
         >
-          <div>
-            <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#f7fafc', margin: 0 }}>Gerenciamento de Clientes</h2>
-            <p style={{ color: '#a0aec0', margin: '4px 0 0 0', fontSize: '14px' }}>Gerencie acessos, planos, validações e audite e-mails inválidos retornados no Gmail.</p>
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ fontSize: '23px', fontWeight: 600, color: '#f7fafc', margin: 0 }}>Gerenciamento de Clientes</h2>
+            <p style={{ color: '#a0aec0', margin: '4px 0 0 0', fontSize: '13.5px' }}>Gerencie acessos, planos, produção dos usuários e audite e-mails inválidos retornados no Gmail.</p>
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', background: '#0b0f18', padding: '5px', borderRadius: '10px', border: '1px solid #1f293d' }}>
+          <div className="admin-segmented-tabs">
             <button
               type="button"
               onClick={() => setActiveTab('users')}
@@ -791,8 +813,168 @@ export function AdminUsersPage() {
         ) : (
         <>
 
+        {/* Relatório Total de Produção no Sistema (Usuários) */}
+        {usoSistema && (
+          <section
+            className="admin-sub-card"
+            style={{
+              background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(17, 24, 39, 0.95) 100%)',
+              border: '1px solid #26354f',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <span
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 9,
+                    background: 'rgba(139, 92, 246, 0.16)',
+                    border: '1px solid rgba(139, 92, 246, 0.4)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <BarChart3 size={18} color="#c084fc" />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 700, color: '#f8fafc' }}>
+                    Relatório Total de Produção no Sistema (Usuários)
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#94a3b8' }}>
+                    Envios por e-mail incluem histórico do Gmail + novos envios. Downloads/impressões no navegador são contabilizados em tempo real a partir de 20/12/2026.
+                  </p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#bae6fd',
+                    background: 'rgba(14, 165, 233, 0.14)',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                  }}
+                >
+                  {usoSistema.usuarios_com_uso} cliente(s) com produção
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleSyncUsageGmail()}
+                  disabled={syncingGmail}
+                  title="Sincroniza os envios históricos de moldes, bandeiras e painéis da caixa de Enviados do Gmail"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '6px 11px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(56, 189, 248, 0.45)',
+                    background: 'rgba(14, 165, 233, 0.14)',
+                    color: '#bae6fd',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: syncingGmail ? 'default' : 'pointer',
+                  }}
+                >
+                  {syncingGmail ? <Loader2 size={13} className="mold-import-spinner" /> : <Mail size={13} />}
+                  {syncingGmail ? 'Sincronizando Gmail...' : 'Sincronizar e-mails do Gmail'}
+                </button>
+              </div>
+            </div>
+
+            {syncMsg && (
+              <div
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(52, 211, 153, 0.35)',
+                  color: '#a7f3d0',
+                  fontSize: '12.5px',
+                }}
+              >
+                {syncMsg}
+              </div>
+            )}
+
+            <div className="admin-production-grid">
+              <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #2e1065 0%, #4c1d95 100%)', border: '1px solid rgba(167, 139, 250, 0.3)' }}>
+                <div className="admin-stat-info">
+                  <span className="admin-stat-label" style={{ color: '#ede9fe' }}>Moldes (E-mail · Baixados · Salvos)</span>
+                  <h3 className="admin-stat-value">
+                    {usoSistema.moldes_enviados_email}{' '}
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#ddd6fe' }}>e-mail</span>
+                  </h3>
+                  <span className="admin-stat-sub" style={{ color: '#ddd6fe' }}>
+                    <strong>{usoSistema.moldes_baixados}</strong> baix./imp. · <strong>{usoSistema.moldes_criados}</strong> salvos
+                  </span>
+                </div>
+                <div className="admin-stat-icon"><Printer size={22} color="#ddd6fe" /></div>
+              </div>
+
+              <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #064e3b 0%, #047857 100%)', border: '1px solid rgba(52, 211, 153, 0.3)' }}>
+                <div className="admin-stat-info">
+                  <span className="admin-stat-label" style={{ color: '#d1fae5' }}>Bandeiras (E-mail · Baixadas · Feitas)</span>
+                  <h3 className="admin-stat-value">
+                    {usoSistema.bandeiras_enviadas_email}{' '}
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#a7f3d0' }}>por e-mail</span>
+                  </h3>
+                  <span className="admin-stat-sub" style={{ color: '#a7f3d0' }}>
+                    <strong>{usoSistema.bandeiras_baixadas}</strong> baixadas · <strong>{usoSistema.bandeiras_criadas}</strong> salvas
+                  </span>
+                </div>
+                <div className="admin-stat-icon"><Flag size={22} color="#a7f3d0" /></div>
+              </div>
+
+              <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #78350f 0%, #92400e 100%)', border: '1px solid rgba(251, 191, 36, 0.35)' }}>
+                <div className="admin-stat-info">
+                  <span className="admin-stat-label" style={{ color: '#fef3c7' }}>Lanternagem de Bojo</span>
+                  <h3 className="admin-stat-value">
+                    {usoSistema.lanternagem_criadas ?? 0}{' '}
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#fde68a' }}>salvas</span>
+                  </h3>
+                  <span className="admin-stat-sub" style={{ color: '#fde68a' }}>
+                    <strong>{usoSistema.lanternagem_baixadas ?? 0}</strong> baixadas · <strong>{usoSistema.lanternagem_enviadas_email ?? 0}</strong> por e-mail
+                  </span>
+                </div>
+                <div className="admin-stat-icon"><Hammer size={22} color="#fde68a" /></div>
+              </div>
+
+              <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #0c4a6e 0%, #0369a1 100%)', border: '1px solid rgba(56, 189, 248, 0.3)' }}>
+                <div className="admin-stat-info">
+                  <span className="admin-stat-label" style={{ color: '#e0f2fe' }}>Total Enviados por E-mail</span>
+                  <h3 className="admin-stat-value">{usoSistema.total_enviados_email}</h3>
+                  <span className="admin-stat-sub" style={{ color: '#bae6fd' }}>
+                    Moldes: <strong>{usoSistema.moldes_enviados_email}</strong> · Band.: <strong>{usoSistema.bandeiras_enviadas_email}</strong> · Painéis: <strong>{usoSistema.paineis_enviados_email}</strong>
+                  </span>
+                </div>
+                <div className="admin-stat-icon"><Mail size={22} color="#bae6fd" /></div>
+              </div>
+
+              <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', border: '1px solid #334155' }}>
+                <div className="admin-stat-info">
+                  <span className="admin-stat-label" style={{ color: '#cbd5e1' }}>Total Geral (Salvos + Baixados)</span>
+                  <h3 className="admin-stat-value" style={{ color: '#38bdf8' }}>
+                    {usoSistema.total_criados}{' '}
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#94a3b8' }}>salvos · {usoSistema.total_baixados} baix.</span>
+                  </h3>
+                  <span className="admin-stat-sub" style={{ color: '#94a3b8' }}>
+                    Gaiolas/Pratos: <strong>{usoSistema.gaiola_prato_criados ?? usoSistema.outros_criados}</strong> · Painéis: <strong>{usoSistema.paineis_baixados}</strong> baix. / <strong>{usoSistema.paineis_enviados_email}</strong> e-mail
+                  </span>
+                </div>
+                <div className="admin-stat-icon"><Download size={22} color="#38bdf8" /></div>
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* Resumo de Contas (sem valores financeiros — faturamento fica na aba Dashboard) */}
-        <div className="admin-stats-grid">
+        <div className="admin-stats-grid" style={{ marginBottom: '4px' }}>
 
           {/* Card Ativos */}
           <div className="admin-stat-card">
@@ -824,20 +1006,10 @@ export function AdminUsersPage() {
         </div>
 
         {/* Barra de Filtros e Busca */}
-        <div style={{
-          display: 'flex',
-          gap: '12px',
-          flexWrap: 'wrap',
-          background: '#161e2e',
-          padding: '16px',
-          borderRadius: '8px',
-          marginBottom: '20px',
-          border: '1px solid #24304f',
-          alignItems: 'center'
-        }}>
+        <div className="admin-filter-bar">
           
           {/* Busca por texto */}
-          <div style={{ position: 'relative', flex: '1', minWidth: '240px' }}>
+          <div className="admin-filter-search">
             <Search size={16} color="#718096" style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }} />
             <input
               type="text"
@@ -846,35 +1018,22 @@ export function AdminUsersPage() {
               onChange={(e) => setSearch(e.target.value)}
               style={{
                 width: '100%',
-                padding: '10px 12px 10px 38px',
+                padding: '9px 12px 9px 36px',
                 background: '#111622',
                 border: '1px solid #2d3748',
-                borderRadius: '6px',
+                borderRadius: '7px',
                 color: '#fff',
-                fontSize: '14px',
-                outline: 'none'
+                fontSize: '13.5px',
+                outline: 'none',
+                boxSizing: 'border-box',
               }}
             />
           </div>
 
           {/* Filtro por Status */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '180px' }}>
+          <div className="admin-filter-select-wrap">
             <Filter size={14} color="#718096" />
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              style={{
-                flex: 1,
-                padding: '10px',
-                background: '#111622',
-                border: '1px solid #2d3748',
-                borderRadius: '6px',
-                color: '#fff',
-                fontSize: '14px',
-                cursor: 'pointer',
-                outline: 'none'
-              }}
-            >
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
               <option value="all">Todos os Status</option>
               <option value="active">Ativos</option>
               <option value="expiring_soon">Próximos de vencer (7 dias)</option>
@@ -885,23 +1044,9 @@ export function AdminUsersPage() {
           </div>
 
           {/* Filtro por Plano */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '180px' }}>
+          <div className="admin-filter-select-wrap">
             <Filter size={14} color="#718096" />
-            <select
-              value={planoFilter}
-              onChange={(e) => setPlanoFilter(e.target.value)}
-              style={{
-                flex: 1,
-                padding: '10px',
-                background: '#111622',
-                border: '1px solid #2d3748',
-                borderRadius: '6px',
-                color: '#fff',
-                fontSize: '14px',
-                cursor: 'pointer',
-                outline: 'none'
-              }}
-            >
+            <select value={planoFilter} onChange={(e) => setPlanoFilter(e.target.value)}>
               <option value="all">Todos os Planos</option>
               <option value="manual">Sem Plano / Manual</option>
               {planosDisponiveis.map((p) => (
@@ -911,13 +1056,9 @@ export function AdminUsersPage() {
           </div>
 
           {/* Filtro por Pagamento */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '180px' }}>
+          <div className="admin-filter-select-wrap">
             <Filter size={14} color="#718096" />
-            <select
-              value={pagamentoFilter}
-              onChange={(e) => setPagamentoFilter(e.target.value)}
-              style={{ flex: 1, padding: '10px', background: '#111622', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '14px', cursor: 'pointer', outline: 'none' }}
-            >
+            <select value={pagamentoFilter} onChange={(e) => setPagamentoFilter(e.target.value)}>
               <option value="all">Pagamento: Todos</option>
               <option value="gerou_nao_pagou">Gerou, não pagou</option>
               <option value="ok">Sem pendência</option>
@@ -925,13 +1066,9 @@ export function AdminUsersPage() {
           </div>
 
           {/* Filtro por E-mail validado */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '180px' }}>
+          <div className="admin-filter-select-wrap">
             <Filter size={14} color="#718096" />
-            <select
-              value={emailFilter}
-              onChange={(e) => setEmailFilter(e.target.value)}
-              style={{ flex: 1, padding: '10px', background: '#111622', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '14px', cursor: 'pointer', outline: 'none' }}
-            >
+            <select value={emailFilter} onChange={(e) => setEmailFilter(e.target.value)}>
               <option value="all">E-mail: Todos</option>
               <option value="validado">Validado</option>
               <option value="nao_validado">Não validado</option>
@@ -939,13 +1076,9 @@ export function AdminUsersPage() {
           </div>
 
           {/* Filtro por Papel */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '160px' }}>
+          <div className="admin-filter-select-wrap">
             <Filter size={14} color="#718096" />
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              style={{ flex: 1, padding: '10px', background: '#111622', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '14px', cursor: 'pointer', outline: 'none' }}
-            >
+            <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
               <option value="all">Papel: Todos</option>
               <option value="user">Usuário</option>
               <option value="admin">Administrador</option>
@@ -953,13 +1086,9 @@ export function AdminUsersPage() {
           </div>
 
           {/* Filtro por Online */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '160px' }}>
+          <div className="admin-filter-select-wrap">
             <Filter size={14} color="#718096" />
-            <select
-              value={onlineFilter}
-              onChange={(e) => setOnlineFilter(e.target.value)}
-              style={{ flex: 1, padding: '10px', background: '#111622', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '14px', cursor: 'pointer', outline: 'none' }}
-            >
+            <select value={onlineFilter} onChange={(e) => setOnlineFilter(e.target.value)}>
               <option value="all">Conexão: Todos</option>
               <option value="online">Online agora</option>
               <option value="offline">Offline</option>
@@ -967,13 +1096,9 @@ export function AdminUsersPage() {
           </div>
 
           {/* Filtro por Disparos (E-mail / Pop-up / Desconto) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: '190px' }}>
+          <div className="admin-filter-select-wrap">
             <Filter size={14} color="#718096" />
-            <select
-              value={dispatchFilter}
-              onChange={(e) => setDispatchFilter(e.target.value)}
-              style={{ flex: 1, padding: '10px', background: '#111622', border: '1px solid #2d3748', borderRadius: '6px', color: '#fff', fontSize: '14px', cursor: 'pointer', outline: 'none' }}
-            >
+            <select value={dispatchFilter} onChange={(e) => setDispatchFilter(e.target.value)}>
               <option value="all">Envios: Todos</option>
               <option value="sent">Já recebeu envio</option>
               <option value="email">Recebeu E-mail</option>
@@ -985,9 +1110,9 @@ export function AdminUsersPage() {
           </div>
 
           {/* Limpar filtros + contador */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto' }}>
-            <span style={{ color: '#718096', fontSize: '13px', whiteSpace: 'nowrap' }}>
-              {filteredUsers.length} de {users.length}
+          <div className="admin-filter-footer">
+            <span style={{ color: '#94a3b8', fontSize: '12.5px', whiteSpace: 'nowrap', fontWeight: 600 }}>
+              {filteredUsers.length} de {users.length} cliente(s)
             </span>
             <button
               type="button"
@@ -1001,7 +1126,7 @@ export function AdminUsersPage() {
                 setOnlineFilter('all');
                 setDispatchFilter('all');
               }}
-              style={{ padding: '9px 14px', background: '#2d3748', color: '#cbd5e0', border: '1px solid #4a5568', borderRadius: '6px', fontSize: '13px', cursor: 'pointer', whiteSpace: 'nowrap' }}
+              style={{ padding: '7px 12px', background: '#2d3748', color: '#cbd5e0', border: '1px solid #4a5568', borderRadius: '6px', fontSize: '12.5px', cursor: 'pointer', whiteSpace: 'nowrap' }}
             >
               Limpar filtros
             </button>

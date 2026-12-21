@@ -378,7 +378,7 @@ export function AdminInvalidEmailsPanel({ onUsersDeleted, onCountChange }: Props
               3. No Google, a <strong>Senha de App</strong> tem 16 letras (Conta Google → Segurança → Verificação em duas etapas → Senhas de app). Ela fica salva criptografada.
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '10px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '12px', color: '#94a3b8', marginBottom: '4px' }}>
                   E-mail do Gmail
@@ -806,8 +806,9 @@ export function AdminInvalidEmailsPanel({ onUsersDeleted, onCountChange }: Props
           <strong style={{ color: '#e2e8f0' }}>"Verificar e-mails inválidos no Gmail agora"</strong> para consultar os retornos da sua caixa do Gmail.
         </div>
       ) : (
-        <div style={{ overflowX: 'auto', borderRadius: '10px', border: '1px solid #24304f' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '860px' }}>
+        <>
+          <div className="admin-desktop-table" style={{ borderRadius: '10px', border: '1px solid #24304f' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: '860px' }}>
             <thead>
               <tr style={{ background: '#161e2e', borderBottom: '1px solid #24304f', color: '#94a3b8', textAlign: 'left' }}>
                 <th style={{ padding: '11px 10px', width: '36px' }}></th>
@@ -972,6 +973,132 @@ export function AdminInvalidEmailsPanel({ onUsersDeleted, onCountChange }: Props
             </tbody>
           </table>
         </div>
+
+        <div className="admin-mobile-cards">
+          {visibleItems.map((item) => {
+            const badge = bounceBadge(item);
+            const checked = selectedIds.includes(item.user_id);
+            return (
+              <div
+                key={`m-bounce-${item.bounce_id}`}
+                className="admin-mobile-card"
+                style={{
+                  background: item.ignored
+                    ? 'rgba(30, 41, 59, 0.35)'
+                    : checked
+                      ? 'rgba(239, 68, 68, 0.08)'
+                      : '#141b2b',
+                  opacity: item.ignored ? 0.7 : 1,
+                }}
+              >
+                <div className="admin-mobile-card-head">
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: '9px', flex: '1 1 180px', minWidth: 0, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleSelect(item.user_id)}
+                      disabled={deleting}
+                      style={{ marginTop: '3px', cursor: 'pointer' }}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, color: '#f8fafc', fontSize: '14px' }}>{item.name}</div>
+                      <div style={{ fontSize: '12px', color: '#fca5a5', fontFamily: 'monospace', wordBreak: 'break-all' }}>{item.email}</div>
+                    </div>
+                  </label>
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      background: badge.bg,
+                      color: badge.color,
+                      border: `1px solid ${badge.border}`,
+                    }}
+                  >
+                    {badge.label}
+                  </span>
+                </div>
+
+                <div style={{ fontSize: '12px', color: '#cbd5e1', lineHeight: 1.4 }}>
+                  {item.reason || 'Endereço devolvido pelo servidor de e-mail'}
+                </div>
+
+                <div className="admin-mobile-card-grid">
+                  <div className="admin-mobile-card-field">
+                    <span>Validação</span>
+                    <strong style={{ color: item.email_verified ? '#4ade80' : '#f87171' }}>
+                      {item.email_verified ? '✓ Validado' : '✗ Sem validar'}
+                    </strong>
+                  </div>
+                  <div className="admin-mobile-card-field">
+                    <span>Pagamentos</span>
+                    <strong style={{ color: item.approved_payments > 0 ? '#fde047' : '#94a3b8' }}>
+                      {item.approved_payments > 0 ? `Já pagou ${formatCurrency(item.total_paid)}` : 'Nunca pagou'}
+                    </strong>
+                  </div>
+                  <div className="admin-mobile-card-field">
+                    <span>Cadastro</span>
+                    <strong>{formatDataHora(item.user_created_at)}</strong>
+                  </div>
+                  <div className="admin-mobile-card-field">
+                    <span>Retorno Gmail</span>
+                    <strong>{formatDataHora(item.bounced_at)}</strong>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleIgnore(item)}
+                    style={{
+                      flex: 1,
+                      background: '#1e293b',
+                      border: '1px solid #334155',
+                      color: '#cbd5e1',
+                      borderRadius: '7px',
+                      padding: '8px 10px',
+                      fontSize: '12.5px',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    {item.ignored ? <RotateCcw size={13} /> : <EyeOff size={13} />}
+                    {item.ignored ? 'Restaurar' : 'Ignorar'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => void handleDeleteUsers([item.user_id])}
+                    style={{
+                      flex: 1,
+                      background: '#dc2626',
+                      border: 'none',
+                      color: '#fff',
+                      borderRadius: '7px',
+                      padding: '8px 10px',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        </>
       )}
     </div>
   );

@@ -167,9 +167,9 @@ export function AdminCuponsPage() {
   };
 
   return (
-    <div className="bandeira-workspace" style={{ padding: '24px' }}>
-      <div className="bandeira-main-panel" style={{ width: '100%', maxWidth: '100%', background: '#111622', border: '1px solid #1f293d', borderRadius: '12px', padding: '24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', marginBottom: '20px', borderBottom: '1px solid #1f293d', paddingBottom: '16px', flexWrap: 'wrap' }}>
+    <div className="bandeira-workspace admin-page-shell">
+      <div className="bandeira-main-panel admin-main-card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px', borderBottom: '1px solid #1f293d', paddingBottom: '14px', flexWrap: 'wrap' }}>
           <div>
             <h2 style={{ fontSize: '24px', fontWeight: 600, color: '#f7fafc', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
               <Ticket size={24} /> Cupons de Desconto
@@ -198,8 +198,9 @@ export function AdminCuponsPage() {
             Nenhum cupom criado ainda. Clique em "Novo cupom" para começar.
           </p>
         ) : (
-          <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid #1f293d' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '760px' }}>
+          <>
+            <div className="admin-desktop-table" style={{ borderRadius: '8px', border: '1px solid #1f293d' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '760px' }}>
               <thead>
                 <tr style={{ background: '#161e2e', borderBottom: '1px solid #1f293d' }}>
                   {['Código', 'Nome', 'Desconto', 'Planos', 'Usos', 'Validade', 'Status', 'Campanha', 'Ações'].map((h) => (
@@ -266,12 +267,73 @@ export function AdminCuponsPage() {
               </tbody>
             </table>
           </div>
+
+          <div className="admin-mobile-cards">
+            {cupons.map((c) => (
+              <div key={`m-cupom-${c.id}`} className="admin-mobile-card">
+                <div className="admin-mobile-card-head">
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
+                    <span style={{ alignSelf: 'flex-start', fontFamily: 'monospace', fontWeight: 700, color: '#f7fafc', background: '#0b0f18', padding: '4px 9px', borderRadius: '6px', border: '1px solid #2d3748', fontSize: '13.5px' }}>
+                      {c.codigo}
+                    </span>
+                    <span style={{ color: '#e2e8f0', fontSize: '13.5px', fontWeight: 600 }}>{c.nome}</span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span style={{ color: '#48bb78', fontWeight: 800, fontSize: '15px' }}>
+                      {c.aplica_todos ? `${c.percentual}%` : `até ${Math.max(...c.planos.map((p) => p.percentual))}%`}
+                    </span>
+                    <span style={{ padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', background: c.ativo ? 'rgba(72,187,120,0.12)' : 'rgba(160,174,192,0.12)', color: c.ativo ? '#48bb78' : '#a0aec0' }}>
+                      {c.ativo ? 'Ativo' : 'Inativo'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="admin-mobile-card-grid">
+                  <div className="admin-mobile-card-field">
+                    <span>Usos</span>
+                    <strong>{c.max_usos !== null ? `${c.usos}/${c.max_usos}` : `${c.usos} · ∞`}</strong>
+                  </div>
+                  <div className="admin-mobile-card-field">
+                    <span>Validade</span>
+                    <strong>{formatDate(c.valido_ate)}</strong>
+                  </div>
+                  <div className="admin-mobile-card-field" style={{ gridColumn: '1 / -1' }}>
+                    <span>Planos</span>
+                    <strong>
+                      {c.aplica_todos
+                        ? 'Todos os planos'
+                        : c.planos.map((p) => `${nomePlano(p.plano_id)} (${p.percentual}%)`).join(', ')}
+                    </strong>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {c.is_campanha ? (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#ecc94b', fontSize: '12px', fontWeight: 700, marginRight: 'auto' }}>
+                      <Star size={13} fill="#ecc94b" /> Campanha diária
+                    </span>
+                  ) : (
+                    <button type="button" onClick={() => void handleSetCampanha(c)} style={{ background: '#161e2e', border: '1px solid #334155', color: '#cbd5e1', borderRadius: '6px', padding: '7px 10px', fontSize: '12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: 'auto' }}>
+                      <Star size={13} /> Marcar campanha
+                    </button>
+                  )}
+                  <button type="button" onClick={() => openEdit(c)} style={{ background: '#2b6cb0', border: 'none', color: '#fff', borderRadius: '6px', padding: '7px 11px', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <Pencil size={13} /> Editar
+                  </button>
+                  <button type="button" onClick={() => void handleDelete(c)} style={{ background: '#e53e3e', border: 'none', color: '#fff', borderRadius: '6px', padding: '7px 11px', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <Trash2 size={13} /> Excluir
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          </>
         )}
       </div>
 
       {showForm && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '20px', backdropFilter: 'blur(4px)' }}>
-          <div style={{ width: '100%', maxWidth: '440px', background: '#111622', border: '1px solid #23304d', borderRadius: '14px', padding: '24px' }}>
+          <div style={{ width: '100%', maxWidth: '440px', maxHeight: '92vh', overflowY: 'auto', background: '#111622', border: '1px solid #23304d', borderRadius: '14px', padding: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ color: '#f7fafc', fontSize: '18px', fontWeight: 600, margin: 0 }}>{editingId ? 'Editar cupom' : 'Novo cupom'}</h3>
               <button type="button" onClick={() => setShowForm(false)} style={{ background: 'none', border: 'none', color: '#718096', cursor: 'pointer' }}><X size={18} /></button>
@@ -288,7 +350,7 @@ export function AdminCuponsPage() {
                 <input style={inputStyle} value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Ex: Campanha de retorno" />
                 {fieldErrors.nome && <small style={{ color: '#fc8181' }}>{fieldErrors.nome}</small>}
               </div>
-              <div style={{ display: 'flex', gap: '12px' }}>
+              <div className="admin-modal-grid-2">
                 <div style={{ flex: 1 }}>
                   <label style={{ display: 'block', color: '#cbd5e0', fontSize: '13px', marginBottom: '6px' }}>
                     Desconto {escopoTodos ? '(%)' : 'padrão (%)'}

@@ -322,7 +322,7 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
                 {user.role === 'admin' ? 'Administrador' : 'Usuário'}
               </span>
               <span
-                className={`topbar-plan-pill is-${planInfo.tone}`}
+                className={`topbar-plan-pill is-${planInfo.tone}${planInfo.isAdmin ? ' is-admin-pill' : ''}`}
                 onClick={() => {
                   if (!planInfo.isAdmin) handleSelect('solicitar-acesso');
                 }}
@@ -395,21 +395,13 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
           {user.role === 'admin' && adminUnreadSupport > 0 && (
             <button
               type="button"
+              className="topbar-chip-btn"
               onClick={() => handleSelect('admin-suporte')}
               title="Há novos chamados aguardando resposta no Suporte"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '7px 11px',
-                borderRadius: 10,
                 background: 'rgba(14, 165, 233, 0.22)',
                 border: '1px solid rgba(56, 189, 248, 0.65)',
                 color: '#bae6fd',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
               }}
             >
               <LifeBuoy size={14} />
@@ -420,21 +412,13 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
           {user.role === 'admin' && (
             <button
               type="button"
+              className="topbar-chip-btn"
               onClick={() => handleSelect('admin-notificacoes')}
               title="Ver notificações do sistema (novos clientes, chamados de suporte, pagamentos, créditos e afiliados)"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '7px 11px',
-                borderRadius: 10,
                 background: adminUnreadNotifs > 0 ? 'rgba(245, 158, 11, 0.18)' : 'rgba(15, 23, 42, 0.65)',
                 border: adminUnreadNotifs > 0 ? '1px solid rgba(251, 191, 36, 0.55)' : '1px solid #263349',
                 color: adminUnreadNotifs > 0 ? '#fde68a' : '#cbd5e1',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
               }}
             >
               <Bell size={14} />
@@ -445,21 +429,13 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
           {!planInfo.isAdmin && (
             <button
               type="button"
+              className="topbar-chip-btn"
               onClick={() => handleSelect('solicitar-acesso')}
               title="Ver ou renovar sua assinatura"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '7px 11px',
-                borderRadius: 10,
                 background: planInfo.tone === 'urgent' ? 'rgba(239, 68, 68, 0.16)' : planInfo.tone === 'warn' ? 'rgba(245, 158, 11, 0.16)' : 'rgba(16, 185, 129, 0.14)',
                 border: `1px solid ${planInfo.tone === 'urgent' ? 'rgba(248, 113, 113, 0.5)' : planInfo.tone === 'warn' ? 'rgba(251, 191, 36, 0.5)' : 'rgba(52, 211, 153, 0.4)'}`,
                 color: planInfo.tone === 'urgent' ? '#fecaca' : planInfo.tone === 'warn' ? '#fde68a' : '#6ee7b7',
-                fontSize: '0.76rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
               }}
             >
               <CalendarCheck size={14} />
@@ -469,21 +445,13 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
 
           <button
             type="button"
+            className="topbar-chip-btn"
             onClick={() => setLogoModalOpen(true)}
             title="Ver saldo e comprar créditos"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '7px 11px',
-              borderRadius: 10,
               background: 'rgba(14, 165, 233, 0.14)',
               border: '1px solid rgba(56, 189, 248, 0.4)',
               color: '#7dd3fc',
-              fontSize: '0.78rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
             }}
           >
             <CreditCard size={14} />
