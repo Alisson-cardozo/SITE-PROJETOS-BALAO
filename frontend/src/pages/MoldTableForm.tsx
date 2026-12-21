@@ -399,11 +399,13 @@ export function MoldTableForm({
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
     link.setAttribute('href', url);
-    link.setAttribute('download', `escala_${nomeMolde.toLowerCase().replace(/\s+/g, '_')}.csv`);
+    const csvName = `escala_${nomeMolde.toLowerCase().replace(/\s+/g, '_')}.csv`;
+    link.setAttribute('download', csvName);
     link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    trackUsageDownload('molde', csvName);
   }
 
 

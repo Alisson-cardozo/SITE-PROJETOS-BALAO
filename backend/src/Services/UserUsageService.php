@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Core\Application;
 use App\Support\Db;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -39,19 +41,26 @@ final class UserUsageService
         }
         $checked = true;
         try {
-            Db::connection()->exec("CREATE TABLE IF NOT EXISTS user_usage_events (
+            $pdo = Db::connection();
+            $pdo->exec("CREATE TABLE IF NOT EXISTS user_usage_events (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                 user_id BIGINT UNSIGNED NOT NULL,
                 module VARCHAR(32) NOT NULL DEFAULT 'outro',
                 action ENUM('download', 'email') NOT NULL DEFAULT 'download',
                 filename VARCHAR(255) NULL,
+                source_ref VARCHAR(120) NULL,
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (id),
+                UNIQUE KEY uq_uue_source_ref (source_ref),
                 KEY idx_uue_user_mod_act (user_id, module, action),
                 KEY idx_uue_mod_act (module, action),
                 KEY idx_uue_created (created_at),
                 CONSTRAINT fk_uue_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            $colSrc = $pdo->query("SHOW COLUMNS FROM user_usage_events LIKE 'source_ref'");
+            if ($colSrc && $colSrc->fetch() === false) {
+                $pdo->exec("ALTER TABLE user_usage_events ADD COLUMN source_ref VARCHAR(120) NULL AFTER filename, ADD UNIQUE KEY uq_uue_source_ref (source_ref)");
+            }
         } catch (Throwable) {
         }
     }
@@ -313,5 +322,188 @@ final class UserUsageService
         }
 
         return $totals;
+    }
+
+    /**
+     * Recupera do Gmail ([Gmail]/E-mails enviados) os envios historicos de moldes,
+     * bandeiras e paineis feitos pelo sistema e registra em `user_usage_events`
+     * sem duplicar (chave unica `source_ref = gmail-sent-uid:<UID>`).
+     *
+     * @return array<string, int>
+     */
+    public static function importHistoricalEmailsFromGmail(): array
+    {
+        self::ensureTable();
+        $app = Application::instance();
+        $gmailUser = trim((string) ($app->env('MAIL_USER', '') ?? ''));
+        $gmailPass = trim((string) ($app->env('MAIL_PASS', '') ?? ''));
+
+        if ($gmailUser === '' || $gmailPass === '') {
+            throw new RuntimeException('Credenciais do Gmail (MAIL_USER/MAIL_PASS) nao configuradas.');
+        }
+
+        $pdo = Db::connection();
+        $usersByEmail = [];
+        foreach ($pdo->query('SELECT id, email FROM users') as $u) {
+            $ek = strtolower(trim((string) ($u['email'] ?? '')));
+            if ($ek !== '') {
+                $usersByEmail[$ek] = (int) $u['id'];
+            }
+        }
+
+        $fp = @stream_socket_client('ssl://imap.gmail.com:993', $errno, $errstr, 15);
+        if (!is_resource($fp)) {
+            throw new RuntimeException("Falha ao conectar no Gmail IMAP: {$errstr} ({$errno})");
+        }
+        stream_set_timeout($fp, 25);
+
+        $tag = 0;
+        $readResp = static function ($sock, string $t): string {
+            $buf = '';
+            while (!feof($sock)) {
+                $line = fgets($sock, 65536);
+                if ($line === false) {
+                    break;
+                }
+                $buf .= $line;
+                if (str_starts_with($line, "{$t} OK") || str_starts_with($line, "{$t} NO") || str_starts_with($line, "{$t} BAD")) {
+                    break;
+                }
+            }
+            return $buf;
+        };
+        $cmd = static function ($sock, string $command) use (&$tag, $readResp): string {
+            $t = 'U' . str_pad((string) (++$tag), 4, '0', STR_PAD_LEFT);
+            fwrite($sock, "{$t} {$command}\r\n");
+            return $readResp($sock, $t);
+        };
+
+        $scanned = 0;
+        $matchedSystem = 0;
+        $imported = 0;
+        $skippedDuplicate = 0;
+        $unmatchedUser = 0;
+
+        try {
+            fgets($fp, 4096); // greeting
+            $uEsc = str_replace(['\\', '"'], ['\\\\', '\\"'], $gmailUser);
+            $pEsc = str_replace(['\\', '"'], ['\\\\', '\\"'], $gmailPass);
+            $loginResp = $cmd($fp, "LOGIN \"{$uEsc}\" \"{$pEsc}\"");
+            if (!str_contains($loginResp, ' OK ')) {
+                throw new RuntimeException('Falha ao autenticar no Gmail IMAP.');
+            }
+
+            $listResp = $cmd($fp, 'LIST "" "*"');
+            $sentBox = null;
+            foreach (explode("\n", $listResp) as $line) {
+                if (stripos($line, '\\Sent') !== false && preg_match('/"([^"]+)"\s*$/', trim($line), $m)) {
+                    $sentBox = $m[1];
+                    break;
+                }
+            }
+            if ($sentBox === null) {
+                throw new RuntimeException('Pasta de E-mails Enviados nao encontrada no Gmail.');
+            }
+
+            $cmd($fp, 'EXAMINE "' . str_replace('"', '\\"', $sentBox) . '"');
+            $searchResp = $cmd($fp, 'UID SEARCH X-GM-RAW "has:attachment after:2026/01/01"');
+            $uids = [];
+            if (preg_match('/\* SEARCH([^\r\n]*)/i', $searchResp, $m)) {
+                foreach (preg_split('/\s+/', trim($m[1])) ?: [] as $part) {
+                    if (ctype_digit($part)) {
+                        $uids[] = (int) $part;
+                    }
+                }
+            }
+
+            $scanned = count($uids);
+            $insertStmt = $pdo->prepare("
+                INSERT IGNORE INTO user_usage_events (user_id, module, action, filename, source_ref, created_at)
+                VALUES (:uid, :module, 'email', :filename, :source_ref, :created_at)
+            ");
+
+            foreach (array_chunk($uids, 50) as $chunk) {
+                $fetchResp = $cmd($fp, 'UID FETCH ' . implode(',', $chunk) . ' (UID BODY.PEEK[HEADER.FIELDS (DATE TO SUBJECT)])');
+                $blocks = preg_split('/\*\s+\d+\s+FETCH\s+\(/i', $fetchResp) ?: [];
+                foreach ($blocks as $block) {
+                    if (!preg_match('/UID\s+(\d+)/i', $block, $um)) {
+                        continue;
+                    }
+                    $uid = (int) $um[1];
+                    $toRaw = '';
+                    $subjRaw = '';
+                    $dateRaw = '';
+                    if (preg_match('/^To:\s*(.+)$/mi', $block, $tm)) {
+                        $toRaw = trim($tm[1]);
+                    }
+                    if (preg_match('/^Subject:\s*(.+?)(?=\r?\n[^ \t]|\r?\n\r?\n|$)/mis', $block, $sm)) {
+                        $subjRaw = preg_replace('/\r?\n[ \t]+/', '', trim($sm[1])) ?? '';
+                    }
+                    if (preg_match('/^Date:\s*(.+)$/mi', $block, $dm)) {
+                        $dateRaw = trim($dm[1]);
+                    }
+
+                    $subj = function_exists('mb_decode_mimeheader') ? mb_decode_mimeheader($subjRaw) : $subjRaw;
+                    $isSystem = str_starts_with($subj, 'Seu molde:')
+                        || str_starts_with($subj, 'Molde para impressao')
+                        || str_starts_with($subj, 'Sua bandeira:')
+                        || str_starts_with($subj, 'Seu painel:')
+                        || str_starts_with($subj, 'Molde taqueado -')
+                        || str_starts_with($subj, 'Seu molde taqueado ficou pronto');
+
+                    if (!$isSystem) {
+                        continue;
+                    }
+                    $matchedSystem++;
+
+                    $recipientEmail = '';
+                    if (preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $toRaw, $em)) {
+                        $recipientEmail = strtolower($em[0]);
+                    }
+
+                    $matchedUserId = $usersByEmail[$recipientEmail] ?? 0;
+                    if ($matchedUserId <= 0) {
+                        $unmatchedUser++;
+                        continue;
+                    }
+
+                    $module = 'molde';
+                    if (str_starts_with($subj, 'Sua bandeira:') || stripos($subj, '(bandeiras)') !== false) {
+                        $module = 'bandeira';
+                    } elseif (str_starts_with($subj, 'Seu painel:') || stripos($subj, '(painel)') !== false) {
+                        $module = 'painel';
+                    }
+
+                    $ts = $dateRaw !== '' ? strtotime($dateRaw) : false;
+                    $createdAt = $ts !== false ? date('Y-m-d H:i:s', $ts) : date('Y-m-d H:i:s');
+                    $sourceRef = 'gmail-sent-uid:' . $uid;
+
+                    $insertStmt->execute([
+                        'uid' => $matchedUserId,
+                        'module' => $module,
+                        'filename' => mb_strimwidth($subj, 0, 240),
+                        'source_ref' => $sourceRef,
+                        'created_at' => $createdAt,
+                    ]);
+                    if ($insertStmt->rowCount() > 0) {
+                        $imported++;
+                    } else {
+                        $skippedDuplicate++;
+                    }
+                }
+            }
+
+            $cmd($fp, 'LOGOUT');
+        } finally {
+            fclose($fp);
+        }
+
+        return [
+            'scanned_with_attachment' => $scanned,
+            'matched_system_emails' => $matchedSystem,
+            'imported' => $imported,
+            'skipped_duplicate' => $skippedDuplicate,
+            'unmatched_user' => $unmatchedUser,
+        ];
     }
 }

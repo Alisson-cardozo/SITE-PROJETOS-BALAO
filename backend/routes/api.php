@@ -198,7 +198,7 @@ $router->add('POST', '/api/molds/{moldId}/projects', [MoldProjectController::cla
 $router->add('PUT', '/api/projects/{id}', [MoldProjectController::class, 'update'], $paidPlotterTacos);
 $router->add('DELETE', '/api/projects/{id}', [MoldProjectController::class, 'destroy'], $paidPlotterTacos);
 $router->add('POST', '/api/projects/{id}/send-email', [MoldProjectController::class, 'sendEmail'], $paidPlotterTacos);
-$router->add('POST', '/api/plotter/send-email', [MoldProjectController::class, 'sendPlotterEmail'], $paidMoldes);
+$router->add('POST', '/api/plotter/send-email', [MoldProjectController::class, 'sendPlotterEmail'], $paid);
 
 // Projetos do Plotter Riscado (Lek + Criar) — listados em Meus Projetos > Moldes Riscados.
 $router->add('GET', '/api/riscado-projects', [RiscadoProjectController::class, 'index'], $paidPlotterRiscado);
@@ -375,6 +375,7 @@ $router->add('POST', '/api/suporte/chamados/{id}/responder', [SupportTicketContr
 
 // Telemetria de uso (downloads/impressoes de moldes, bandeiras, paineis, etc.)
 $router->add('POST', '/api/usage/track', [UsageController::class, 'track'], $auth);
+$router->add('POST', '/api/admin/usage/sync-gmail', [UsageController::class, 'syncGmailHistory'], $adminOnly);
 
 $router->add('GET', '/api/admin/suporte/chamados', [SupportTicketController::class, 'adminIndex'], $adminOnly);
 $router->add('GET', '/api/admin/suporte/chamados/{id}', [SupportTicketController::class, 'adminShow'], $adminOnly);

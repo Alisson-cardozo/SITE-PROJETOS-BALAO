@@ -237,6 +237,8 @@ export function AdminDashboardPage() {
   const [buyerTypeFilter, setBuyerTypeFilter] = useState<string>('all');
   const [nonBuyerSearch, setNonBuyerSearch] = useState('');
   const [nonBuyerFilter, setNonBuyerFilter] = useState<string>('all');
+  const [syncingGmail, setSyncingGmail] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -255,6 +257,24 @@ export function AdminDashboardPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const handleSyncUsageGmail = async () => {
+    if (!token || syncingGmail) return;
+    setSyncingGmail(true);
+    setSyncMsg(null);
+    try {
+      const res = await api.adminSyncUsageGmail(token);
+      const d = res.data;
+      setSyncMsg(
+        `Gmail sincronizado: ${d.imported} envio(s) novo(s) importado(s) (${d.matched_system_emails} e-mails do sistema analisados).`
+      );
+      await load();
+    } catch (err) {
+      setSyncMsg(err instanceof ApiError ? err.message : 'Não foi possível sincronizar o histórico do Gmail.');
+    } finally {
+      setSyncingGmail(false);
+    }
+  };
 
   const buyersFiltered = useMemo(() => {
     if (!data) return [];
@@ -388,24 +408,62 @@ export function AdminDashboardPage() {
                         Relatório Total de Produção no Sistema (Usuários)
                       </h3>
                       <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#94a3b8' }}>
-                        Total acumulado de moldes, bandeiras e painéis criados, baixados/impressos e enviados por e-mail pelos clientes.
+                        Envios por e-mail incluem histórico do Gmail + novos envios. Downloads/impressões no navegador são contabilizados em tempo real a partir de 20/12/2026.
                       </p>
                     </div>
                   </div>
-                  <span
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: '#bae6fd',
+                        background: 'rgba(14, 165, 233, 0.14)',
+                        border: '1px solid rgba(56, 189, 248, 0.35)',
+                        padding: '4px 10px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      {r.uso_sistema.usuarios_com_uso} cliente(s) com produção
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncUsageGmail()}
+                      disabled={syncingGmail}
+                      title="Sincroniza os envios históricos de moldes, bandeiras e painéis da caixa de Enviados do Gmail"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 11px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(56, 189, 248, 0.45)',
+                        background: 'rgba(14, 165, 233, 0.14)',
+                        color: '#bae6fd',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: syncingGmail ? 'default' : 'pointer',
+                      }}
+                    >
+                      {syncingGmail ? <Loader2 size={13} className="spin" /> : <Mail size={13} />}
+                      {syncingGmail ? 'Sincronizando Gmail...' : 'Sincronizar e-mails do Gmail'}
+                    </button>
+                  </div>
+                </div>
+                {syncMsg && (
+                  <div
                     style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      color: '#bae6fd',
-                      background: 'rgba(14, 165, 233, 0.14)',
-                      border: '1px solid rgba(56, 189, 248, 0.35)',
-                      padding: '4px 10px',
-                      borderRadius: '999px',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      border: '1px solid rgba(52, 211, 153, 0.35)',
+                      color: '#a7f3d0',
+                      fontSize: '12.5px',
                     }}
                   >
-                    {r.uso_sistema.usuarios_com_uso} cliente(s) com produção registrada
-                  </span>
-                </div>
+                    {syncMsg}
+                  </div>
+                )}
 
                 <div
                   style={{

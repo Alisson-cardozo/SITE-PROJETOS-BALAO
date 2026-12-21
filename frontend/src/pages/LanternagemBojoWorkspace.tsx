@@ -1112,6 +1112,7 @@ export function LanternagemBojoWorkspace({ projectId = null }: LanternagemBojoWo
       formData.append('total_length_cm', String(gridHeight));
       formData.append('gomos', String(gridGomos));
       formData.append('message', mailMessage.trim());
+      formData.append('module', 'lanternagem');
       formData.append('pdf', blob, filename);
 
       await sendPlotterEmail(formData, token);

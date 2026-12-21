@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { trackUsageDownload } from '../lib/pdfExport';
 import {
   Circle,
   Cloud,
@@ -1463,9 +1464,11 @@ export function CriarWorkspace({ project = null, onProjectUpdated }: CriarWorksp
       if (!blob) return;
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `criar-desenho-${Date.now()}.png`;
+      const pngName = `criar-desenho-${Date.now()}.png`;
+      a.download = pngName;
       a.click();
       URL.revokeObjectURL(a.href);
+      trackUsageDownload('molde', pngName);
     }, 'image/png');
   };
 

@@ -683,6 +683,19 @@ export const api = {
       body: { status },
       token,
     }),
+  adminSyncUsageGmail: (token: string) =>
+    request<{
+      data: {
+        scanned_with_attachment: number;
+        matched_system_emails: number;
+        imported: number;
+        skipped_duplicate: number;
+        unmatched_user: number;
+      };
+    }>('/admin/usage/sync-gmail', {
+      method: 'POST',
+      token,
+    }),
 
   // Notificações do admin (histórico de vendas) + Web Push
   adminListNotificacoes: (token: string) =>

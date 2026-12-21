@@ -88,7 +88,8 @@ export function downloadCanvasAsPng(canvas: HTMLCanvasElement, filename: string,
   link.click();
   link.remove();
 
-  if (module) {
-    trackUsageDownload(module, filename);
+  const resolvedModule = module ?? inferModuleFromFilename(filename);
+  if (resolvedModule) {
+    trackUsageDownload(resolvedModule, filename);
   }
 }

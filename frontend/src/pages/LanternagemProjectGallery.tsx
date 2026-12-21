@@ -205,6 +205,7 @@ export function LanternagemProjectGallery({ onOpen, refreshKey = 0 }: Lanternage
       formData.append('total_length_cm', String(emailProject.state?.gridHeight || 0));
       formData.append('gomos', String(emailProject.gomos));
       formData.append('message', mailMessage.trim());
+      formData.append('module', 'lanternagem');
       formData.append('pdf', blob, filename);
 
       await sendPlotterEmail(formData, token);

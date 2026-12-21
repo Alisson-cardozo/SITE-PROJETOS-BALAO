@@ -32,6 +32,7 @@ import { WizardCarlaAssistant } from '../components/WizardCarlaAssistant';
 import type { ServiceProviderProfile } from '../types';
 import type { WarpGrid } from '../lib/warpGrid';
 import { api, ApiError, sendPlotterEmail } from '../lib/api';
+import { trackUsageDownload } from '../lib/pdfExport';
 import {
   buildLequeLayout,
   buildLequePdfBlob,
@@ -1097,9 +1098,11 @@ export function GomoWizardWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(projectName || 'molde').toLowerCase().replace(/\s+/g, '-')}-tabela.csv`;
+    const csvFilename = `${(projectName || 'molde').toLowerCase().replace(/\s+/g, '-')}-tabela.csv`;
+    a.download = csvFilename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    trackUsageDownload('molde', csvFilename);
   };
 
   // =========================================================================
@@ -5088,6 +5091,7 @@ export function GomoWizardWorkspace({
                     );
                     formData.append('gomos', String(geom.gomos));
                     formData.append('message', mailMessage.trim());
+                    formData.append('module', isLeque ? 'leque' : 'molde');
                     formData.append('pdf', blob, filename);
 
                     await sendPlotterEmail(formData, token);

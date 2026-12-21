@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\UserUsageService;
+use Throwable;
 
 final class UsageController
 {
@@ -29,5 +30,19 @@ final class UsageController
         UserUsageService::record($userId, $module, $action, $filenameStr);
 
         return Response::json(['ok' => true]);
+    }
+
+    /**
+     * Sincroniza os e-mails historicos de moldes/bandeiras/paineis enviados pelo sistema
+     * na pasta [Gmail]/E-mails enviados (idempotente, sem duplicar).
+     */
+    public function syncGmailHistory(Request $request): Response
+    {
+        try {
+            $result = UserUsageService::importHistoricalEmailsFromGmail();
+            return Response::json(['data' => $result]);
+        } catch (Throwable $e) {
+            return Response::json(['error' => $e->getMessage()], 500);
+        }
     }
 }

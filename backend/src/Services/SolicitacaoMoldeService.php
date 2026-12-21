@@ -366,6 +366,19 @@ final class SolicitacaoMoldeService
                     . '</div></div>',
                 'files' => $files,
             ]);
+
+            try {
+                $emailKey = strtolower(trim((string) $row['email']));
+                if ($emailKey !== '') {
+                    $uStmt = Db::connection()->prepare('SELECT id FROM users WHERE LOWER(TRIM(email)) = :email LIMIT 1');
+                    $uStmt->execute(['email' => $emailKey]);
+                    $matchedUid = (int) ($uStmt->fetchColumn() ?: 0);
+                    if ($matchedUid > 0) {
+                        UserUsageService::record($matchedUid, 'molde', 'email', $filename);
+                    }
+                }
+            } catch (Throwable) {
+            }
         } catch (Throwable $e) {
             // best-effort; o cliente ainda baixa o PDF na tela. Registra o erro
             // pra diagnostico (pedido #, e-mail, motivo).

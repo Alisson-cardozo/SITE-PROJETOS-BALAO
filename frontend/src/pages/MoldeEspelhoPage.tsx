@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FlipHorizontal2, Loader2, Search } from 'lucide-react';
+import { trackUsageDownload } from '../lib/pdfExport';
 
 interface MoldData {
   name?: string;
@@ -242,9 +243,11 @@ export function MoldeEspelhoPage() {
     const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `molde-espelho-${selectedKey || 'molde'}-${heightCm}cm.svg`;
+    const svgName = `molde-espelho-${selectedKey || 'molde'}-${heightCm}cm.svg`;
+    a.download = svgName;
     a.click();
     URL.revokeObjectURL(a.href);
+    trackUsageDownload('molde', svgName);
   }, [layout, leftPath, rightPath, bainhaPaths, showBainha, showCenter, heightCm, gomos, selectedName, selectedKey]);
 
   if (loading) {

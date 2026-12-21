@@ -336,7 +336,11 @@ HTML;
             return Response::json(['error' => 'Nao foi possivel enviar o e-mail: ' . $exception->getMessage()], 502);
         }
 
-        UserUsageService::record((int) $user['id'], 'molde', 'email', $filename);
+        $usageModule = strtolower(trim((string) $request->input('module', 'molde')));
+        if (!in_array($usageModule, UserUsageService::VALID_MODULES, true)) {
+            $usageModule = 'molde';
+        }
+        UserUsageService::record((int) $user['id'], $usageModule, 'email', $filename);
 
         return Response::json(['ok' => true]);
     }

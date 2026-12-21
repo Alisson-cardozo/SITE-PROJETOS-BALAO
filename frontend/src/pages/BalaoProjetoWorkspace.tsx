@@ -1805,6 +1805,7 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
       formData.append('total_length_cm', String(gridHeight * tacoSizeCm));
       formData.append('gomos', String(mode === 'balao' ? gomos : 1));
       formData.append('message', mailMessage.trim());
+      formData.append('module', 'balao');
       formData.append('pdf', blob, filename);
       await sendPlotterEmail(formData, token);
       setMailSuccess(`PDF enviado com sucesso para ${targetEmail} (${emailTargetType === 'grafica' ? 'Gráfica' : 'Cliente'})!`);

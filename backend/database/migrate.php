@@ -894,13 +894,19 @@ try {
         module VARCHAR(32) NOT NULL DEFAULT 'outro',
         action ENUM('download', 'email') NOT NULL DEFAULT 'download',
         filename VARCHAR(255) NULL,
+        source_ref VARCHAR(120) NULL,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
+        UNIQUE KEY uq_uue_source_ref (source_ref),
         KEY idx_uue_user_mod_act (user_id, module, action),
         KEY idx_uue_mod_act (module, action),
         KEY idx_uue_created (created_at),
         CONSTRAINT fk_uue_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $colSrc = $pdo->query("SHOW COLUMNS FROM user_usage_events LIKE 'source_ref'");
+    if ($colSrc && $colSrc->fetch() === false) {
+        $pdo->exec("ALTER TABLE user_usage_events ADD COLUMN source_ref VARCHAR(120) NULL AFTER filename, ADD UNIQUE KEY uq_uue_source_ref (source_ref)");
+    }
     echo "Tabela user_usage_events aplicada.\n";
 } catch (Throwable $e) {
 }
