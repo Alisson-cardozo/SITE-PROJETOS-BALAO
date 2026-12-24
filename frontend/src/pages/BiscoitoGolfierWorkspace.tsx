@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Box,
-  Cookie,
-  CupSoda,
+  Check,
+  ChevronDown,
+  CircleDot,
   Download,
   FileImage,
   FolderOpen,
   Grid3x3,
+  Info,
   Layers,
   Paintbrush,
   Play,
   Plus,
   Printer,
-  RefreshCw,
   Save,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { BiscoitoCestoPreview3D, type BiscoitoPreviewMode } from '../components/BiscoitoCestoPreview3D';
@@ -42,6 +46,43 @@ import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfEx
 import { numericFieldProps } from '../lib/numericInput';
 import { preloadStateSurfaceOverlays, sanitizeSurfaceOverlaysForSave } from '../lib/surfaceUrlOverlay';
 import type { BiscoitoCestoConfig, BiscoitoLateralModelType, GaiolaPratoProject, GaiolaPratoState } from '../types';
+import './BiscoitoGolfierWorkspace.css';
+
+/** Icone autentico de Biscoito de Golfier (aro cilindrico com furo central da boca). */
+function BiscoitoGolfierIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <ellipse cx="14" cy="10" rx="11" ry="4.6" stroke="currentColor" strokeWidth="1.9" />
+      <ellipse cx="14" cy="10" rx="4.5" ry="1.8" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M3 10v8c0 2.55 4.92 4.6 11 4.6s11-2.05 11-4.6v-8" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+      <path d="M7.5 14.2v4.3M14 14.9v4.6M20.5 14.2v4.3" stroke="currentColor" strokeWidth="1.3" strokeOpacity="0.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Icone autentico de Cesto de Golfier (cesto suspenso por cordinhas — sem copinho de refrigerante!). */
+function CestoGolfierIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <path d="M8.5 3.5L5.5 11.5M14 3.5V11.5M19.5 3.5L22.5 11.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeOpacity="0.85" />
+      <path d="M5 11.5h18l-2.4 11.5a2 2 0 0 1-1.95 1.5H9.35a2 2 0 0 1-1.95-1.5L5 11.5Z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
+      <path d="M6.4 16.5h15.2M10.5 11.5l1.1 13M17.5 11.5l-1.1 13" stroke="currentColor" strokeWidth="1.35" strokeOpacity="0.65" />
+    </svg>
+  );
+}
+
+/** Icone combinado: Biscoito em cima + Cesto de Golfier pendurado embaixo. */
+function BiscoitoECestoIcon({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 28 28" fill="none" aria-hidden="true">
+      <ellipse cx="14" cy="6.2" rx="9.5" ry="3.2" stroke="currentColor" strokeWidth="1.7" />
+      <ellipse cx="14" cy="6.2" rx="3.8" ry="1.3" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M4.5 6.2v4.3c0 1.8 4.25 3.2 9.5 3.2s9.5-1.4 9.5-3.2V6.2" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M9 13.4l-1.2 4.2M14 13.7v3.9M19 13.4l1.2 4.2" stroke="currentColor" strokeWidth="1.35" strokeOpacity="0.8" strokeLinecap="round" />
+      <path d="M7.5 17.6h13l-1.7 6.8a1.4 1.4 0 0 1-1.36 1.1h-6.88a1.4 1.4 0 0 1-1.36-1.1l-1.7-6.8Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 interface BiscoitoGolfierWorkspaceProps {
   onUseIn3D?: (project: GaiolaPratoProject) => void;
@@ -884,10 +925,9 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
 
   const renderExportActionsBlock = () => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <div style={{ background: '#0f172a', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '10px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#7dd3fc' }}>
-          1. Projeto p/ Folha Normal (Impressora Comum)
-        </span>
+      <div className="bgw-export-card" style={{ borderColor: 'rgba(56, 189, 248, 0.32)' }}>
+        <h4 style={{ color: '#7dd3fc' }}>1. Folha Comum (A4 ou A3)</h4>
+        <p>Ideal para visualizar o projeto pronto ou imprimir em impressora caseira.</p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
           {(['a4', 'a3'] as const).map((fmt) => (
             <button
@@ -922,10 +962,9 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
         </button>
       </div>
 
-      <div style={{ background: '#0f172a', border: '1px solid rgba(34, 197, 94, 0.3)', borderRadius: '10px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#86efac' }}>
-          2. Tamanho Real 1:1 &amp; Molde Taqueado Pronto
-        </span>
+      <div className="bgw-export-card" style={{ borderColor: 'rgba(34, 197, 94, 0.32)' }}>
+        <h4 style={{ color: '#86efac' }}>2. Molde em Tamanho Real 1:1 (c/ Bainha)</h4>
+        <p>Pronto para cortar na medida exata em centímetros (plotter ou taqueado).</p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }}>
           <label className="auth-field" style={{ marginTop: 0 }}>
             <span style={{ fontSize: '0.68rem' }}>Taco (cm)</span>
@@ -948,7 +987,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
           onClick={() => void handleDownloadMoldeTaqueado()}
         >
           <Grid3x3 size={15} />
-          Baixar Molde Taqueado Pronto 1:1 c/ Bainha
+          Baixar Molde Taqueado 1:1
         </button>
         <button
           type="button"
@@ -958,37 +997,37 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
           onClick={() => void handlePlotarMolde()}
         >
           <Printer size={15} />
-          Baixar Plotter Completo 1:1 c/ Bainha (PDF)
+          Baixar Plotter Completo 1:1 (PDF)
         </button>
       </div>
 
       <button type="button" className="mold-secondary-button" onClick={() => void handleDownloadPdf()}>
-        <Download size={15} /> Baixar PDF com Relatório Técnico
+        <Download size={15} /> Baixar Relatório Técnico (PDF)
       </button>
     </div>
   );
 
-  const topTabBtnStyle = (active: boolean) => ({
-    padding: '8px 14px',
-    borderRadius: '8px',
-    fontSize: '0.84rem',
-    fontWeight: 700,
-    cursor: 'pointer',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '7px',
-    border: active ? '1px solid #38bdf8' : '1px solid #1e293b',
-    background: active ? '#0284c7' : '#0f172a',
-    color: active ? '#ffffff' : '#cbd5e1',
-  });
+  const lateralModelOptions: Array<[BiscoitoLateralModelType, string]> = [
+    ['reto', 'Faixa Reta (Padrão)'],
+    ['faixa_arte_3d', 'Arte Saindo p/ Fora 3D'],
+    ['estrela_3d', 'Estrela 3D'],
+    ['coroa_3d', 'Coroa / Pontas 3D'],
+    ['arcos_3d', 'Arcos 3D'],
+    ['medalhao_3d', 'Medalhão / Escudo'],
+    ['chamas_3d', 'Chamas 3D'],
+    ['livre_recorte', 'Só Recorte Livre'],
+  ];
+  const currentLateralModel = bCfg.biscoitoLateralModel ?? 'reto';
+  const currentLateralModelLabel =
+    lateralModelOptions.find(([id]) => id === currentLateralModel)?.[1] ?? 'Faixa Reta (Padrão)';
 
   const renderCestoSettingsBlock = () => (
-    <div style={{ background: '#0f172a', border: '1px solid rgba(251, 146, 60, 0.35)', borderRadius: '10px', padding: '12px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fdba74', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <CupSoda size={14} /> Cesto de Golfier
+    <div className="bgw-side-section cesto">
+      <div className="bgw-side-section-head">
+        <span className="bgw-side-section-title" style={{ color: '#fdba74' }}>
+          <CestoGolfierIcon size={17} /> Medidas do Cesto
         </span>
-        <label style={{ fontSize: '0.75rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+        <label style={{ fontSize: '0.74rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={cestoEnabled}
@@ -1000,23 +1039,27 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
               else if (!checked) setPreviewMode('biscoito_only');
             }}
           />
-          Incluir Cesto
+          Ativo
         </label>
       </div>
 
-      {cestoEnabled && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {!cestoEnabled ? (
+        <span className="bgw-field-hint">
+          O Cesto está desligado neste projeto. Marque <strong>Ativo</strong> acima se quiser incluir um Cesto embaixo do Biscoito.
+        </span>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
           <div>
-            <span style={{ fontSize: '0.74rem', color: '#94a3b8', display: 'block', marginBottom: '5px' }}>
+            <span style={{ fontSize: '0.73rem', color: '#cbd5e1', fontWeight: 600, display: 'block', marginBottom: '5px' }}>
               Formato do Cesto:
             </span>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '5px' }}>
               {(
                 [
-                  ['custom', 'Formato do Desenho'],
                   ['round', 'Redondo'],
                   ['polygon', 'Poligonal'],
                   ['pointed', 'Pontas Agudas'],
+                  ['custom', 'Formato do Desenho'],
                 ] as const
               ).map(([shId, shLabel]) => (
                 <button
@@ -1031,9 +1074,9 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                     setPreviewMode('cesto_only');
                   }}
                   style={{
-                    padding: '6px 4px',
+                    padding: '6px 5px',
                     borderRadius: '7px',
-                    fontSize: '0.73rem',
+                    fontSize: '0.72rem',
                     fontWeight: 700,
                     cursor: 'pointer',
                     border: cestoShape === shId ? '1px solid #fb923c' : '1px solid #334155',
@@ -1048,8 +1091,8 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
           </div>
 
           {cestoShape === 'custom' && (
-            <div style={{ background: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '8px', padding: '8px', fontSize: '0.72rem', color: '#bae6fd', lineHeight: 1.4 }}>
-              Desenhe o formato desejado (seta, escudo, estrela...) e pinte dentro: tudo fora do desenho é recortado no 3D e repetido no número de lados abaixo.
+            <div style={{ background: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '8px', padding: '7px 9px', fontSize: '0.71rem', color: '#bae6fd', lineHeight: 1.4 }}>
+              Tudo o que você desenhar e pintar no quadro vira um lado do cesto no 3D; a área de fora fica transparente.
             </div>
           )}
 
@@ -1058,10 +1101,10 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
               <label className="auth-field" style={{ marginTop: 0 }}>
                 <span>
                   {cestoShape === 'custom'
-                    ? 'Lados / Repetições do desenho'
+                    ? 'Qtd. de Lados'
                     : cestoShape === 'pointed'
-                      ? 'Qtd. de Pontas Agudas'
-                      : 'Lados do Cesto'}
+                      ? 'Qtd. de Pontas'
+                      : 'Qtd. de Lados'}
                 </span>
                 {cestoShape === 'custom' ? (
                   <input
@@ -1096,7 +1139,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
 
               {cestoShape === 'pointed' && (
                 <label className="auth-field" style={{ marginTop: 0 }}>
-                  <span>Altura da Ponta (cm)</span>
+                  <span>Altura Ponta (cm)</span>
                   <input type="number" min={2} max={30} step={0.5} {...cfgNumField('cestoPontaCm', 2, 30)} />
                 </label>
               )}
@@ -1105,25 +1148,25 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
 
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px' }}>
             <label className="auth-field" style={{ marginTop: 0 }}>
-              <span>Ø Boca Sup. (cm)</span>
+              <span>Boca de cima (cm)</span>
               <input type="number" min={8} step={0.5} {...cfgNumField('cestoTopDiametroCm', 8)} />
             </label>
             <label className="auth-field" style={{ marginTop: 0 }}>
-              <span>Ø Base Inf. (cm)</span>
+              <span>Fundo do cesto (cm)</span>
               <input type="number" min={5} step={0.5} {...cfgNumField('cestoBottomDiametroCm', 5)} />
             </label>
             <label className="auth-field" style={{ marginTop: 0 }}>
-              <span>Altura Cesto (cm)</span>
+              <span>Altura do cesto (cm)</span>
               <input type="number" min={8} step={0.5} {...cfgNumField('cestoAlturaCm', 8)} />
             </label>
             <label className="auth-field" style={{ marginTop: 0 }}>
-              <span>Distância (cm)</span>
+              <span>Cordinhas (cm)</span>
               <input type="number" min={4} step={0.5} {...cfgNumField('cestoGapCm', 4)} />
             </label>
             {cestoShape !== 'custom' && (
               <label className="auth-field" style={{ marginTop: 0, gridColumn: '1 / -1' }}>
-                <span>Repetições da arte em volta ({bCfg.cestoRepeats}×)</span>
-                <input type="number" min={2} max={24} step={1} {...cfgNumField('cestoRepeats', 2, 24, true)} />
+                <span>Quantas vezes a arte repete em volta ({bCfg.cestoRepeats}×)</span>
+                <input type="number" min={1} max={24} step={1} {...cfgNumField('cestoRepeats', 1, 24, true)} />
               </label>
             )}
           </div>
@@ -1133,12 +1176,12 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   );
 
   const renderBiscoitoSettingsBlock = () => (
-    <div style={{ background: '#0f172a', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: '10px', padding: '12px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-        <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#93c5fd', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <Cookie size={14} /> Biscoito de Golfier
+    <div className="bgw-side-section biscoito">
+      <div className="bgw-side-section-head">
+        <span className="bgw-side-section-title" style={{ color: '#7dd3fc' }}>
+          <BiscoitoGolfierIcon size={17} /> Medidas do Biscoito
         </span>
-        <label style={{ fontSize: '0.75rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+        <label style={{ fontSize: '0.74rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
           <input
             type="checkbox"
             checked={biscoitoVisible}
@@ -1153,15 +1196,19 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
               }
             }}
           />
-          Incluir Biscoito
+          Ativo
         </label>
       </div>
 
-      {biscoitoVisible && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {!biscoitoVisible ? (
+        <span className="bgw-field-hint">
+          O Biscoito está desligado neste projeto. Marque <strong>Ativo</strong> acima se quiser montar Biscoito + Cesto juntos.
+        </span>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: biscoitoShape === 'polygon' ? '1fr 1fr' : '1fr', gap: '8px' }}>
             <div>
-              <span style={{ fontSize: '0.74rem', color: '#94a3b8', display: 'block', marginBottom: '5px' }}>
+              <span style={{ fontSize: '0.73rem', color: '#cbd5e1', fontWeight: 600, display: 'block', marginBottom: '5px' }}>
                 Formato do Biscoito:
               </span>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
@@ -1199,7 +1246,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
 
             {biscoitoShape === 'polygon' && (
               <label className="auth-field" style={{ marginTop: 0 }}>
-                <span>Lados</span>
+                <span>Qtd. de Lados</span>
                 <select
                   value={biscoitoSides}
                   onChange={(e) => {
@@ -1218,391 +1265,385 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
             )}
           </div>
 
-          <div className="bandeira-sidebar-tabs" style={{ background: '#020617', marginBottom: 0 }}>
-            <button type="button" className={modoBoca === 'arco' ? 'active' : ''} onClick={() => setModoBoca('arco')}>
-              Por Arco da Boca
-            </button>
-            <button type="button" className={modoBoca === 'diametro' ? 'active' : ''} onClick={() => setModoBoca('diametro')}>
-              Por Diâmetro Direto
-            </button>
+          <div>
+            <span style={{ fontSize: '0.72rem', color: '#94a3b8', display: 'block', marginBottom: '4px' }}>
+              Como medir o furo da boca do balão:
+            </span>
+            <div className="bandeira-sidebar-tabs" style={{ background: '#020617', marginBottom: 0 }}>
+              <button type="button" className={modoBoca === 'arco' ? 'active' : ''} onClick={() => setModoBoca('arco')}>
+                Arco da Boca
+              </button>
+              <button type="button" className={modoBoca === 'diametro' ? 'active' : ''} onClick={() => setModoBoca('diametro')}>
+                Diâmetro Direto
+              </button>
+            </div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px' }}>
             {modoBoca === 'arco' ? (
               <label className="auth-field" style={{ marginTop: 0 }}>
-                <span>Arco Boca (cm)</span>
+                <span>Arco da Boca (cm)</span>
                 <input type="number" min={1} step={0.5} {...numericFieldProps(arcoBocaCm, setArcoBocaCm, 1)} />
               </label>
             ) : (
               <label className="auth-field" style={{ marginTop: 0 }}>
-                <span>Ø Boca (cm)</span>
+                <span>Diâmetro Boca (cm)</span>
                 <input type="number" min={1} step={0.5} {...numericFieldProps(diametroBocaDirectCm, setDiametroBocaDirectCm, 1)} />
               </label>
             )}
             <label className="auth-field" style={{ marginTop: 0 }}>
-              <span>Ø Biscoito (cm)</span>
+              <span>Largura Total (cm)</span>
               <input type="number" min={1} step={0.5} {...numericFieldProps(diametroBiscoitoCm, setDiametroBiscoitoCm, 1)} />
             </label>
             <label className="auth-field" style={{ marginTop: 0 }}>
-              <span>Altura Lateral (cm)</span>
+              <span>Altura da Faixa (cm)</span>
               <input type="number" min={1} step={0.5} {...numericFieldProps(alturaBiscoitoCm, setAlturaBiscoitoCm, 1)} />
             </label>
             <label className="auth-field" style={{ marginTop: 0 }}>
-              <span>Repetições arte</span>
-              <input type="number" min={2} max={24} step={1} {...cfgNumField('biscoitoRepeats', 2, 24, true)} />
+              <span>Repetições na volta</span>
+              <input type="number" min={1} max={24} step={1} {...cfgNumField('biscoitoRepeats', 1, 24, true)} />
             </label>
           </div>
-
-          <div style={{ background: '#020617', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#7dd3fc' }}>
-              Modelo 3D da Lateral do Biscoito (Saindo da borda):
-            </span>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '4px' }}>
-              {(
-                [
-                  ['reto', 'Faixa Reta'],
-                  ['faixa_arte_3d', 'Faixa + Arte Saindo 3D'],
-                  ['estrela_3d', 'Estrela 3D'],
-                  ['coroa_3d', 'Coroa / Pontas 3D'],
-                  ['arcos_3d', 'Arcos 3D'],
-                  ['medalhao_3d', 'Medalhão / Escudo'],
-                  ['chamas_3d', 'Chamas 3D'],
-                  ['livre_recorte', 'Só Recorte Livre'],
-                ] as Array<[BiscoitoLateralModelType, string]>
-              ).map(([mId, mLabel]) => {
-                const active = (bCfg.biscoitoLateralModel ?? 'reto') === mId;
-                return (
-                  <button
-                    key={mId}
-                    type="button"
-                    data-testid={`biscoito-lateral-model-${mId}`}
-                    onClick={() => updateBiscoitoCfg({ biscoitoLateralModel: mId })}
-                    style={{
-                      padding: '5px 6px',
-                      borderRadius: '6px',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      border: active ? '1px solid #38bdf8' : '1px solid #334155',
-                      background: active ? 'rgba(56, 189, 248, 0.22)' : '#0f172a',
-                      color: active ? '#e0f2fe' : '#cbd5e1',
-                    }}
-                  >
-                    {mLabel}
-                  </button>
-                );
-              })}
-            </div>
-            {(bCfg.biscoitoLateralModel ?? 'reto') !== 'reto' ? (
-              <label style={{ fontSize: '0.7rem', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span>Salto acima da faixa ({Math.round((bCfg.biscoitoProtrudeRatio ?? 0.65) * 100)}%)</span>
-                <input
-                  type="range"
-                  min={0.3}
-                  max={1.25}
-                  step={0.05}
-                  value={bCfg.biscoitoProtrudeRatio ?? 0.65}
-                  onChange={(e) => updateBiscoitoCfg({ biscoitoProtrudeRatio: Number(e.target.value) })}
-                />
-              </label>
-            ) : null}
-          </div>
+          <span className="bgw-field-hint">
+            Dica: coloque <strong>1</strong> em &quot;Repetições na volta&quot; se quiser uma arte única dando a volta toda, ou <strong>2 a 8</strong> para repetir o desenho.
+          </span>
         </div>
       )}
     </div>
   );
 
+  const activeTipText =
+    activeArtMode === 'taqueado'
+      ? 'Modo Taqueado: escolha quantas repetições e tacos quer na grade abaixo, clique nos quadradinhos para pintar e depois baixe o molde taqueado 1:1 pronto.'
+      : drawSurface === 'gaiola_side'
+        ? 'Você está editando a Faixa Lateral do Biscoito. Para colocar uma imagem pronta, cole o link no quadro "Colocar Imagem" à direita e clique em "Preencher Biscoito Todo (100%)".'
+        : drawSurface === 'prato'
+          ? 'Você está editando o Tampo/Disco (parte de cima e de baixo do biscoito). O círculo no centro é o furo onde encaixa a boca do balão.'
+          : 'Você está editando a parede do Cesto de Golfier. Escolha o formato do cesto (Redondo, Poligonal, Pontas ou Desenho Livre) no painel de Medidas à direita.';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', width: '100%' }}>
-      {/* Cabecalho + Abas Principais Organizadas */}
-      <div
-        style={{
-          background: '#0f172a',
-          border: '1px solid #1e293b',
-          borderRadius: '14px',
-          padding: '14px 18px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Cookie size={20} style={{ color: '#eab308' }} />
-            Estúdio Biscoito &amp; Cesto de Golfier — Desenho, 3D ao Vivo e Molde 1:1
-          </h2>
-          <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#94a3b8' }}>
-            Escolha criar um Cesto, um Biscoito ou o Conjunto completo com prévia 3D ao vivo enquanto desenha.
-          </p>
+    <div className="bgw-root">
+      {/* Cabecalho Limpo + Navegacao em Passos */}
+      <header className="bgw-topbar">
+        <div className="bgw-brand">
+          <div className="bgw-brand-icon">
+            <BiscoitoECestoIcon size={24} />
+          </div>
+          <div>
+            <h2>Biscoito &amp; Cesto de Golfier</h2>
+            <p>Monte seu projeto em 3 passos simples: escolha a peça, faça a arte vendo o 3D e baixe o molde pronto.</p>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-          <button type="button" data-testid="biscoito-tab-new" style={topTabBtnStyle(topTab === 'new')} onClick={() => setTopTab('new')}>
-            <Plus size={15} /> Novo Modelo
+        <nav className="bgw-nav" aria-label="Etapas do Biscoito de Golfier">
+          <button
+            type="button"
+            data-testid="biscoito-tab-new"
+            className={`bgw-nav-btn ${topTab === 'new' ? 'active' : ''}`}
+            onClick={() => setTopTab('new')}
+          >
+            <span className="bgw-step-num">1</span>
+            <span>Início</span>
           </button>
-          <button type="button" data-testid="biscoito-tab-editor" style={topTabBtnStyle(topTab === 'editor')} onClick={() => setTopTab('editor')}>
-            <Paintbrush size={15} /> Editor &amp; 3D
+          <button
+            type="button"
+            data-testid="biscoito-tab-editor"
+            className={`bgw-nav-btn ${topTab === 'editor' ? 'active' : ''}`}
+            onClick={() => setTopTab('editor')}
+          >
+            <span className="bgw-step-num">2</span>
+            <span>Desenhar &amp; 3D</span>
           </button>
-          <button type="button" data-testid="biscoito-tab-molds" style={topTabBtnStyle(topTab === 'molds')} onClick={() => setTopTab('molds')}>
-            <Layers size={15} /> Moldes 2D &amp; PDF
+          <button
+            type="button"
+            data-testid="biscoito-tab-molds"
+            className={`bgw-nav-btn ${topTab === 'molds' ? 'active' : ''}`}
+            onClick={() => setTopTab('molds')}
+          >
+            <span className="bgw-step-num">3</span>
+            <span>Moldes &amp; PDF</span>
           </button>
-          <button type="button" data-testid="biscoito-tab-saved" style={topTabBtnStyle(topTab === 'saved')} onClick={() => setTopTab('saved')}>
-            <FolderOpen size={15} /> Modelos Salvos ({savedModels.length})
+          <button
+            type="button"
+            data-testid="biscoito-tab-saved"
+            className={`bgw-nav-btn ${topTab === 'saved' ? 'active' : ''}`}
+            onClick={() => setTopTab('saved')}
+          >
+            <FolderOpen size={14} />
+            <span>Salvos ({savedModels.length})</span>
           </button>
-        </div>
-      </div>
+        </nav>
+      </header>
 
-      {/* ABA 1: TELA INICIAL (+ NOVO MODELO) */}
+      {/* ABA 1: INICIO — ESCOLHER O QUE CRIAR */}
       {topTab === 'new' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '14px' }}>
+        <div className="bgw-start-hero">
+          <div className="bgw-start-head">
+            <div>
+              <h3>O que você quer criar agora?</h3>
+              <p>Clique em uma das 3 opções abaixo para abrir o editor já configurado para você.</p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ fontSize: '0.78rem', padding: '7px 12px' }}
+                onClick={() => setTopTab('editor')}
+              >
+                Continuar: {nome}
+              </button>
+              {savedModels.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ fontSize: '0.78rem', padding: '7px 12px' }}
+                  onClick={() => setTopTab('saved')}
+                >
+                  <FolderOpen size={14} /> Abrir Salvos ({savedModels.length})
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="bgw-start-grid">
             <button
               type="button"
-              data-testid="biscoito-start-cesto"
-              onClick={() => startPresetCreation('cesto')}
-              style={{
-                textAlign: 'left',
-                padding: '20px',
-                borderRadius: '14px',
-                border: '1px solid rgba(251, 146, 60, 0.45)',
-                background: 'linear-gradient(145deg, #17120c, #0f172a)',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
-              }}
+              data-testid="biscoito-start-biscoito"
+              className="bgw-start-card sky"
+              onClick={() => startPresetCreation('biscoito')}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#fdba74', fontSize: '1.05rem', fontWeight: 800 }}>
-                <CupSoda size={24} /> Criar Cesto de Golfier
+              <div className="bgw-start-visual">
+                <BiscoitoGolfierIcon size={32} />
               </div>
-              <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.45 }}>
-                Projete o Cesto em modo Redondo, Poligonal ou com Pontas Agudas. Veja somente o Cesto em 3D ao vivo enquanto risca com linhas sólidas ou pontilhadas.
+              <div className="bgw-start-title">Só Biscoito de Golfier</div>
+              <p className="bgw-start-desc">
+                Aro cilíndrico que encaixa na boca do balão, com tampo, fundo e faixa lateral personalizada.
               </p>
-              <span style={{ marginTop: 'auto', fontSize: '0.78rem', fontWeight: 700, color: '#fb923c' }}>
-                Abrir Editor do Cesto →
+              <ul className="bgw-start-list">
+                <li><Check size={13} color="#38bdf8" /> Coloque imagem pronta em 100% da faixa</li>
+                <li><Check size={13} color="#38bdf8" /> Modo Desenho Livre ou Taqueado</li>
+                <li><Check size={13} color="#38bdf8" /> Molde 1:1 com bainha pronto para imprimir</li>
+              </ul>
+              <span className="bgw-start-cta">
+                Criar Biscoito <ArrowRight size={15} />
               </span>
             </button>
 
             <button
               type="button"
-              data-testid="biscoito-start-biscoito"
-              onClick={() => startPresetCreation('biscoito')}
-              style={{
-                textAlign: 'left',
-                padding: '20px',
-                borderRadius: '14px',
-                border: '1px solid rgba(56, 189, 248, 0.45)',
-                background: 'linear-gradient(145deg, #0c1724, #0f172a)',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
-              }}
+              data-testid="biscoito-start-cesto"
+              className="bgw-start-card amber"
+              onClick={() => startPresetCreation('cesto')}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#7dd3fc', fontSize: '1.05rem', fontWeight: 800 }}>
-                <Cookie size={24} /> Criar Biscoito de Golfier
+              <div className="bgw-start-visual">
+                <CestoGolfierIcon size={32} />
               </div>
-              <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.45 }}>
-                Desenhe o Tampo/Disco e a Faixa Lateral do Biscoito (Redondo ou Poligonal), calcule a grade quadriculada de tacos e gere o PDF 1:1 com bainha.
+              <div className="bgw-start-title">Só Cesto de Golfier</div>
+              <p className="bgw-start-desc">
+                Cesto pendurado embaixo da boca do balão, no formato redondo, poligonal, pontas ou recorte livre.
               </p>
-              <span style={{ marginTop: 'auto', fontSize: '0.78rem', fontWeight: 700, color: '#38bdf8' }}>
-                Abrir Editor do Biscoito →
+              <ul className="bgw-start-list">
+                <li><Check size={13} color="#fb923c" /> 4 formatos (Redondo, Poligonal, Pontas, Livre)</li>
+                <li><Check size={13} color="#fb923c" /> Prévia 3D girando ao vivo enquanto edita</li>
+                <li><Check size={13} color="#fb923c" /> Molde 1:1 pronto para cortar e montar</li>
+              </ul>
+              <span className="bgw-start-cta">
+                Criar Cesto <ArrowRight size={15} />
               </span>
             </button>
 
             <button
               type="button"
               data-testid="biscoito-start-full"
+              className="bgw-start-card emerald"
               onClick={() => startPresetCreation('full')}
-              style={{
-                textAlign: 'left',
-                padding: '20px',
-                borderRadius: '14px',
-                border: '1px solid rgba(34, 197, 94, 0.45)',
-                background: 'linear-gradient(145deg, #0b1c15, #0f172a)',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px',
-              }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#86efac', fontSize: '1.05rem', fontWeight: 800 }}>
-                <Layers size={24} /> Biscoito + Cesto Completo
+              <span className="bgw-start-badge">Mais completo</span>
+              <div className="bgw-start-visual">
+                <BiscoitoECestoIcon size={32} />
               </div>
-              <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.45 }}>
-                Monte Biscoito e Cesto juntos com prévia 3D acoplada por tirantes, personalize todas as artes e salve para aplicar diretamente no Balão 3D.
+              <div className="bgw-start-title">Biscoito + Cesto Juntos</div>
+              <p className="bgw-start-desc">
+                Monte o conjunto completo acoplado com cordinhas, edite todas as partes e leve direto pro Balão 3D.
               </p>
-              <span style={{ marginTop: 'auto', fontSize: '0.78rem', fontWeight: 700, color: '#4ade80' }}>
-                Abrir Estúdio Completo →
+              <ul className="bgw-start-list">
+                <li><Check size={13} color="#4ade80" /> Tampo, Faixa Lateral e Cesto no mesmo projeto</li>
+                <li><Check size={13} color="#4ade80" /> Veja o conjunto inteiro montado em 3D</li>
+                <li><Check size={13} color="#4ade80" /> Salve e aplique direto na aba 3D e Fotos</li>
+              </ul>
+              <span className="bgw-start-cta">
+                Criar Conjunto Completo <ArrowRight size={15} />
               </span>
             </button>
           </div>
 
-          <div
-            style={{
-              background: '#0f172a',
-              border: '1px solid #1e293b',
-              borderRadius: '12px',
-              padding: '12px 16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '10px',
-            }}
-          >
-            <span style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
-              Projeto em andamento: <strong style={{ color: '#e2e8f0' }}>{nome}</strong>
-            </span>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button type="button" className="btn-secondary" style={{ fontSize: '0.8rem', padding: '7px 12px' }} onClick={() => setTopTab('editor')}>
-                Continuar Editando
-              </button>
-              {savedModels.length > 0 && (
-                <button type="button" className="btn-secondary" style={{ fontSize: '0.8rem', padding: '7px 12px' }} onClick={() => setTopTab('saved')}>
-                  Ver {savedModels.length} Modelos Salvos
-                </button>
-              )}
+          <div className="bgw-howto-strip">
+            <div className="bgw-howto-step">
+              <span className="bgw-howto-badge">1</span>
+              <div>
+                <strong>Escolha a peça acima</strong>
+                <span>Só Biscoito, Só Cesto ou os dois juntos — você pode ligar/desligar depois.</span>
+              </div>
+            </div>
+            <div className="bgw-howto-step">
+              <span className="bgw-howto-badge">2</span>
+              <div>
+                <strong>Coloque sua arte ou desenhe</strong>
+                <span>Use uma imagem por link (com preenchimento 100%), desenhe formas ou pinte no modo Taqueado.</span>
+              </div>
+            </div>
+            <div className="bgw-howto-step">
+              <span className="bgw-howto-badge">3</span>
+              <div>
+                <strong>Salve ou baixe o PDF</strong>
+                <span>Acompanhe no 3D ao vivo, salve para usar no Balão 3D ou baixe o molde 1:1 pronto.</span>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* ABA 2: EDITOR & PREVIA 3D AO VIVO */}
+      {/* ABA 2: DESENHAR & PREVIA 3D AO VIVO */}
       {topTab === 'editor' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'start', width: '100%' }}>
-          {/* Esquerda: Seletor das pecas + Painel de desenho geometrico */}
-          <div style={{ flex: '1 1 480px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-                flexWrap: 'wrap',
-                background: '#0f172a',
-                padding: '8px 10px',
-                borderRadius: '10px',
-                border: '1px solid #1e293b',
-              }}
-            >
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  data-testid="biscoito-surface-prato"
-                  className={drawSurface === 'prato' ? 'btn-primary' : 'btn-secondary'}
-                  onClick={() => handleSelectDrawSurface('prato')}
-                  style={{ fontSize: '0.8rem', padding: '7px 12px' }}
-                >
-                  1. Biscoito (Tampo / Disco)
-                </button>
-                <button
-                  type="button"
-                  data-testid="biscoito-surface-side"
-                  className={drawSurface === 'gaiola_side' ? 'btn-primary' : 'btn-secondary'}
-                  onClick={() => handleSelectDrawSurface('gaiola_side')}
-                  style={{ fontSize: '0.8rem', padding: '7px 12px' }}
-                >
-                  2. Lateral do Biscoito ({bCfg.biscoitoRepeats}×)
-                </button>
-                <button
-                  type="button"
-                  data-testid="biscoito-surface-cesto"
-                  className={drawSurface === 'cesto_cup' ? 'btn-primary' : 'btn-secondary'}
-                  onClick={() => handleSelectDrawSurface('cesto_cup')}
-                  style={{ fontSize: '0.8rem', padding: '7px 12px' }}
-                >
-                  3. Cesto de Golfier ({bCfg.cestoRepeats}×)
-                </button>
+        <div className="bgw-editor-layout">
+          {/* Coluna Esquerda: Seletor Didatico das Pecas + Area de Desenho */}
+          <div className="bgw-editor-main">
+            <div className="bgw-selector-card">
+              <div className="bgw-selector-row">
+                <div className="bgw-selector-label">
+                  <strong>1. Qual parte você quer editar?</strong>
+                  <span>Clique na peça para abrir o quadro de desenho dela</span>
+                </div>
+
+                <div className="bgw-piece-grid">
+                  <button
+                    type="button"
+                    data-testid="biscoito-surface-side"
+                    className={`bgw-piece-btn ${drawSurface === 'gaiola_side' ? 'active' : ''} ${!biscoitoVisible ? 'is-off' : ''}`}
+                    onClick={() => handleSelectDrawSurface('gaiola_side')}
+                  >
+                    <span className="bgw-piece-icon">
+                      <BiscoitoGolfierIcon size={20} />
+                    </span>
+                    <span className="bgw-piece-text">
+                      <strong>Faixa Lateral</strong>
+                      <small>
+                        {biscoitoVisible
+                          ? `Volta externa (${bCfg.biscoitoRepeats}×)`
+                          : 'Desligado — clique p/ ativar'}
+                      </small>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="biscoito-surface-prato"
+                    className={`bgw-piece-btn ${drawSurface === 'prato' ? 'active' : ''} ${!biscoitoVisible ? 'is-off' : ''}`}
+                    onClick={() => handleSelectDrawSurface('prato')}
+                  >
+                    <span className="bgw-piece-icon">
+                      <CircleDot size={20} />
+                    </span>
+                    <span className="bgw-piece-text">
+                      <strong>Tampo / Disco</strong>
+                      <small>
+                        {biscoitoVisible
+                          ? `Parte superior (Ø ${diametroBiscoitoEffective} cm)`
+                          : 'Desligado — clique p/ ativar'}
+                      </small>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="biscoito-surface-cesto"
+                    className={`bgw-piece-btn cesto ${drawSurface === 'cesto_cup' ? 'active' : ''} ${!cestoEnabled ? 'is-off' : ''}`}
+                    onClick={() => handleSelectDrawSurface('cesto_cup')}
+                  >
+                    <span className="bgw-piece-icon">
+                      <CestoGolfierIcon size={20} />
+                    </span>
+                    <span className="bgw-piece-text">
+                      <strong>Cesto de Golfier</strong>
+                      <small>
+                        {cestoEnabled
+                          ? `Parede do cesto (${bCfg.cestoRepeats}×)`
+                          : 'Desligado — clique p/ ativar'}
+                      </small>
+                    </span>
+                  </button>
+                </div>
               </div>
 
-              {/* Seletor do tipo de criacao da peca: Geometrico vs Taqueado */}
-              <div style={{ display: 'flex', gap: '4px', background: '#020617', padding: '4px', borderRadius: '8px', border: '1px solid #334155' }}>
-                <button
-                  type="button"
-                  data-testid="biscoito-artmode-geometric"
-                  onClick={() => setActiveSurfaceArtMode('geometric')}
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: '6px',
-                    fontSize: '0.76rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    border: activeArtMode === 'geometric' ? '1px solid #38bdf8' : '1px solid transparent',
-                    background: activeArtMode === 'geometric' ? '#0c4a6e' : 'transparent',
-                    color: activeArtMode === 'geometric' ? '#e0f2fe' : '#94a3b8',
-                  }}
-                >
-                  <Paintbrush size={13} /> Geométrico
-                </button>
-                <button
-                  type="button"
-                  data-testid="biscoito-artmode-taqueado"
-                  onClick={() => setActiveSurfaceArtMode('taqueado')}
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: '6px',
-                    fontSize: '0.76rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    border: activeArtMode === 'taqueado' ? '1px solid #fb923c' : '1px solid transparent',
-                    background: activeArtMode === 'taqueado' ? 'rgba(249, 115, 22, 0.25)' : 'transparent',
-                    color: activeArtMode === 'taqueado' ? '#fed7aa' : '#94a3b8',
-                  }}
-                >
-                  <Grid3x3 size={13} /> Taqueado (Tacos)
-                </button>
+              <div className="bgw-mode-bar">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%' }}>
+                  <div className="bgw-selector-label">
+                    <strong>2. Como você quer criar a arte desta parte?</strong>
+                  </div>
+                  <div className="bgw-artmode-group">
+                    <button
+                      type="button"
+                      data-testid="biscoito-artmode-geometric"
+                      className={`bgw-artmode-btn ${activeArtMode === 'geometric' ? 'active-geo' : ''}`}
+                      onClick={() => setActiveSurfaceArtMode('geometric')}
+                    >
+                      <Paintbrush size={17} style={{ flexShrink: 0 }} />
+                      <div>
+                        <strong>Imagem / Desenho Livre</strong>
+                        <small>Colar imagem pronta (URL), linhas, formas e cores</small>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="biscoito-artmode-taqueado"
+                      className={`bgw-artmode-btn ${activeArtMode === 'taqueado' ? 'active-taq' : ''}`}
+                      onClick={() => setActiveSurfaceArtMode('taqueado')}
+                    >
+                      <Grid3x3 size={17} style={{ flexShrink: 0 }} />
+                      <div>
+                        <strong>Taqueado (Grade de Tacos)</strong>
+                        <small>Pintar quadradinho por quadradinho com molde 1:1</small>
+                      </div>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
+            {/* Dica contextual simples em 1 linha */}
+            <div className="bgw-tip-banner">
+              <Info size={16} />
+              <span>{activeTipText}</span>
+            </div>
+
+            {/* Opcao avancada de Recorte 3D da Borda — recolhida quando Faixa Reta, zero duplicacao */}
             {activeArtMode === 'geometric' && drawSurface === 'gaiola_side' ? (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  flexWrap: 'wrap',
-                  background: '#0f172a',
-                  padding: '7px 10px',
-                  borderRadius: '10px',
-                  border: '1px solid rgba(56, 189, 248, 0.28)',
-                }}
-              >
-                <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#7dd3fc' }}>
-                  Recorte 3D da Borda:
-                </span>
-                <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                  {(
-                    [
-                      ['reto', 'Faixa Reta'],
-                      ['faixa_arte_3d', 'Arte Saindo p/ Fora 3D'],
-                      ['estrela_3d', 'Estrela 3D'],
-                      ['coroa_3d', 'Coroa 3D'],
-                      ['arcos_3d', 'Arcos 3D'],
-                      ['medalhao_3d', 'Medalhão 3D'],
-                      ['chamas_3d', 'Chamas 3D'],
-                      ['livre_recorte', 'Só Recorte PNG'],
-                    ] as Array<[BiscoitoLateralModelType, string]>
-                  ).map(([mId, mLabel]) => {
-                    const active = (bCfg.biscoitoLateralModel ?? 'reto') === mId;
+              <details className="bgw-cutout-box" open={currentLateralModel !== 'reto'}>
+                <summary className="bgw-cutout-summary">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                    <Sparkles size={14} color="#f59e0b" />
+                    Formato da borda lateral (Opcional — deixe em Faixa Reta para biscoito normal)
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <span className={`bgw-cutout-pill ${currentLateralModel !== 'reto' ? 'is-3d' : ''}`}>
+                      {currentLateralModelLabel}
+                    </span>
+                    <ChevronDown size={14} color="#94a3b8" />
+                  </span>
+                </summary>
+                <div className="bgw-cutout-grid">
+                  {lateralModelOptions.map(([mId, mLabel]) => {
+                    const active = currentLateralModel === mId;
                     return (
                       <button
                         key={mId}
                         type="button"
+                        data-testid={`biscoito-lateral-model-${mId}`}
                         onClick={() => updateBiscoitoCfg({ biscoitoLateralModel: mId })}
                         style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          fontSize: '0.71rem',
+                          padding: '5px 9px',
+                          borderRadius: '7px',
+                          fontSize: '0.72rem',
                           fontWeight: 700,
                           cursor: 'pointer',
                           border: active ? '1px solid #f59e0b' : '1px solid #334155',
@@ -1615,7 +1656,20 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                     );
                   })}
                 </div>
-              </div>
+                {currentLateralModel !== 'reto' ? (
+                  <label style={{ fontSize: '0.72rem', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '9px' }}>
+                    <span>Altura da arte saindo para fora ({Math.round((bCfg.biscoitoProtrudeRatio ?? 0.65) * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={1.25}
+                      step={0.05}
+                      value={bCfg.biscoitoProtrudeRatio ?? 0.65}
+                      onChange={(e) => updateBiscoitoCfg({ biscoitoProtrudeRatio: Number(e.target.value) })}
+                    />
+                  </label>
+                ) : null}
+              </details>
             ) : null}
 
             {activeArtMode === 'taqueado' ? (
@@ -1648,12 +1702,12 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                 onDownloadMoldeTaqueado={() => void handleDownloadMoldeTaqueado()}
                 title={
                   drawSurface === 'prato'
-                    ? `Projeto Taqueado — Tampo do Biscoito (${biscoitoShape === 'polygon' ? `${biscoitoSides} lados` : 'Redondo'})`
+                    ? `Taqueado — Tampo do Biscoito (${biscoitoShape === 'polygon' ? `${biscoitoSides} lados` : 'Redondo'})`
                     : drawSurface === 'gaiola_side'
-                      ? 'Projeto Taqueado — Lateral do Biscoito'
-                      : 'Projeto Taqueado — Cesto de Golfier'
+                      ? 'Taqueado — Faixa Lateral do Biscoito'
+                      : 'Taqueado — Cesto de Golfier'
                 }
-                subtitle="Escolha a quantidade de repetições, tacos por repetição, tamanho do taco e bainha, pinte e baixe o molde taqueado 1:1 pronto."
+                subtitle="Defina a quantidade de tacos, pinte clicando na grade e baixe o molde 1:1 pronto."
               />
             ) : (
               <SquareSurfaceDrawPanel
@@ -1663,46 +1717,35 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                 repeats={drawSurface === 'gaiola_side' ? bCfg.biscoitoRepeats : bCfg.cestoRepeats}
                 title={
                   drawSurface === 'prato'
-                    ? `Biscoito (Tampo / Disco · ${biscoitoShape === 'polygon' ? `${biscoitoSides} lados` : 'Redondo'})`
+                    ? `Tampo / Disco do Biscoito (${biscoitoShape === 'polygon' ? `${biscoitoSides} lados` : 'Redondo'})`
                     : drawSurface === 'gaiola_side'
-                      ? 'Lateral do Biscoito (Faixa)'
-                      : `Cesto de Golfier — ${cestoShape === 'custom' ? `Formato do Desenho (${bCfg.cestoRepeats} lados)` : cestoShape === 'pointed' ? `Pontas Agudas (${cestoSides} pontas)` : cestoShape === 'polygon' ? `Poligonal (${cestoSides} lados)` : 'Copo Redondo'}`
+                      ? 'Faixa Lateral do Biscoito'
+                      : `Cesto de Golfier — ${cestoShape === 'custom' ? `Desenho Livre (${bCfg.cestoRepeats} lados)` : cestoShape === 'pointed' ? `Pontas Agudas (${cestoSides} pontas)` : cestoShape === 'polygon' ? `Poligonal (${cestoSides} lados)` : 'Redondo'}`
                 }
                 subtitle={
                   drawSurface === 'prato'
-                    ? `Tampo Ø ${diametroBiscoitoEffective.toFixed(1)} cm com furo Ø ${diametroBocaEffective.toFixed(1)} cm (atualiza o 3D ao vivo).`
+                    ? `Largura total ${diametroBiscoitoEffective.toFixed(1)} cm · Furo da boca ${diametroBocaEffective.toFixed(1)} cm.`
                     : drawSurface === 'gaiola_side'
-                      ? `Cada módulo se repete ${bCfg.biscoitoRepeats}× em volta da Lateral do Biscoito.`
+                      ? bCfg.biscoitoRepeats === 1
+                        ? 'Esta faixa dá 1 volta inteira única no Biscoito (sem repetir).'
+                        : `Este desenho se repete ${bCfg.biscoitoRepeats}× em volta do Biscoito.`
                       : cestoShape === 'custom'
-                        ? `Somente o formato que você desenhar/pintar aparece no 3D (o quadriculado externo é recortado), repetido ${bCfg.cestoRepeats}× como ${bCfg.cestoRepeats} lados.`
+                        ? `Tudo que você desenhar e pintar aparece no 3D repetido ${bCfg.cestoRepeats}× em volta.`
                         : cestoShape === 'pointed'
-                          ? `A linha tracejada azul no topo indica o corte das ${cestoSides} pontas agudas (${cestoPontaCm} cm). Use Sólido ou Pontilhado e acompanhe no 3D ao lado.`
-                          : `Cada módulo se repete ${bCfg.cestoRepeats}× em volta do Cesto (Ø ${cestoTopEffective} → ${cestoBottomEffective} cm × ${cestoAlturaEffective} cm).`
+                          ? `A linha tracejada azul no topo marca o corte das ${cestoSides} pontas (${cestoPontaCm} cm).`
+                          : `Este desenho se repete ${bCfg.cestoRepeats}× em volta do Cesto (${cestoTopEffective} → ${cestoBottomEffective} cm × ${cestoAlturaEffective} cm).`
                 }
               />
             )}
           </div>
 
-          {/* Direita: Previa 3D ao vivo no topo + Medidas/Formato & Salvar */}
-          <div
-            style={{
-              width: '345px',
-              maxWidth: '100%',
-              flexShrink: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-              background: '#020617',
-              border: '1px solid #1e293b',
-              borderRadius: '14px',
-              padding: '12px',
-            }}
-          >
+          {/* Coluna Direita: Previa 3D ao vivo + Medidas da Peca Atual / Salvar & PDF */}
+          <aside className="bgw-editor-side">
             <BiscoitoCestoPreview3D
               state={syncedDesignState}
               focusMode={previewMode}
               onFocusModeChange={setPreviewMode}
-              height={285}
+              height={280}
             />
 
             <div className="bandeira-sidebar-tabs" style={{ background: '#0f172a', marginBottom: 0 }}>
@@ -1711,7 +1754,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                 className={editorSideTab === 'config' ? 'active' : ''}
                 onClick={() => setEditorSideTab('config')}
               >
-                <RefreshCw size={13} /> Medidas &amp; Formato
+                <SlidersHorizontal size={13} /> Medidas
               </button>
               <button
                 type="button"
@@ -1723,66 +1766,88 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
             </div>
 
             {editorSideTab === 'config' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '470px', overflowY: 'auto', paddingRight: '2px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <label className="auth-field" style={{ marginTop: 0 }}>
                   <span>Nome do Projeto</span>
-                  <input type="text" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Cesto Pontas Agudas" />
+                  <input type="text" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Biscoito Brasil 60cm" />
                 </label>
 
                 {drawSurface === 'cesto_cup' ? (
                   <>
                     {renderCestoSettingsBlock()}
-                    {renderBiscoitoSettingsBlock()}
+                    <details className="bgw-cutout-box">
+                      <summary className="bgw-cutout-summary">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#7dd3fc' }}>
+                          <BiscoitoGolfierIcon size={15} />
+                          {biscoitoVisible ? 'Medidas do Biscoito (ativo)' : '+ Adicionar Biscoito junto'}
+                        </span>
+                        <ChevronDown size={14} color="#94a3b8" />
+                      </summary>
+                      <div style={{ marginTop: '10px' }}>{renderBiscoitoSettingsBlock()}</div>
+                    </details>
                   </>
                 ) : (
                   <>
                     {renderBiscoitoSettingsBlock()}
-                    {renderCestoSettingsBlock()}
+                    <details className="bgw-cutout-box">
+                      <summary className="bgw-cutout-summary">
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fdba74' }}>
+                          <CestoGolfierIcon size={15} />
+                          {cestoEnabled ? 'Medidas do Cesto (ativo)' : '+ Adicionar Cesto embaixo'}
+                        </span>
+                        <ChevronDown size={14} color="#94a3b8" />
+                      </summary>
+                      <div style={{ marginTop: '10px' }}>{renderCestoSettingsBlock()}</div>
+                    </details>
                   </>
                 )}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="mold-save-button"
-                    disabled={saving}
-                    style={{ flex: 1, background: '#0284c7' }}
-                    onClick={() => void saveBiscoitoModel(false)}
-                  >
-                    <Save size={15} />
-                    {saving ? 'Salvando...' : projectId ? 'Atualizar Modelo' : 'Salvar Modelo'}
-                  </button>
-                  <button
-                    type="button"
-                    className="mold-secondary-button"
-                    style={{ padding: '8px 12px' }}
-                    onClick={() => setTopTab('new')}
-                    title="Escolher novo tipo de projeto"
-                  >
-                    <Plus size={15} /> Novo
-                  </button>
+                <div className="bgw-export-card">
+                  <h4>Salvar na sua conta</h4>
+                  <p>Guarde o projeto para editar depois ou usar no seu Balão 3D.</p>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="mold-save-button"
+                      disabled={saving}
+                      style={{ flex: 1, background: '#0284c7' }}
+                      onClick={() => void saveBiscoitoModel(false)}
+                    >
+                      <Save size={15} />
+                      {saving ? 'Salvando...' : projectId ? 'Atualizar' : 'Salvar Modelo'}
+                    </button>
+                    <button
+                      type="button"
+                      className="mold-secondary-button"
+                      style={{ padding: '8px 12px' }}
+                      onClick={() => setTopTab('new')}
+                      title="Começar um novo projeto"
+                    >
+                      <Plus size={15} /> Novo
+                    </button>
+                  </div>
+
+                  {onUseIn3D && (
+                    <button
+                      type="button"
+                      className="mold-save-button"
+                      disabled={saving}
+                      style={{ background: '#16a34a' }}
+                      onClick={() => void saveBiscoitoModel(true)}
+                    >
+                      <Play size={15} />
+                      Salvar e Aplicar no Balão 3D
+                    </button>
+                  )}
                 </div>
 
-                {onUseIn3D && (
-                  <button
-                    type="button"
-                    className="mold-save-button"
-                    disabled={saving}
-                    style={{ background: '#16a34a' }}
-                    onClick={() => void saveBiscoitoModel(true)}
-                  >
-                    <Play size={15} />
-                    Salvar e Usar no Balão 3D
-                  </button>
-                )}
+                {renderExportActionsBlock()}
 
                 <button type="button" className="mold-secondary-button" onClick={() => setTopTab('molds')}>
-                  <Layers size={15} /> Abrir Planificação 2D &amp; Tacos
+                  <Layers size={15} /> Ver Planificação 2D &amp; Contagem de Tacos
                 </button>
-
-                {renderExportActionsBlock()}
               </div>
             )}
 
@@ -1800,7 +1865,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                 {statusMsg.text}
               </div>
             )}
-          </div>
+          </aside>
         </div>
       )}
 
@@ -1808,6 +1873,12 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       {topTab === 'molds' && (
         <div className="bandeira-workspace" style={{ gap: '18px' }}>
           <div className="bandeira-main-panel">
+            <div className="bgw-tip-banner" style={{ marginBottom: '10px' }}>
+              <Info size={16} />
+              <span>
+                Aqui você vê o desenho técnico planificado com as medidas exatas em cm. Ajuste o <strong>Tamanho do Taco</strong> e a <strong>Bainha</strong> à direita e escolha qual PDF deseja baixar.
+              </span>
+            </div>
             <div
               className="bandeira-canvas-container"
               style={{
@@ -1835,7 +1906,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
           <div className="bandeira-side-panel" style={{ width: '360px', maxWidth: '100%', flexShrink: 0 }}>
             <div className="bandeira-side-content">
               <h3>
-                <Layers size={16} /> Plotagem &amp; Quadriculado (1:1)
+                <Layers size={16} /> Moldes 2D &amp; Impressão 1:1
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '8px', marginTop: '8px' }}>
                 <label className="auth-field" style={{ marginTop: 0 }}>
@@ -1861,7 +1932,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                       • Cesto:{' '}
                       <strong>
                         {cestoShape === 'custom'
-                          ? `Formato do Desenho · ${bCfg.cestoRepeats} lados`
+                          ? `Desenho Livre · ${bCfg.cestoRepeats} lados`
                           : cestoShape === 'pointed'
                             ? `${cestoSides} pontas agudas`
                             : cestoShape === 'polygon'
@@ -1877,13 +1948,13 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                 </div>
               </div>
 
-              <div style={{ marginTop: '18px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {renderExportActionsBlock()}
                 <button type="button" className="mold-secondary-button" onClick={handleDownloadPng}>
                   <FileImage size={16} /> Baixar Imagem (PNG)
                 </button>
                 <button type="button" className="mold-secondary-button" onClick={() => setTopTab('editor')}>
-                  <Box size={16} /> Voltar ao Editor &amp; 3D
+                  <Box size={16} /> Voltar para Desenhar &amp; 3D
                 </button>
               </div>
             </div>
@@ -1895,9 +1966,14 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       {topTab === 'saved' && (
         <div style={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '14px', padding: '18px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', color: '#f8fafc' }}>
-              Modelos de Biscoito e Cesto Salvos ({savedModels.length})
-            </h3>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1rem', color: '#f8fafc' }}>
+                Seus Modelos Salvos ({savedModels.length})
+              </h3>
+              <p style={{ margin: '3px 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
+                Clique em &quot;Abrir no Editor&quot; para continuar editando ou em &quot;Usar no 3D&quot; para aplicar no balão.
+              </p>
+            </div>
             <button type="button" className="btn-primary" style={{ fontSize: '0.82rem', padding: '7px 14px' }} onClick={() => setTopTab('new')}>
               <Plus size={15} /> Criar Novo Modelo
             </button>
@@ -1905,13 +1981,15 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
 
           {savedModels.length === 0 ? (
             <div style={{ padding: '32px', textAlign: 'center', color: '#94a3b8', fontSize: '0.88rem' }}>
-              Nenhum modelo de Biscoito ou Cesto salvo ainda. Crie um no estúdio e clique em Salvar.
+              Nenhum modelo de Biscoito ou Cesto salvo ainda. Crie um no estúdio e clique em <strong>Salvar Modelo</strong>.
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '12px' }}>
               {savedModels.map((proj) => {
                 const pCfg = proj.state?.biscoitoConfig;
                 const pShape = pCfg?.cestoShape ?? 'round';
+                const hasBiscoito = pCfg?.biscoitoVisible !== false;
+                const hasCesto = Boolean(pCfg?.cestoEnabled);
                 return (
                   <div
                     key={proj.id}
@@ -1925,13 +2003,40 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
                       gap: '10px',
                     }}
                   >
-                    <div>
-                      <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#f8fafc' }}>{proj.nome}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '4px' }}>
-                        {pCfg?.biscoitoVisible !== false ? `Biscoito Ø ${proj.largura_cm} cm · ` : 'Somente Cesto · '}
-                        {pCfg?.cestoEnabled
-                          ? `Cesto ${pShape === 'pointed' ? 'Pontas Agudas' : pShape === 'polygon' ? 'Poligonal' : 'Redondo'} Ø ${pCfg.cestoTopDiametroCm} cm`
-                          : 'Sem Cesto'}
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                      <div
+                        style={{
+                          width: '36px',
+                          height: '36px',
+                          borderRadius: '9px',
+                          background: 'rgba(15, 23, 42, 0.9)',
+                          border: '1px solid #1e293b',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: hasBiscoito && hasCesto ? '#4ade80' : hasCesto ? '#fb923c' : '#38bdf8',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {hasBiscoito && hasCesto ? (
+                          <BiscoitoECestoIcon size={20} />
+                        ) : hasCesto ? (
+                          <CestoGolfierIcon size={20} />
+                        ) : (
+                          <BiscoitoGolfierIcon size={20} />
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#f8fafc' }}>{proj.nome}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '3px' }}>
+                          {hasBiscoito ? `Biscoito Ø ${proj.largura_cm} cm` : 'Somente Cesto'}
+                          {hasBiscoito && hasCesto ? ' · ' : ''}
+                          {hasCesto
+                            ? `Cesto ${pShape === 'custom' ? 'Desenho Livre' : pShape === 'pointed' ? 'Pontas Agudas' : pShape === 'polygon' ? 'Poligonal' : 'Redondo'} Ø ${pCfg?.cestoTopDiametroCm ?? 42} cm`
+                            : hasBiscoito
+                              ? ' · Sem Cesto'
+                              : ''}
+                        </div>
                       </div>
                     </div>
 

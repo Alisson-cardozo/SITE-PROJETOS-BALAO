@@ -77,7 +77,7 @@ const CATEGORIES: Array<{
 function statusStyle(status: SupportTicketStatus) {
   if (status === 'concluido') {
     return {
-      label: 'Concluído',
+      label: 'Finalizado',
       bg: 'rgba(34, 197, 94, 0.16)',
       color: '#4ade80',
       border: 'rgba(34, 197, 94, 0.45)',
@@ -564,56 +564,108 @@ export function SuportePage() {
                   })}
                 </div>
 
-                {/* Campo de resposta */}
-                <form onSubmit={(e) => void handleReply(e)} style={{ borderTop: '1px solid #1f293d', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {selected.status === 'concluido' && (
-                    <div style={{ fontSize: '12px', color: '#86efac' }}>
-                      Este chamado foi marcado como <strong>Concluído</strong>. Se ainda precisar de ajuda, envie uma nova mensagem abaixo para reabrir na fila.
-                    </div>
-                  )}
-                  <textarea
-                    rows={3}
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    disabled={replying}
-                    placeholder="Escreva uma resposta ou adicione mais detalhes ao chamado..."
+                {/* Campo de resposta (bloqueado se o chamado foi finalizado pelo suporte) */}
+                {selected.status === 'concluido' ? (
+                  <div
                     style={{
-                      width: '100%',
-                      padding: '10px 12px',
-                      background: '#161e2e',
-                      border: '1px solid #2d3748',
-                      borderRadius: '8px',
-                      color: '#fff',
-                      fontSize: '13.5px',
-                      outline: 'none',
-                      resize: 'vertical',
-                      fontFamily: 'inherit',
-                      boxSizing: 'border-box',
+                      borderTop: '1px solid #1f293d',
+                      paddingTop: '14px',
                     }}
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button
-                      type="submit"
-                      disabled={replying || replyText.trim().length < 2}
+                  >
+                    <div
                       style={{
-                        background: '#2563eb',
-                        color: '#fff',
-                        border: 'none',
-                        padding: '9px 16px',
-                        borderRadius: '8px',
-                        fontSize: '13.5px',
-                        fontWeight: 700,
-                        cursor: replying ? 'default' : 'pointer',
-                        display: 'inline-flex',
+                        background: 'rgba(34, 197, 94, 0.1)',
+                        border: '1px solid rgba(34, 197, 94, 0.35)',
+                        borderRadius: '10px',
+                        padding: '14px 16px',
+                        display: 'flex',
+                        flexWrap: 'wrap',
                         alignItems: 'center',
-                        gap: '6px',
+                        justifyContent: 'space-between',
+                        gap: '12px',
                       }}
                     >
-                      {replying ? <Loader2 size={14} className="mold-import-spinner" /> : <Send size={14} />}
-                      Enviar mensagem
-                    </button>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0, flex: '1 1 240px' }}>
+                        <strong style={{ color: '#4ade80', fontSize: '14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <CheckCircle2 size={16} /> Chamado finalizado pelo suporte
+                        </strong>
+                        <span style={{ color: '#cbd5e1', fontSize: '12.5px', lineHeight: 1.45 }}>
+                          Este atendimento foi encerrado e não aceita novas mensagens. Se precisar de mais ajuda ou tiver outro assunto, abra um novo chamado.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('new');
+                          setSelected(null);
+                          setReplyText('');
+                          setCreateSuccess(null);
+                        }}
+                        style={{
+                          background: '#2563eb',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '9px 15px',
+                          borderRadius: '8px',
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Plus size={14} /> Abrir novo chamado
+                      </button>
+                    </div>
                   </div>
-                </form>
+                ) : (
+                  <form onSubmit={(e) => void handleReply(e)} style={{ borderTop: '1px solid #1f293d', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <textarea
+                      rows={3}
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      disabled={replying}
+                      placeholder="Escreva uma resposta ou adicione mais detalhes ao chamado..."
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        background: '#161e2e',
+                        border: '1px solid #2d3748',
+                        borderRadius: '8px',
+                        color: '#fff',
+                        fontSize: '13.5px',
+                        outline: 'none',
+                        resize: 'vertical',
+                        fontFamily: 'inherit',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="submit"
+                        disabled={replying || replyText.trim().length < 2}
+                        style={{
+                          background: '#2563eb',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '9px 16px',
+                          borderRadius: '8px',
+                          fontSize: '13.5px',
+                          fontWeight: 700,
+                          cursor: replying ? 'default' : 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        {replying ? <Loader2 size={14} className="mold-import-spinner" /> : <Send size={14} />}
+                        Enviar mensagem
+                      </button>
+                    </div>
+                  </form>
+                )}
               </>
             )}
           </div>

@@ -575,9 +575,17 @@ export const api = {
       token,
     }),
   getPendingComunicado: (token: string) =>
-    request<{ data: Comunicado | null }>('/comunicados/pending', { token }),
-  markComunicadoAsRead: (id: number, token: string) =>
-    request<{ ok: boolean }>(`/comunicados/${id}/read`, { method: 'POST', token }),
+    request<{ data: Comunicado | null; unread_count?: number }>('/comunicados/pending', { token }),
+  markComunicadoAsRead: (id: number, token: string, dismissOlderPopups = true) =>
+    request<{ ok: boolean }>(`/comunicados/${id}/read`, {
+      method: 'POST',
+      body: { dismiss_older_popups: dismissOlderPopups },
+      token,
+    }),
+  listMyComunicados: (token: string) =>
+    request<{ data: import('../types').ClientComunicadoItem[]; unread_count: number }>('/comunicados/me', { token }),
+  markAllMyComunicadosRead: (token: string) =>
+    request<{ ok: boolean; marked?: number }>('/comunicados/read-all', { method: 'POST', token }),
   getPublicLatestComunicado: () =>
     request<{ data: Comunicado | null }>('/public/comunicados/latest'),
   getPublicComunicadoById: (id: number) =>
@@ -701,6 +709,37 @@ export const api = {
       };
     }>('/admin/usage/sync-gmail', {
       method: 'POST',
+      token,
+    }),
+
+  // Armazenamento e limpeza de imagens da VPS (admin)
+  adminGetStorage: (token: string) =>
+    request<{ data: import('../types').AdminStorageOverview }>('/admin/storage', { token }),
+  adminDeleteStorageFiles: (paths: string[], token: string) =>
+    request<{ data: { deleted_count: number; freed_bytes: number } }>('/admin/storage/delete-files', {
+      method: 'POST',
+      body: { paths },
+      token,
+    }),
+  adminDeleteStorageDbItems: (
+    items: Array<{ kind: 'user_logo' | 'riscado' | 'gaiola_prato' | 'bandeira' | 'lanterna'; id: number }>,
+    token: string
+  ) =>
+    request<{ data: { deleted_count: number; freed_bytes: number } }>('/admin/storage/delete-db-items', {
+      method: 'POST',
+      body: { items },
+      token,
+    }),
+  adminCleanupStorage: (
+    payload: {
+      action: 'orphans' | 'older_than' | 'clear_logs' | 'clear_db_qr' | 'clear_inactive_logos';
+      days?: number;
+    },
+    token: string
+  ) =>
+    request<{ data: { deleted_count: number; freed_bytes: number } }>('/admin/storage/cleanup', {
+      method: 'POST',
+      body: payload,
       token,
     }),
 

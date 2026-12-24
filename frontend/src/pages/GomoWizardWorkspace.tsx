@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Box,
   CheckCircle2,
   CreditCard,
   Download,
   ImagePlus,
+  Layers,
   Lock,
   Loader2,
   Mail,
   Maximize2,
+  Palette,
+  PenTool,
   Plus,
   Printer,
   RotateCcw,
   Save,
+  Sparkles,
   Trash2,
   Unlock,
   X,
@@ -27,6 +32,8 @@ import { LequeCanvasViewport, type LequeCanvasHandle } from '../components/Leque
 import { LogoCreditsModal, type LogoCreditPackageItem } from '../components/LogoCreditsModal';
 import { GeometricPatternEditor } from '../components/GeometricPatternEditor';
 import { ReadyFanAlignEditor } from '../components/ReadyFanAlignEditor';
+import { LequeConferirConesModal } from '../components/LequeConferirConesModal';
+import { LequeVectorStudioModal, type FanArtViewMode } from '../components/LequeVectorStudioModal';
 import { ServiceProvidersList } from '../components/ServiceProvidersList';
 import { WizardCarlaAssistant } from '../components/WizardCarlaAssistant';
 import type { ServiceProviderProfile } from '../types';
@@ -34,6 +41,7 @@ import type { WarpGrid } from '../lib/warpGrid';
 import { api, ApiError, sendPlotterEmail } from '../lib/api';
 import { trackUsageDownload } from '../lib/pdfExport';
 import {
+  buildLeque3DTextureCanvas,
   buildLequeLayout,
   buildLequePdfBlob,
   buildLequeReal1to1PdfBlob,
@@ -49,6 +57,7 @@ import {
   type FanPrintMode,
   type FanType,
   type LequeArtworkConfig,
+  type SubtoneCleanupLevel,
 } from '../lib/lequeEngine';
 import type { NormalizedVectorPath } from '../lib/artworkVectorizer';
 import { useAuth } from '../lib/auth';
@@ -91,10 +100,18 @@ const GOMO_STEPS: Array<{ id: WizardStep; label: string; hint: string }> = [
 
 const LEQUE_STEPS: Array<{ id: WizardStep; label: string; hint: string }> = [
   { id: 'measures', label: '1 · Medidas', hint: 'Defina o comprimento do gomo, a quantidade de gomos e a bainha lateral.' },
-  { id: 'tacos', label: '2 · Taqueamento', hint: 'A prévia é atualizada automaticamente. Confira os tacos ou use Leque liso.' },
+  { id: 'tacos', label: '2 · Taqueamento', hint: 'A prévia é atualizada automaticamente. Confira os tacos ou use Leque riscado.' },
   { id: 'cones', label: '3 · Cones', hint: 'Ajuste a quantidade e altura de cada cone do leque.' },
   { id: 'fan', label: '4 · Leque', hint: 'O leque é montado automaticamente. Ajuste o tipo e as partes por cone.' },
   { id: 'print', label: '5 · Impressão', hint: 'Configure a folha e salve o PDF do leque para impressão.' },
+];
+
+const LEQUE_LISO_STEPS: Array<{ id: WizardStep; label: string; hint: string }> = [
+  { id: 'measures', label: '1 · Medidas', hint: 'Defina o comprimento do gomo, a quantidade de gomos e a bainha lateral.' },
+  { id: 'cones', label: '2 · Cones', hint: 'Escolha quantos cones tem o seu leque ou ajuste a divisão dos cortes.' },
+  { id: 'fan', label: '3 · Arte & Leque', hint: 'Vetorize seu leque lado a lado, defina repetições no balão e encaixe no molde.' },
+  { id: 'preview3d', label: '4 · Balão 3D', hint: 'Confira o leque riscado aplicado em volta de todo o balão 3D.' },
+  { id: 'print', label: '5 · Impressão', hint: 'Configure a folha ou escala real 1:1 e baixe o PDF vetorial.' },
 ];
 
 const METHOD_DESCRIPTIONS: Record<TacoMethod, string> = {
@@ -226,7 +243,8 @@ export function GomoWizardWorkspace({
 }: GomoWizardWorkspaceProps) {
   const { token, user } = useAuth();
   const isLeque = initialConfig.mode === 'leque';
-  const activeSteps = isLeque ? LEQUE_STEPS : GOMO_STEPS;
+  const isLequeLiso = isLeque && Boolean(initialConfig.initialSmooth);
+  const activeSteps = isLequeLiso ? LEQUE_LISO_STEPS : isLeque ? LEQUE_STEPS : GOMO_STEPS;
   const [step, setStep] = useState<WizardStep>(() => initialConfig.initialStep || 'measures');
 
   // Step 1: Measures
@@ -272,6 +290,8 @@ export function GomoWizardWorkspace({
   const [fanArtworkOffsetX, setFanArtworkOffsetX] = useState<number>(0);
   const [fanArtworkOffsetY, setFanArtworkOffsetY] = useState<number>(0);
   const [fanArtworkRepeat, setFanArtworkRepeat] = useState<boolean>(false);
+  const [fanShowOnlyArtworkGores, setFanShowOnlyArtworkGores] = useState<boolean>(true);
+  const [lequeZoomPct, setLequeZoomPct] = useState<number>(100);
   const [fanRealOnlyArtworkGores, setFanRealOnlyArtworkGores] = useState<boolean>(true);
   const [fanArtworkVectorize, setFanArtworkVectorize] = useState<boolean>(false);
   const [fanArtworkOutlineOnly, setFanArtworkOutlineOnly] = useState<boolean>(false);
@@ -280,6 +300,12 @@ export function GomoWizardWorkspace({
   const [fanArtworkContours, setFanArtworkContours] = useState<boolean>(false);
   const [fanArtworkSmooth, setFanArtworkSmooth] = useState<number>(1.5);
   const [fanArtworkSpeckle, setFanArtworkSpeckle] = useState<number>(28);
+  const [fanSubtoneCleanup, setFanSubtoneCleanup] = useState<SubtoneCleanupLevel>('medio');
+  const [fanRepeatPattern, setFanRepeatPattern] = useState<'tile' | 'mirror' | 'full'>(() =>
+    initialConfig.mode === 'leque' && initialConfig.initialSmooth ? 'mirror' : 'tile'
+  );
+  const [vectorStudioOpen, setVectorStudioOpen] = useState<boolean>(false);
+  const [conferirConesOpen, setConferirConesOpen] = useState<boolean>(false);
   const [fanArtworkPalette, setFanArtworkPalette] = useState<string[]>([]);
   const [fanArtworkColorOverrides, setFanArtworkColorOverrides] = useState<Record<number, string>>({});
   const [fanArtworkProcessedSrc, setFanArtworkProcessedSrc] = useState<string | null>(null);
@@ -292,7 +318,19 @@ export function GomoWizardWorkspace({
     setFanReadyWarps({});
   }, [fanArtworkSrc]);
 
-  // Re-run client-side vectorization whenever user toggles it or adjusts colors/contours/outlineOnly
+  const fanArtViewMode: FanArtViewMode = fanArtworkOutlineOnly
+    ? 'outline'
+    : fanArtworkContours
+    ? 'both'
+    : 'color';
+
+  const setFanArtViewMode = (mode: FanArtViewMode) => {
+    setFanArtworkVectorize(true);
+    setFanArtworkOutlineOnly(mode === 'outline');
+    setFanArtworkContours(mode === 'both');
+  };
+
+  // Re-run client-side vectorization whenever user toggles it or adjusts colors/contours/outlineOnly/subtoneCleanup
   useEffect(() => {
     if (!fanArtworkSrc || (!fanArtworkVectorize && !fanArtworkOutlineOnly)) {
       setFanArtworkProcessedSrc(null);
@@ -310,6 +348,8 @@ export function GomoWizardWorkspace({
         smoothness: fanArtworkSmooth,
         filterSpeckle: fanArtworkSpeckle,
         colorOverrides: fanArtworkColorOverrides,
+        subtoneCleanup: fanSubtoneCleanup,
+        highRes: isLequeLiso,
       })
         .then((res) => {
           if (cancelled || !res) return;
@@ -335,6 +375,8 @@ export function GomoWizardWorkspace({
     fanArtworkSmooth,
     fanArtworkSpeckle,
     fanArtworkColorOverrides,
+    fanSubtoneCleanup,
+    isLequeLiso,
   ]);
 
   // Step 4: Cones (auto-detects Pião molds and initializes 5 smart cuts at neck & top ball!)
@@ -363,11 +405,15 @@ export function GomoWizardWorkspace({
   // Step 5: 3D Preview
   const [style3dId, setStyle3dId] = useState('petrol');
   const [show3dTacoGrid, setShow3dTacoGrid] = useState(false);
+  const [show3dGores, setShow3dGores] = useState(false);
+  const [show3dCones, setShow3dCones] = useState(true);
+  const [spin3d, setSpin3d] = useState(false);
+  const [camera3dMode, setCamera3dMode] = useState<'perspective' | 'orthographic'>('perspective');
   const [zoom3dPct, setZoom3dPct] = useState(100);
   const [logo3dPos, setLogo3dPos] = useState<'right' | 'left' | 'bottom' | 'top' | 'none'>('right');
   const [logo3dSize, setLogo3dSize] = useState<number>(110);
   const host3dRef = useRef<HTMLDivElement | null>(null);
-  const camera3dRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const camera3dRef = useRef<THREE.PerspectiveCamera | THREE.OrthographicCamera | null>(null);
   const controls3dRef = useRef<OrbitControls | null>(null);
 
   // Step 6: Print
@@ -595,9 +641,26 @@ export function GomoWizardWorkspace({
       if (typeof reader.result === 'string') {
         setFanArtworkSrc(reader.result);
         setFanArtworkColorOverrides({});
+        if (isLequeLiso) {
+          setFanArtworkVectorize(true);
+          if (fanRepeatPattern !== 'full') setFanArtworkRepeat(true);
+        }
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleApplyMergedFanDataUrl = async (dataUrl: string) => {
+    if (consumingArtworkCredit) return;
+    setFanArtworkCreditError(null);
+    const ok = await authorizeFanArtworkUpload();
+    if (!ok) return;
+    setFanArtworkSrc(dataUrl);
+    setFanArtworkColorOverrides({});
+    if (isLequeLiso) {
+      setFanArtworkVectorize(true);
+      if (fanRepeatPattern !== 'full') setFanArtworkRepeat(true);
+    }
   };
 
   const handleSelectConeArtworkFile = async (coneIdx: number, file: File) => {
@@ -891,10 +954,10 @@ export function GomoWizardWorkspace({
         fanType,
         partsPerCone,
         fanArtworkFitMode === 'ready_fan_cones'
-          ? activeConeSlice && !activeConeSlice.repeatAround
+          ? activeConeSlice && (!activeConeSlice.repeatAround || fanShowOnlyArtworkGores)
             ? Math.max(1, Math.min(geom.gomos, Math.round(activeConeSlice.goreSpan) || 1))
             : null
-          : fanArtworkSrc && !fanArtworkRepeat
+          : fanArtworkSrc && (!fanArtworkRepeat || fanShowOnlyArtworkGores)
           ? Math.max(1, Math.min(geom.gomos, Math.round(fanArtworkGores) || 1))
           : null
       ),
@@ -908,6 +971,7 @@ export function GomoWizardWorkspace({
       activeConeSlice,
       fanArtworkSrc,
       fanArtworkRepeat,
+      fanShowOnlyArtworkGores,
       fanArtworkGores,
     ]
   );
@@ -948,6 +1012,7 @@ export function GomoWizardWorkspace({
         offsetXPct: 0,
         offsetYPct: 0,
         repeatAround: fanArtworkRepeat,
+        repeatPattern: fanRepeatPattern,
         fitMode: 'ready_fan_cones',
         readyFanLayout: readyAlignLayout,
         coneArtworks: slices,
@@ -963,6 +1028,7 @@ export function GomoWizardWorkspace({
         offsetXPct: 0,
         offsetYPct: 0,
         repeatAround: activeConeSlice?.repeatAround ?? true,
+        repeatPattern: fanRepeatPattern,
         fitMode: 'ready_fan_cones',
         readyFanLayout: lequeLayout,
         coneArtworks: fanConeArtworks,
@@ -977,6 +1043,7 @@ export function GomoWizardWorkspace({
       offsetXPct: fanArtworkOffsetX,
       offsetYPct: fanArtworkOffsetY,
       repeatAround: fanArtworkRepeat,
+      repeatPattern: fanRepeatPattern,
       fitMode: fanArtworkFitMode,
       readyFanLayout: fanArtworkFitMode === 'ready_fan' ? lequeLayout : null,
       outlineOnly: fanArtworkOutlineOnly,
@@ -1001,12 +1068,23 @@ export function GomoWizardWorkspace({
     fanArtworkOffsetX,
     fanArtworkOffsetY,
     fanArtworkRepeat,
+    fanRepeatPattern,
     geom.gomos,
     readyAlignActive,
     fanReadyWarps,
     readyAlignLayout,
     readyAlignSpan,
   ]);
+
+  const balloonRepeatOptions = useMemo(() => {
+    const g = Math.max(4, geom.gomos);
+    const divs: number[] = [];
+    for (let r = 2; r <= Math.min(20, g); r++) {
+      if (g % r === 0) divs.push(r);
+    }
+    if (divs.length >= 2) return divs.slice(0, 8);
+    return [2, 4, 6, 8, 10].filter((r) => r <= g);
+  }, [geom.gomos]);
 
   const fanPaperDims = useMemo(() => {
     if (fanPaper === 'custom') {
@@ -1116,24 +1194,38 @@ export function GomoWizardWorkspace({
     const style = STYLES_3D.find((s) => s.id === style3dId) ?? STYLES_3D[0];
     const width = Math.max(200, container.clientWidth);
     const height = Math.max(260, container.clientHeight);
+    const aspect = width / height;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, width / height, 0.05, 50);
+    const orthoHalfH = 0.66;
+    const camera: THREE.PerspectiveCamera | THREE.OrthographicCamera =
+      camera3dMode === 'orthographic'
+        ? new THREE.OrthographicCamera(
+            -orthoHalfH * aspect,
+            orthoHalfH * aspect,
+            orthoHalfH,
+            -orthoHalfH,
+            0.05,
+            50
+          )
+        : new THREE.PerspectiveCamera(34, aspect, 0.05, 50);
     camera.position.set(0, 0.12, 1.9);
     camera3dRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
     renderer.setSize(width, height);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     // Lighting
-    scene.add(new THREE.AmbientLight(0xffffff, 0.72));
-    const key = new THREE.DirectionalLight(0xffffff, 1.15);
+    const hasArtTexture = Boolean(isLeque && fanArtwork);
+    scene.add(new THREE.AmbientLight(0xffffff, hasArtTexture ? 0.92 : 0.72));
+    const key = new THREE.DirectionalLight(0xffffff, hasArtTexture ? 0.85 : 1.15);
     key.position.set(2.5, 3, 3);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    const rim = new THREE.DirectionalLight(hasArtTexture ? 0xffffff : 0x7dd3fc, hasArtTexture ? 0.45 : 0.55);
     rim.position.set(-2.5, 1.5, -2.5);
     scene.add(rim);
 
@@ -1150,12 +1242,30 @@ export function GomoWizardWorkspace({
     const latheSegs = Math.max(96, gomoCount * 2);
     const latheGeom = new THREE.LatheGeometry(lathePts, latheSegs);
     const mat = new THREE.MeshStandardMaterial({
-      color: style.color,
-      roughness: 0.55,
-      metalness: 0.05,
+      color: hasArtTexture ? '#ffffff' : style.color,
+      roughness: hasArtTexture ? 0.65 : 0.55,
+      metalness: 0.04,
       side: THREE.DoubleSide,
     });
     scene.add(new THREE.Mesh(latheGeom, mat));
+
+    let cancelled = false;
+    let artworkTexture: THREE.CanvasTexture | null = null;
+    if (isLeque && fanArtwork) {
+      void buildLeque3DTextureCanvas(geom, fanArtwork, '#ffffff', 2048, 1024).then((texCanvas) => {
+        if (cancelled || !texCanvas) return;
+        const tex = new THREE.CanvasTexture(texCanvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        tex.needsUpdate = true;
+        artworkTexture = tex;
+        mat.map = tex;
+        mat.color.set('#ffffff');
+        mat.needsUpdate = true;
+      });
+    }
 
     // Helper: map (angle theta, gomo arc-length y) -> 3D point on inflated balloon surface
     const eps = 1.003;
@@ -1166,7 +1276,7 @@ export function GomoWizardWorkspace({
     };
 
     const gridPos: number[] = [];
-    if (show3dTacoGrid) {
+    if (show3dTacoGrid || show3dGores) {
       // Meridian gomo seams
       for (let g = 0; g < gomoCount; g++) {
         const th = (g / gomoCount) * Math.PI * 2;
@@ -1183,7 +1293,9 @@ export function GomoWizardWorkspace({
           );
         }
       }
+    }
 
+    if (show3dTacoGrid && !taqSettings.smooth) {
       // Horizontal taco rows + vertical taco sub-columns inside EVERY gomo + geometric patterns!
       const ringSegs = Math.max(64, gomoCount * 2);
       const rowStep = Math.max(1, Math.ceil(taq.rows.length / 160));
@@ -1264,31 +1376,33 @@ export function GomoWizardWorkspace({
     const gridGeom = new THREE.BufferGeometry();
     gridGeom.setAttribute('position', new THREE.Float32BufferAttribute(gridPos, 3));
     const gridMat = new THREE.LineBasicMaterial({
-      color: style.grid,
+      color: hasArtTexture ? '#0ea5e9' : style.grid,
       transparent: true,
-      opacity: 0.55,
+      opacity: hasArtTexture ? 0.42 : 0.55,
     });
     scene.add(new THREE.LineSegments(gridGeom, gridMat));
 
     // Cone / module cut rings (crisp smooth rings around the balloon)
     const cutPos: number[] = [];
-    const cutEps = 1.007;
-    const cutRingSegs = Math.max(72, gomoCount * 2);
-    for (let cIdx = 1; cIdx < activeCuts.length - 1; cIdx++) {
-      const cy = activeCuts[cIdx];
-      const rNorm = (geom.radiusAtY(cy) / maxZ) * cutEps;
-      const zNorm = geom.zAtY(cy) / maxZ - 0.5;
-      for (let s = 0; s < cutRingSegs; s++) {
-        const t0 = (s / cutRingSegs) * Math.PI * 2;
-        const t1 = ((s + 1) / cutRingSegs) * Math.PI * 2;
-        cutPos.push(
-          rNorm * Math.cos(t0),
-          zNorm,
-          rNorm * Math.sin(t0),
-          rNorm * Math.cos(t1),
-          zNorm,
-          rNorm * Math.sin(t1)
-        );
+    if (show3dCones) {
+      const cutEps = 1.007;
+      const cutRingSegs = Math.max(72, gomoCount * 2);
+      for (let cIdx = 1; cIdx < activeCuts.length - 1; cIdx++) {
+        const cy = activeCuts[cIdx];
+        const rNorm = (geom.radiusAtY(cy) / maxZ) * cutEps;
+        const zNorm = geom.zAtY(cy) / maxZ - 0.5;
+        for (let s = 0; s < cutRingSegs; s++) {
+          const t0 = (s / cutRingSegs) * Math.PI * 2;
+          const t1 = ((s + 1) / cutRingSegs) * Math.PI * 2;
+          cutPos.push(
+            rNorm * Math.cos(t0),
+            zNorm,
+            rNorm * Math.sin(t0),
+            rNorm * Math.cos(t1),
+            zNorm,
+            rNorm * Math.sin(t1)
+          );
+        }
       }
     }
     const cutGeom = new THREE.BufferGeometry();
@@ -1301,14 +1415,20 @@ export function GomoWizardWorkspace({
     controls.dampingFactor = 0.08;
     controls.minDistance = 0.8;
     controls.maxDistance = 6;
+    controls.autoRotate = spin3d;
+    controls.autoRotateSpeed = 1.35;
     controls3dRef.current = controls;
 
     let frameId = 0;
     const loop = () => {
       frameId = window.requestAnimationFrame(loop);
       controls.update();
-      const dist = camera.position.distanceTo(controls.target);
-      setZoom3dPct(Math.round((2.25 / Math.max(0.4, dist)) * 100));
+      if (camera instanceof THREE.OrthographicCamera) {
+        setZoom3dPct(Math.round(camera.zoom * 100));
+      } else {
+        const dist = camera.position.distanceTo(controls.target);
+        setZoom3dPct(Math.round((2.25 / Math.max(0.4, dist)) * 100));
+      }
       renderer.render(scene, camera);
     };
     loop();
@@ -1316,30 +1436,60 @@ export function GomoWizardWorkspace({
     const ro = new ResizeObserver(() => {
       const w = Math.max(200, container.clientWidth);
       const h = Math.max(260, container.clientHeight);
-      camera.aspect = w / h;
+      const a = w / h;
+      if (camera instanceof THREE.OrthographicCamera) {
+        camera.left = -orthoHalfH * a;
+        camera.right = orthoHalfH * a;
+        camera.top = orthoHalfH;
+        camera.bottom = -orthoHalfH;
+      } else {
+        camera.aspect = a;
+      }
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     });
     ro.observe(container);
 
     return () => {
+      cancelled = true;
       window.cancelAnimationFrame(frameId);
       ro.disconnect();
       controls.dispose();
       latheGeom.dispose();
       mat.dispose();
+      artworkTexture?.dispose();
       gridGeom.dispose();
       gridMat.dispose();
       cutGeom.dispose();
       cutMat.dispose();
       renderer.dispose();
     };
-  }, [step, style3dId, show3dTacoGrid, geom, taq.rows, activeCuts]);
+  }, [
+    step,
+    style3dId,
+    show3dTacoGrid,
+    show3dGores,
+    show3dCones,
+    spin3d,
+    camera3dMode,
+    isLeque,
+    fanArtwork,
+    taqSettings.smooth,
+    geom,
+    taq.rows,
+    activeCuts,
+  ]);
 
   const adjust3dZoom = (factor: number) => {
     const cam = camera3dRef.current;
     const ctrl = controls3dRef.current;
     if (!cam || !ctrl) return;
+    if (cam instanceof THREE.OrthographicCamera) {
+      cam.zoom = Math.max(0.4, Math.min(4.5, cam.zoom / factor));
+      cam.updateProjectionMatrix();
+      ctrl.update();
+      return;
+    }
     const dir = cam.position.clone().sub(ctrl.target);
     dir.multiplyScalar(factor);
     if (dir.length() >= 0.8 && dir.length() <= 6) {
@@ -1353,6 +1503,10 @@ export function GomoWizardWorkspace({
     const ctrl = controls3dRef.current;
     if (!cam || !ctrl) return;
     cam.position.set(0, 0.15, 2.25);
+    if (cam instanceof THREE.OrthographicCamera) {
+      cam.zoom = 1;
+      cam.updateProjectionMatrix();
+    }
     ctrl.target.set(0, 0, 0);
     ctrl.update();
   };
@@ -2287,6 +2441,31 @@ export function GomoWizardWorkspace({
                 <>
                   <div className="gomo-wiz-field">
                     <label>Quantidade de cones</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 4, marginBottom: 6 }}>
+                      {[2, 3, 4, 5, 6].map((n) => {
+                        const active = coneCount === n;
+                        return (
+                          <button
+                            key={n}
+                            type="button"
+                            className={`gomo-wiz-method-btn ${active ? 'active' : ''}`}
+                            style={{ padding: '6px 2px', fontSize: '0.75rem' }}
+                            onClick={() => {
+                              if (n === 5 && initialPiaoRecommendation.isPiao) {
+                                const rec = detectRecommendedConeHeights(geom);
+                                setConeCount(rec.heights.length);
+                                setConeHeights(rec.heights);
+                                setConeLocks(rec.heights.map(() => false));
+                              } else {
+                                handleConeCountChange(n);
+                              }
+                            }}
+                          >
+                            {n}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <NumericInput
                       min={1}
                       max={20}
@@ -2374,7 +2553,11 @@ export function GomoWizardWorkspace({
                 className="gomo-wiz-btn primary"
                 onClick={() => setStep(isLeque ? 'fan' : 'preview3d')}
               >
-                {isLeque ? 'Continuar para leque →' : 'Continuar para 3D →'}
+                {isLequeLiso
+                  ? 'Continuar para Arte & Leque →'
+                  : isLeque
+                    ? 'Continuar para leque →'
+                    : 'Continuar para 3D →'}
               </button>
             </>
           )}
@@ -2397,7 +2580,7 @@ export function GomoWizardWorkspace({
                 <div className="gomo-wiz-metric highlight">
                   <span>Gomos do balão</span>
                   <strong>
-                    {fanArtwork && !fanArtwork.repeatAround
+                    {fanArtwork && (!fanArtwork.repeatAround || fanShowOnlyArtworkGores)
                       ? `${fanArtwork.goreSpan} exibidos / ${geom.gomos} total`
                       : `${geom.gomos} gomos`}
                   </strong>
@@ -2410,46 +2593,251 @@ export function GomoWizardWorkspace({
                 </div>
               </div>
 
-              <div className="gomo-wiz-field">
-                <label>Tipo de leque</label>
-                <select value={fanType} onChange={(e) => setFanType(e.target.value as FanType)}>
-                  <option value="real">Leque Real</option>
-                  <option value="reto">Leque Reto</option>
-                </select>
-              </div>
+              <div className="gomo-wiz-card" style={{ gap: 8 }}>
+                <span className="gomo-wiz-card-title" style={{ margin: 0 }}>
+                  Tipo de leque, repetições e bainha
+                </span>
 
-              <div className="gomo-wiz-field">
-                <label>Partes por cone</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 32px', gap: 6, alignItems: 'stretch' }}>
-                  <NumericInput
-                    min={1}
-                    max={Math.max(1, geom.gomos)}
-                    integer
-                    value={partsPerCone}
-                    onChange={(v) => setPartsPerCone(Math.max(1, Math.min(geom.gomos, Math.round(v) || 1)))}
-                  />
-                  <div style={{ display: 'grid', gridTemplateRows: '1fr 1fr', gap: 3 }}>
+                <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                  <label>Tipo de leque</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
                     <button
                       type="button"
-                      className="gomo-wiz-btn"
-                      style={{ padding: 0, fontSize: '0.65rem', lineHeight: 1 }}
-                      title="Aumentar partes por cone"
-                      onClick={() => setPartsPerCone((p) => Math.min(geom.gomos, p + 1))}
+                      className={`gomo-wiz-method-btn ${fanType === 'reto' ? 'active' : ''}`}
+                      onClick={() => setFanType('reto')}
                     >
-                      ▲
+                      Leque Reto
                     </button>
                     <button
                       type="button"
-                      className="gomo-wiz-btn"
-                      style={{ padding: 0, fontSize: '0.65rem', lineHeight: 1 }}
-                      title="Diminuir partes por cone"
-                      onClick={() => setPartsPerCone((p) => Math.max(1, p - 1))}
+                      className={`gomo-wiz-method-btn ${fanType === 'real' ? 'active' : ''}`}
+                      onClick={() => setFanType('real')}
                     >
-                      ▼
+                      Leque Real
                     </button>
                   </div>
                 </div>
+
+                {fanArtworkSrc && fanArtworkFitMode !== 'ready_fan_cones' && (
+                  <>
+                    <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                      <label>Como o leque se repete?</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
+                        {(
+                          [
+                            ['mirror', 'Espelho'],
+                            ['tile', 'Lado a lado'],
+                            ['full', 'Corrido'],
+                          ] as const
+                        ).map(([patId, patLabel]) => (
+                          <button
+                            key={patId}
+                            type="button"
+                            className={`gomo-wiz-method-btn ${fanRepeatPattern === patId ? 'active' : ''}`}
+                            style={{ padding: '6px 4px', fontSize: '0.73rem' }}
+                            onClick={() => {
+                              setFanRepeatPattern(patId);
+                              if (patId === 'full') {
+                                setFanArtworkGores(geom.gomos);
+                                setFanArtworkRepeat(false);
+                              } else {
+                                setFanArtworkRepeat(true);
+                                if (fanArtworkGores >= geom.gomos) {
+                                  const defReps = balloonRepeatOptions[1] ?? balloonRepeatOptions[0] ?? 4;
+                                  setFanArtworkGores(Math.max(1, Math.round(geom.gomos / defReps)));
+                                }
+                              }
+                            }}
+                          >
+                            {patLabel}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {fanRepeatPattern !== 'full' && (
+                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                        <label>Quantas repetições no balão?</label>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {balloonRepeatOptions.map((reps) => {
+                            const spanForReps = Math.max(1, Math.round(geom.gomos / reps));
+                            const active = fanArtworkRepeat && fanArtworkGores === spanForReps;
+                            return (
+                              <button
+                                key={reps}
+                                type="button"
+                                className={`gomo-wiz-method-btn ${active ? 'active' : ''}`}
+                                style={{ padding: '5px 9px', fontSize: '0.74rem', minWidth: 38 }}
+                                onClick={() => {
+                                  setFanArtworkRepeat(true);
+                                  setFanArtworkGores(spanForReps);
+                                }}
+                              >
+                                {reps}×
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <small style={{ color: '#94a3b8', fontSize: '0.71rem', marginTop: 2 }}>
+                          {fanArtworkRepeat
+                            ? `${Math.max(1, Math.round(geom.gomos / Math.max(1, fanArtworkGores)))} repetições · ${fanArtworkGores} gomos por bloco (${fanRepeatPattern === 'mirror' ? 'espelhado' : 'lado a lado'})`
+                            : `Aplicado apenas nos ${fanArtworkGores} primeiros gomos`}
+                        </small>
+                      </div>
+                    )}
+
+                    <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                      <label>Exibir na tela do leque</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                        <button
+                          type="button"
+                          className={`gomo-wiz-method-btn ${fanShowOnlyArtworkGores ? 'active' : ''}`}
+                          style={{ padding: '6px 4px', fontSize: '0.73rem' }}
+                          onClick={() => {
+                            setFanShowOnlyArtworkGores(true);
+                            setFanRealOnlyArtworkGores(true);
+                          }}
+                        >
+                          Só os {fanArtworkGores} gomos
+                        </button>
+                        <button
+                          type="button"
+                          className={`gomo-wiz-method-btn ${!fanShowOnlyArtworkGores ? 'active' : ''}`}
+                          style={{ padding: '6px 4px', fontSize: '0.73rem' }}
+                          onClick={() => {
+                            setFanShowOnlyArtworkGores(false);
+                            setFanRealOnlyArtworkGores(false);
+                          }}
+                        >
+                          Todos ({geom.gomos} gomos)
+                        </button>
+                      </div>
+                      <small style={{ color: '#94a3b8', fontSize: '0.7rem', marginTop: 2 }}>
+                        {fanShowOnlyArtworkGores
+                          ? `Mostra apenas os ${fanArtworkGores} gomos do risco na tela. No Balão 3D continua repetindo nos ${geom.gomos} gomos.`
+                          : `Mostra todos os ${geom.gomos} gomos do balão na tela do leque.`}
+                      </small>
+                    </div>
+                  </>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                    <label>Partes por cone</label>
+                    <NumericInput
+                      min={1}
+                      max={Math.max(1, geom.gomos)}
+                      integer
+                      value={partsPerCone}
+                      onChange={(v) => setPartsPerCone(Math.max(1, Math.min(geom.gomos, Math.round(v) || 1)))}
+                    />
+                  </div>
+                  <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                    <label>Bainha (cm)</label>
+                    <NumericInput
+                      min={0}
+                      max={10}
+                      value={bainhaLateralCm}
+                      onChange={(v) => setBainhaLateralCm(Math.max(0, Math.min(10, v)))}
+                    />
+                  </div>
+                </div>
               </div>
+
+              {isLequeLiso && (
+                <div
+                  className="gomo-wiz-card"
+                  style={{
+                    gap: 8,
+                    borderColor: 'rgba(245, 158, 11, 0.38)',
+                    background: 'linear-gradient(180deg, rgba(245, 158, 11, 0.08), rgba(15, 23, 42, 0.92))',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={15} color="#f59e0b" />
+                    <span className="gomo-wiz-card-title" style={{ margin: 0, color: '#fcd34d' }}>
+                      Estúdio de Vetorização (Riscado)
+                    </span>
+                  </div>
+                  <small style={{ color: '#cbd5e1', fontSize: '0.73rem', lineHeight: 1.35 }}>
+                    Envie 1 imagem ou 2 partes (cima + baixo), limpe subtons e compare <strong>Original × Vetorizado</strong> lado a lado antes de aplicar no molde.
+                  </small>
+                  <button
+                    type="button"
+                    className="gomo-wiz-btn primary"
+                    style={{ width: '100%' }}
+                    onClick={() => setVectorStudioOpen(true)}
+                  >
+                    <Sparkles size={14} />
+                    {fanArtworkSrc ? 'Abrir Estúdio Lado a Lado' : 'Enviar & Vetorizar Leque'}
+                  </button>
+
+                  {fanArtworkSrc && coneCount >= 2 && (
+                    <button
+                      type="button"
+                      className="gomo-wiz-btn amber"
+                      style={{ width: '100%', fontSize: '0.78rem' }}
+                      onClick={() => setConferirConesOpen(true)}
+                    >
+                      Conferir divisões dos cones ({coneCount})
+                    </button>
+                  )}
+
+                  {fanArtworkSrc && (
+                    <>
+                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                        <label>Limpeza de subtons</label>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
+                          {(
+                            [
+                              ['original', 'Orig.'],
+                              ['leve', 'Leve'],
+                              ['medio', 'Médio'],
+                              ['forte', 'Forte'],
+                            ] as const
+                          ).map(([lvl, lbl]) => (
+                            <button
+                              key={lvl}
+                              type="button"
+                              className={`gomo-wiz-method-btn ${fanSubtoneCleanup === lvl ? 'active' : ''}`}
+                              style={{ padding: '5px 2px', fontSize: '0.71rem' }}
+                              onClick={() => {
+                                setFanArtworkVectorize(true);
+                                setFanSubtoneCleanup(lvl);
+                              }}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                        <label>Visualização da arte</label>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
+                          {(
+                            [
+                              ['color', 'Cores'],
+                              ['outline', 'Contornos'],
+                              ['both', 'Ambos'],
+                            ] as const
+                          ).map(([modeId, modeLbl]) => (
+                            <button
+                              key={modeId}
+                              type="button"
+                              className={`gomo-wiz-method-btn ${fanArtViewMode === modeId ? 'active' : ''}`}
+                              style={{ padding: '5px 3px', fontSize: '0.71rem' }}
+                              onClick={() => setFanArtViewMode(modeId)}
+                            >
+                              {modeLbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
               <div className="gomo-wiz-card" style={{ gap: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -3229,17 +3617,37 @@ export function GomoWizardWorkspace({
               <div className="gomo-wiz-desc" style={{ marginTop: 4 }}>
                 {lequeLayout.totalSectors} {lequeLayout.totalSectors === 1 ? 'setor' : 'setores'} ·{' '}
                 {taqSettings.smooth
-                  ? 'Leque liso (sem tacos)'
+                  ? 'Leque riscado (sem tacos)'
                   : `${lequeLayout.totalTacos.toLocaleString('pt-BR')} tacos (identidades originais)`}
               </div>
 
-              <button
-                type="button"
-                className="gomo-wiz-btn primary"
-                onClick={() => setStep('print')}
-              >
-                Continuar para impressão
-              </button>
+              {isLequeLiso ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="gomo-wiz-btn primary"
+                    onClick={() => setStep('preview3d')}
+                  >
+                    <Box size={15} />
+                    Visualizar no Balão 3D →
+                  </button>
+                  <button
+                    type="button"
+                    className="gomo-wiz-btn"
+                    onClick={() => setStep('print')}
+                  >
+                    Continuar direto para impressão →
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="gomo-wiz-btn primary"
+                  onClick={() => setStep('print')}
+                >
+                  Continuar para impressão
+                </button>
+              )}
             </>
           )}
 
@@ -3247,27 +3655,107 @@ export function GomoWizardWorkspace({
           {step === 'preview3d' && (
             <>
               <div className="gomo-wiz-desc">
-                Esquerdo: girar · Direito: mover · Roda: zoom. As linhas laranjas mostram os cortes dos cones.
+                Esquerdo: girar · Direito: mover · Roda: zoom.
+                {isLeque && fanArtwork
+                  ? ' Confira a arte do leque aplicada em toda a volta do balão 3D.'
+                  : ' As linhas laranjas mostram os cortes dos cones.'}
               </div>
 
               <div className="gomo-wiz-field">
-                <label>Visualização</label>
-                <select value={style3dId} onChange={(e) => setStyle3dId(e.target.value)}>
-                  {STYLES_3D.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
+                <label>Projeção da câmera</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                  <button
+                    type="button"
+                    className={`gomo-wiz-method-btn ${camera3dMode === 'perspective' ? 'active' : ''}`}
+                    onClick={() => setCamera3dMode('perspective')}
+                  >
+                    Cheio (Persp.)
+                  </button>
+                  <button
+                    type="button"
+                    className={`gomo-wiz-method-btn ${camera3dMode === 'orthographic' ? 'active' : ''}`}
+                    onClick={() => setCamera3dMode('orthographic')}
+                  >
+                    Silhueta (Orto)
+                  </button>
+                </div>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', color: '#cbd5e1', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={show3dTacoGrid}
-                  onChange={(e) => setShow3dTacoGrid(e.target.checked)}
-                />
-                Mostrar grade dos tacos no 3D
-              </label>
+
+              {isLeque && fanArtwork ? (
+                <div className="gomo-wiz-card" style={{ gap: 8 }}>
+                  <span className="gomo-wiz-card-title" style={{ margin: 0 }}>
+                    Camadas da arte no balão 3D
+                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {(
+                      [
+                        { id: 'color', label: 'Cores da arte', icon: Palette },
+                        { id: 'outline', label: 'Contornos da arte', icon: PenTool },
+                        { id: 'both', label: 'Cores + contornos', icon: Layers },
+                      ] as const
+                    ).map(({ id, label, icon: Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`gomo-wiz-method-btn ${fanArtViewMode === id ? 'active' : ''}`}
+                        style={{ display: 'flex', alignItems: 'center', gap: 7, justifyContent: 'flex-start', padding: '7px 10px' }}
+                        onClick={() => setFanArtViewMode(id)}
+                      >
+                        <Icon size={14} />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="gomo-wiz-field">
+                  <label>Visualização</label>
+                  <select value={style3dId} onChange={(e) => setStyle3dId(e.target.value)}>
+                    {STYLES_3D.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', color: '#cbd5e1', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={show3dGores}
+                    onChange={(e) => setShow3dGores(e.target.checked)}
+                  />
+                  Mostrar linhas dos gomos
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', color: '#cbd5e1', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={show3dCones}
+                    onChange={(e) => setShow3dCones(e.target.checked)}
+                  />
+                  Mostrar linhas dos cones
+                </label>
+                {!taqSettings.smooth && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', color: '#cbd5e1', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={show3dTacoGrid}
+                      onChange={(e) => setShow3dTacoGrid(e.target.checked)}
+                    />
+                    Mostrar grade dos tacos no 3D
+                  </label>
+                )}
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.78rem', color: '#cbd5e1', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={spin3d}
+                    onChange={(e) => setSpin3d(e.target.checked)}
+                  />
+                  Girar lentamente
+                </label>
+              </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '42px 1fr 42px', gap: 6 }}>
                 <button type="button" className="gomo-wiz-btn" onClick={() => adjust3dZoom(1.2)}>
@@ -3842,27 +4330,43 @@ export function GomoWizardWorkspace({
               {step === 'conference' && 'Gomo e silhueta'}
               {step === 'tacos' && (taqSettings.smooth ? 'Gomo sem taqueamento' : 'Gomo taqueado')}
               {step === 'cones' && (printByModules ? 'Divisão dos módulos' : 'Divisão dos cones')}
-              {step === 'fan' && 'Montagem do leque'}
-              {step === 'preview3d' && 'Molde 3D'}
+              {step === 'fan' && (isLequeLiso ? 'Arte & Montagem do leque' : 'Montagem do leque')}
+              {step === 'preview3d' && (isLeque && fanArtwork ? 'Balão 3D com a arte do leque' : 'Molde 3D')}
               {step === 'print' && (isLeque ? 'Prévia de impressão do leque' : 'Prévia de impressão (Escala 1:1)')}
             </span>
 
-            {(step === 'conference' || step === 'tacos' || step === 'cones' || step === 'fan' || step === 'print') && (
-              <div style={{ display: 'flex', gap: 6 }}>
-                {!(step === 'fan' || (step === 'print' && isLeque)) && (
-                  <button
-                    type="button"
-                    className="gomo-wiz-btn"
-                    style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                    onClick={() =>
-                      step === 'tacos'
+            {(step === 'conference' ||
+              step === 'tacos' ||
+              step === 'cones' ||
+              step === 'fan' ||
+              step === 'print') && (
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="gomo-wiz-btn"
+                  style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                  onClick={() =>
+                    step === 'fan' || (step === 'print' && isLeque)
+                      ? lequeCanvasRef.current?.zoomBy(1 / 1.25)
+                      : step === 'tacos'
                         ? tacoCanvasRef.current?.zoomBy(1.28)
                         : panZoomRef.current?.zoomBy(1.28)
-                    }
-                    title="Afastar"
-                  >
-                    <ZoomOut size={13} />
-                  </button>
+                  }
+                  title="Afastar"
+                >
+                  <ZoomOut size={13} />
+                </button>
+                {(step === 'fan' || (step === 'print' && isLeque)) && (
+                  <input
+                    type="range"
+                    min={50}
+                    max={600}
+                    step={10}
+                    value={Math.max(50, Math.min(600, lequeZoomPct))}
+                    onChange={(e) => lequeCanvasRef.current?.setZoomPct(Number(e.target.value))}
+                    title={`Zoom do leque (${lequeZoomPct}%)`}
+                    style={{ width: 92, accentColor: '#f59e0b' }}
+                  />
                 )}
                 <button
                   type="button"
@@ -3876,23 +4380,24 @@ export function GomoWizardWorkspace({
                         : panZoomRef.current?.reset()
                   }
                 >
-                  <Maximize2 size={13} /> Enquadrar
+                  <Maximize2 size={13} />{' '}
+                  {step === 'fan' || (step === 'print' && isLeque) ? `${lequeZoomPct}% · Enquadrar` : 'Enquadrar'}
                 </button>
-                {!(step === 'fan' || (step === 'print' && isLeque)) && (
-                  <button
-                    type="button"
-                    className="gomo-wiz-btn"
-                    style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                    onClick={() =>
-                      step === 'tacos'
+                <button
+                  type="button"
+                  className="gomo-wiz-btn"
+                  style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                  onClick={() =>
+                    step === 'fan' || (step === 'print' && isLeque)
+                      ? lequeCanvasRef.current?.zoomBy(1.25)
+                      : step === 'tacos'
                         ? tacoCanvasRef.current?.zoomBy(0.78)
                         : panZoomRef.current?.zoomBy(0.78)
-                    }
-                    title="Aproximar"
-                  >
-                    <ZoomIn size={13} />
-                  </button>
-                )}
+                  }
+                  title="Aproximar"
+                >
+                  <ZoomIn size={13} />
+                </button>
               </div>
             )}
           </div>
@@ -4191,7 +4696,7 @@ export function GomoWizardWorkspace({
             </div>
           )}
 
-          {/* STEP 4 VIEWPORT: CONES DIAGRAM (Exploded taqueado gomo cones + silhouette) */}
+          {/* STEP 4 VIEWPORT: CONES DIAGRAM (Exploded silhouette with cone divisions) */}
           {step === 'cones' && (
             <div className="gomo-wiz-canvas-stage" style={{ padding: 0, overflow: 'hidden' }}>
               {(() => {
@@ -4501,6 +5006,7 @@ export function GomoWizardWorkspace({
                 smooth={taqSettings.smooth}
                 layout={lequeLayout}
                 artwork={fanArtwork}
+                onZoomPctChange={setLequeZoomPct}
               />
             </div>
           )}
@@ -4549,6 +5055,7 @@ export function GomoWizardWorkspace({
                 real1to1Plan={lequeReal1to1Plan}
                 watermarkUrl={activeWatermarkUrl}
                 artwork={fanArtwork}
+                onZoomPctChange={setLequeZoomPct}
               />
             </div>
           )}
@@ -5284,7 +5791,7 @@ export function GomoWizardWorkspace({
                 style={{ flex: 1 }}
                 onClick={() => {
                   setConfirmMeasuresOpen(false);
-                  setStep(isLeque ? 'tacos' : 'conference');
+                  setStep(isLequeLiso ? 'cones' : isLeque ? 'tacos' : 'conference');
                 }}
               >
                 <CheckCircle2 size={15} />
@@ -5344,6 +5851,68 @@ export function GomoWizardWorkspace({
           onClose={() => setReadyAlignOpen(false)}
         />
       )}
+
+      <LequeVectorStudioModal
+        open={vectorStudioOpen}
+        originalSrc={fanArtworkSrc}
+        processedSrc={fanArtworkProcessedSrc}
+        vectorizing={vectorizingArtwork}
+        subtoneCleanup={fanSubtoneCleanup}
+        viewMode={fanArtViewMode}
+        colorCount={fanArtworkColorCount}
+        smoothness={fanArtworkSmooth}
+        outlineWidth={fanArtworkOutlineWidth}
+        palette={fanArtworkPalette}
+        colorOverrides={fanArtworkColorOverrides}
+        vectorPathsCount={fanArtworkVectorPaths.length}
+        consumingCredit={consumingArtworkCredit}
+        creditError={fanArtworkCreditError}
+        onUploadSingleFile={handleSelectFanArtworkFile}
+        onApplyMergedDataUrl={handleApplyMergedFanDataUrl}
+        onChangeSubtoneCleanup={(lvl) => {
+          setFanArtworkVectorize(true);
+          setFanSubtoneCleanup(lvl);
+        }}
+        onChangeViewMode={setFanArtViewMode}
+        onChangeColorCount={setFanArtworkColorCount}
+        onChangeSmoothness={setFanArtworkSmooth}
+        onChangeOutlineWidth={setFanArtworkOutlineWidth}
+        onChangeColorOverrides={setFanArtworkColorOverrides}
+        onClose={() => setVectorStudioOpen(false)}
+        onReviewCones={
+          coneCount >= 2
+            ? () => {
+                setConferirConesOpen(true);
+              }
+            : undefined
+        }
+        onApplyToMold={() => {
+          setFanArtworkVectorize(true);
+          if (fanRepeatPattern !== 'full') setFanArtworkRepeat(true);
+          setVectorStudioOpen(false);
+        }}
+      />
+
+      <LequeConferirConesModal
+        open={conferirConesOpen}
+        imageSrc={fanArtworkSrc}
+        geom={geom}
+        coneHeights={coneHeights}
+        partsPerCone={partsPerCone}
+        onUploadImage={(f) => void handleSelectFanArtworkFile(f)}
+        onConfirm={({ coneHeights: nextHeights, partsPerCone: nextParts, rotatedImageDataUrl }) => {
+          setConeCount(nextHeights.length);
+          setConeHeights(nextHeights);
+          setConeLocks(nextHeights.map(() => false));
+          setPartsPerCone(Math.max(1, Math.min(geom.gomos, nextParts)));
+          if (rotatedImageDataUrl) {
+            setFanArtworkSrc(rotatedImageDataUrl);
+            setFanArtworkColorOverrides({});
+          }
+          setConferirConesOpen(false);
+        }}
+        onClose={() => setConferirConesOpen(false)}
+      />
 
       <LogoCreditsModal
         open={logoCreditsModalOpen}

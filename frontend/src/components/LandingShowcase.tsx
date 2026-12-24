@@ -196,7 +196,7 @@ const LANDING_MODULES: LandingModule[] = [
     icon: PenTool,
     steps: [
       { title: '1 · Medidas', detail: 'Defina o comprimento do gomo, quantidade de gomos e bainha lateral.' },
-      { title: '2 · Taqueamento', detail: 'Escolha entre Leque Taqueado ou Leque Liso (apenas risco).' },
+      { title: '2 · Taqueamento', detail: 'Escolha entre Leque Taqueado ou Leque Riscado (apenas risco).' },
       { title: '3 · Cones', detail: 'Ajuste a quantidade e a altura de cada cone do leque.' },
       { title: '4 · Leque + Arte nos Gomos', detail: 'Alterne entre Leque Real ou Leque Reto, ajuste partes por cone e insira Imagem normal ou Leque pronto (tudo em 1 imagem ou cones separados com grade livre curva).' },
       { title: '5 · Impressão', detail: 'Vetorize (2 a 16 cores), ative Apenas traços (risco p/ plotter), escolha Folha (A0–A4) ou Escala Real 1:1 por gomo, marca d’água e PDF/E-mail.' },

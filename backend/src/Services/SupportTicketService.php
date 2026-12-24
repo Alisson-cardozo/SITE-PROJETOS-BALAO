@@ -288,8 +288,11 @@ final class SupportTicketService
             throw new RuntimeException('Chamado não encontrado.');
         }
 
-        // Se o chamado estava concluido e o cliente respondeu, reabre para na_fila
-        $nextStatus = $ticket['status'] === 'concluido' ? 'na_fila' : (string) $ticket['status'];
+        if ($ticket['status'] === 'concluido') {
+            throw new RuntimeException('Este chamado foi finalizado pelo suporte e não aceita novas mensagens. Abra um novo chamado se precisar de ajuda.');
+        }
+
+        $nextStatus = (string) $ticket['status'];
 
         $pdo->prepare("
             INSERT INTO support_ticket_messages (ticket_id, sender_user_id, sender_role, message)

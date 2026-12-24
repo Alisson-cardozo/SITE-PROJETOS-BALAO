@@ -10,10 +10,42 @@ import {
   getBiscoitoLateralBandBounds,
   getCestoPointTipRatio,
   getEffectivePolarSides,
+  getSquareSurfaceCanvasSize,
   renderGaiolaPratoSurface,
   strokeToPolylines,
 } from './gaiolaPratoEngine';
 import { drawPdfWatermark, hexToRgb } from './pdfDrawHelpers';
+
+/** Renderiza uma superficie quadrada (lateral do biscoito ou cesto) na proporcao real e recorta exatamente a margem externa (3%) para encaixe continuo sem fenda. */
+function renderCroppedSquareTileCanvas(
+  surface: 'gaiola_side' | 'cesto_cup',
+  designState: GaiolaPratoState,
+  widthPx: number,
+  options?: { omitGridHelpers?: boolean; transparentOutside?: boolean }
+): HTMLCanvasElement {
+  const { widthPx: sqW, heightPx: sqH } = getSquareSurfaceCanvasSize(designState, surface, widthPx);
+  const rawCanvas = document.createElement('canvas');
+  renderGaiolaPratoSurface(rawCanvas, surface, designState, sqW, {
+    heightPx: sqH,
+    omitGridHelpers: options?.omitGridHelpers ?? true,
+    omitOuterTileBorder: true,
+    transparentOutside: options?.transparentOutside,
+  });
+  const padX = Math.ceil(sqW * 0.03) + 1;
+  const padY = Math.ceil(sqH * 0.03) + 1;
+  const cropW = Math.max(8, sqW - padX * 2);
+  const cropH = Math.max(8, sqH - padY * 2);
+  const out = document.createElement('canvas');
+  out.width = cropW;
+  out.height = cropH;
+  const ctx = out.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(rawCanvas, padX, padY, cropW, cropH, 0, 0, cropW, cropH);
+  }
+  return out;
+}
 
 export interface BiscoitoPdfOptions {
   nome: string;
@@ -366,7 +398,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
   const bainhaCm = Math.max(0, options.bainhaCm ?? 1);
   const bordaCm = (dExtCm - dBocaCm) / 2;
   const designState = options.designState ?? null;
-  const biscoitoRepeats = Math.max(2, designState?.biscoitoConfig?.biscoitoRepeats ?? 8);
+  const biscoitoRepeats = Math.max(1, designState?.biscoitoConfig?.biscoitoRepeats ?? 8);
 
   const mCm = 2.2;
   const rExtCm = dExtCm / 2;
@@ -621,13 +653,13 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
         }
       }
     } else {
-      const tileImg = !designState.vectorOnly || bandBounds.is3DCutout ? document.createElement('canvas') : null;
-      if (tileImg) {
-        renderGaiolaPratoSurface(tileImg, 'gaiola_side', designState, bandBounds.is3DCutout ? 768 : 600, {
-          omitGridHelpers: true,
-          transparentOutside: bandBounds.is3DCutout,
-        });
-      }
+      const tileImg =
+        !designState.vectorOnly || bandBounds.is3DCutout
+          ? renderCroppedSquareTileCanvas('gaiola_side', designState, bandBounds.is3DCutout ? 768 : 600, {
+              omitGridHelpers: true,
+              transparentOutside: bandBounds.is3DCutout,
+            })
+          : null;
       for (let s = 0; s < biscoitoRepeats; s += 1) {
         const tx = r3x + s * tileW;
         if (tileImg) {
@@ -759,8 +791,7 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
     const u1y = 2.8 + bainhaCm;
     if (designState && hasSideDraw) {
       if (!designState.vectorOnly) {
-        const uImg = document.createElement('canvas');
-        renderGaiolaPratoSurface(uImg, 'gaiola_side', designState, 600, { omitGridHelpers: true });
+        const uImg = renderCroppedSquareTileCanvas('gaiola_side', designState, 600, { omitGridHelpers: true });
         doc.addImage(uImg.toDataURL('image/png'), 'PNG', u1x, u1y, tileW, hCm);
       }
       for (const stroke of designState.sideStrokes) {
@@ -1189,10 +1220,9 @@ export function buildBiscoitoProjetoSheetPdf(
         curY
       );
     } else if (designState) {
-      const reps = Math.max(2, bCfg?.biscoitoRepeats ?? 8);
+      const reps = Math.max(1, bCfg?.biscoitoRepeats ?? 8);
       const tileW = usableW / reps;
-      const tileCanvas = document.createElement('canvas');
-      renderGaiolaPratoSurface(tileCanvas, 'gaiola_side', designState, 400);
+      const tileCanvas = renderCroppedSquareTileCanvas('gaiola_side', designState, 480, { omitGridHelpers: true });
       const dataUrl = tileCanvas.toDataURL('image/png');
       for (let i = 0; i < reps; i += 1) {
         doc.addImage(dataUrl, 'PNG', margin + i * tileW, curY, tileW, Math.min(sideH, tileW * 1.1));
@@ -1312,7 +1342,7 @@ export function buildBiscoitoMoldeTaqueadoPdf(options: BiscoitoPdfOptions): Blob
   const dBocaCm = Math.max(0.5, options.diametroBocaCm);
   const hCm = Math.max(0.5, options.alturaBiscoitoCm);
   const pCm = Math.max(1, options.perimetroBiscoitoCm);
-  const biscoitoRepeats = Math.max(2, bCfg?.biscoitoRepeats ?? 8);
+  const biscoitoRepeats = Math.max(1, bCfg?.biscoitoRepeats ?? 8);
 
   let doc: jsPDF | null = null;
   const ensureDocPage = (w: number, h: number): jsPDF => {

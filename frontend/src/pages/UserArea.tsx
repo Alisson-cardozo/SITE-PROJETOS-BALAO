@@ -44,6 +44,7 @@ const PainelWorkspace = lazy(() => import('./PainelWorkspace').then((m) => ({ de
 const PrestadorServicoPage = lazy(() => import('./PrestadorServicoPage').then((m) => ({ default: m.PrestadorServicoPage })));
 const ReduzirImagemPage = lazy(() => import('./ReduzirImagemPage').then((m) => ({ default: m.ReduzirImagemPage })));
 const SejaAfiliadoPage = lazy(() => import('./SejaAfiliadoPage').then((m) => ({ default: m.SejaAfiliadoPage })));
+const ClientNotificacoesPage = lazy(() => import('./ClientNotificacoesPage').then((m) => ({ default: m.ClientNotificacoesPage })));
 const SuportePage = lazy(() => import('./SuportePage').then((m) => ({ default: m.SuportePage })));
 const UserSettingsPage = lazy(() => import('./UserSettingsPage').then((m) => ({ default: m.UserSettingsPage })));
 
@@ -65,6 +66,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   const { user, token, logout } = useAuth();
   const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
   const [pendingComm, setPendingComm] = useState<Comunicado | null>(null);
+  const [clientUnreadComunicados, setClientUnreadComunicados] = useState<number>(0);
   const [adminUnreadNotifs, setAdminUnreadNotifs] = useState<number>(0);
   const [adminUnreadSupport, setAdminUnreadSupport] = useState<number>(0);
   const [supportAlertNotif, setSupportAlertNotif] = useState<Notificacao | null>(null);
@@ -119,6 +121,9 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       api
         .getPendingComunicado(token)
         .then((res) => {
+          if (typeof res.unread_count === 'number') {
+            setClientUnreadComunicados(res.unread_count);
+          }
           if (res.data) {
             setPendingComm(res.data);
           }
@@ -141,7 +146,9 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     loadPendingComunicado();
     const pollId = window.setInterval(loadPendingComunicado, 30000);
     const onFocus = () => loadPendingComunicado();
+    const onClientNotifsUpdated = () => loadPendingComunicado();
     window.addEventListener('focus', onFocus);
+    window.addEventListener('client-notifs-updated', onClientNotifsUpdated);
 
     const onSwMessage = (event: MessageEvent) => {
       const msg = event.data as { type?: string; payload?: { data?: Record<string, unknown>; title?: string; body?: string }; data?: Record<string, unknown> } | null;
@@ -168,6 +175,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     return () => {
       window.clearInterval(pollId);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('client-notifs-updated', onClientNotifsUpdated);
       navigator.serviceWorker?.removeEventListener('message', onSwMessage);
     };
   }, [token]);
@@ -183,8 +191,10 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       return;
     }
     try {
-      await api.markComunicadoAsRead(pendingComm.id, token);
+      await api.markComunicadoAsRead(pendingComm.id, token, true);
       setPendingComm(null);
+      setClientUnreadComunicados((prev) => Math.max(0, prev - 1));
+      window.dispatchEvent(new CustomEvent('client-notifs-updated'));
     } catch {
       setPendingComm(null);
     }
@@ -210,10 +220,14 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
 
   const navGroups = useMemo(
     () => {
-      // Sem plano pago: menu mostra "Solicitar Acesso" + "Seja um prestador de servico" + "Seja Afiliado" + "Suporte" + conta.
+      // Sem plano pago: menu mostra "Solicitar Acesso" + "Seja um prestador de servico" + "Seja Afiliado" + "Notificacoes" + "Suporte" + conta.
       if (locked) {
         const freeTabs = visibleMainNavItems.filter(
-          (item) => item.id === 'prestador-servico' || item.id === 'seja-afiliado' || item.id === 'suporte'
+          (item) =>
+            item.id === 'prestador-servico' ||
+            item.id === 'seja-afiliado' ||
+            item.id === 'notificacoes' ||
+            item.id === 'suporte'
         );
         const unlockedGroup = [solicitarAcessoNavItem, ...freeTabs];
         return [unlockedGroup, visibleAccountNavItems];
@@ -419,6 +433,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     activeId !== 'solicitar-acesso' &&
     activeId !== 'prestador-servico' &&
     activeId !== 'seja-afiliado' &&
+    activeId !== 'notificacoes' &&
     activeId !== 'suporte' &&
     activeId !== 'configuracoes' &&
     activeId !== 'baixar-app' &&
@@ -463,6 +478,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       socialLinks={systemSettings}
       adminUnreadNotifs={adminUnreadNotifs}
       adminUnreadSupport={adminUnreadSupport}
+      clientUnreadComunicados={clientUnreadComunicados}
     >
       <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center', color: '#94a3b8' }}>Carregando…</div>}>
       {blocked ? (
@@ -532,6 +548,13 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         <PrestadorServicoPage />
       ) : activeId === 'seja-afiliado' ? (
         <SejaAfiliadoPage />
+      ) : activeId === 'notificacoes' ? (
+        <ClientNotificacoesPage
+          onUseCoupon={(codigo) => {
+            setInitialCupomCode(codigo.trim().toUpperCase());
+            setActiveId('solicitar-acesso');
+          }}
+        />
       ) : activeId === 'suporte' ? (
         <SuportePage />
       ) : activeId === 'baixar-app' ? (
@@ -733,7 +756,12 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     {pendingComm && (
       <ComunicadoPopupModal
         comunicado={pendingComm}
+        unreadCount={clientUnreadComunicados}
         onClose={() => void handleCloseComunicado()}
+        onOpenAllNotifications={() => {
+          void handleCloseComunicado();
+          handleSelect('notificacoes');
+        }}
         onUseCoupon={(codigo) => {
           void handleCloseComunicado();
           setInitialCupomCode(codigo.trim().toUpperCase());

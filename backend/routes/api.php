@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Core\Request;
 use App\Core\Response;
 use App\Http\Controllers\Api\AdminDashboardController;
+use App\Http\Controllers\Api\AdminStorageController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AffiliateController;
 use App\Http\Controllers\Api\AuthController;
@@ -138,6 +139,10 @@ $router->add('POST', '/api/auth/email-verification/confirm', [EmailVerificationC
 
 // Administracao — restrito a usuarios com role 'admin'.
 $router->add('GET', '/api/admin/dashboard', [AdminDashboardController::class, 'index'], $adminOnly);
+$router->add('GET', '/api/admin/storage', [AdminStorageController::class, 'overview'], $adminOnly);
+$router->add('POST', '/api/admin/storage/delete-files', [AdminStorageController::class, 'deleteFiles'], $adminOnly);
+$router->add('POST', '/api/admin/storage/delete-db-items', [AdminStorageController::class, 'deleteDbItems'], $adminOnly);
+$router->add('POST', '/api/admin/storage/cleanup', [AdminStorageController::class, 'cleanup'], $adminOnly);
 $router->add('GET', '/api/admin/users', [AdminUserController::class, 'index'], $adminOnly);
 $router->add('PUT', '/api/admin/users/{id}/status', [AdminUserController::class, 'updateStatus'], $adminOnly);
 $router->add('PUT', '/api/admin/users/{id}/grant-access', [AdminUserController::class, 'grantAccess'], $adminOnly);
@@ -349,6 +354,8 @@ $router->add('GET', '/api/admin/comunicados', [ComunicadoController::class, 'ind
 $router->add('GET', '/api/admin/comunicados/audience-counts', [ComunicadoController::class, 'audienceCounts'], $adminOnly);
 $router->add('POST', '/api/admin/comunicados', [ComunicadoController::class, 'store'], $adminOnly);
 $router->add('GET', '/api/comunicados/pending', [ComunicadoController::class, 'getPending'], $auth);
+$router->add('GET', '/api/comunicados/me', [ComunicadoController::class, 'listForUser'], $auth);
+$router->add('POST', '/api/comunicados/read-all', [ComunicadoController::class, 'markAllAsReadForUser'], $auth);
 $router->add('POST', '/api/comunicados/{id}/read', [ComunicadoController::class, 'markAsRead'], $auth);
 $router->add('GET', '/api/public/comunicados/latest', [ComunicadoController::class, 'latestPublic']);
 $router->add('GET', '/api/public/comunicados/{id}', [ComunicadoController::class, 'showPublic']);

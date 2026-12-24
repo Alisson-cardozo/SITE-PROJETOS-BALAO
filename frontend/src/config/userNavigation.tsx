@@ -10,6 +10,7 @@ import {
   Flag,
   Gift,
   Hammer,
+  HardDrive,
   Headphones,
   Hexagon,
   ImageDown,
@@ -145,6 +146,12 @@ export const mainNavItems: NavItem[] = [
     description: 'Indique clientes com seu link e ganhe comissão na ativação de planos.',
   },
   {
+    id: 'notificacoes',
+    label: 'Notificações',
+    icon: Bell,
+    description: 'Veja todos os comunicados, novidades e cupons enviados para você.',
+  },
+  {
     id: 'suporte',
     label: 'Suporte',
     icon: Headphones,
@@ -226,7 +233,13 @@ export const adminNavItems: NavItem[] = [
     id: 'admin-suporte',
     label: 'Suporte (Chamados)',
     icon: Headphones,
-    description: 'Fila de chamados dos clientes: responda e atualize para Em andamento ou Concluído.',
+    description: 'Fila de chamados dos clientes: responda e atualize para Em andamento ou Finalizado.',
+  },
+  {
+    id: 'admin-armazenamento',
+    label: 'Armazenamento (VPS)',
+    icon: HardDrive,
+    description: 'Veja espaço em disco da VPS, imagens enviadas e apague arquivos sem uso ou antigos.',
   },
 ];
 

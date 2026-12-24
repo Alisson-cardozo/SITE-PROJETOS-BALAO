@@ -18,6 +18,7 @@ interface AppShellProps {
   socialLinks?: SystemSettings | null;
   adminUnreadNotifs?: number;
   adminUnreadSupport?: number;
+  clientUnreadComunicados?: number;
   children: ReactNode;
 }
 
@@ -62,7 +63,7 @@ function findOpenParentId(navGroups: NavItem[][], activeId: string): string | nu
   return null;
 }
 
-export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, adminUnreadNotifs = 0, adminUnreadSupport = 0, children }: AppShellProps) {
+export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, adminUnreadNotifs = 0, adminUnreadSupport = 0, clientUnreadComunicados = 0, children }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_STORAGE_KEY) === '1');
   const [openIds, setOpenIds] = useState<Set<string>>(() => {
@@ -179,6 +180,7 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
       id === 'solicitar-acesso' ||
       id === 'prestador-servico' ||
       id === 'seja-afiliado' ||
+      id === 'notificacoes' ||
       id === 'suporte' ||
       id === 'configuracoes' ||
       id === 'baixar-app'
@@ -430,6 +432,23 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
             <button
               type="button"
               className="topbar-chip-btn"
+              onClick={() => handleSelect('notificacoes')}
+              title="Ver todos os comunicados e notificações enviados para você"
+              style={{
+                background: clientUnreadComunicados > 0 ? 'rgba(56, 189, 248, 0.18)' : 'rgba(15, 23, 42, 0.65)',
+                border: clientUnreadComunicados > 0 ? '1px solid rgba(56, 189, 248, 0.55)' : '1px solid #263349',
+                color: clientUnreadComunicados > 0 ? '#bae6fd' : '#cbd5e1',
+              }}
+            >
+              <Bell size={14} />
+              <span>{clientUnreadComunicados > 0 ? `Notificações (${clientUnreadComunicados})` : 'Notificações'}</span>
+            </button>
+          )}
+
+          {!planInfo.isAdmin && (
+            <button
+              type="button"
+              className="topbar-chip-btn"
               onClick={() => handleSelect('solicitar-acesso')}
               title="Ver ou renovar sua assinatura"
               style={{
@@ -520,7 +539,9 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
                     ? adminUnreadNotifs
                     : user.role === 'admin' && item.id === 'admin-suporte'
                       ? adminUnreadSupport
-                      : 0;
+                      : item.id === 'notificacoes'
+                        ? clientUnreadComunicados
+                        : 0;
                 return (
                   <button
                     key={item.id}
@@ -540,7 +561,7 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
                           height: 20,
                           padding: '0 6px',
                           borderRadius: '999px',
-                          background: item.id === 'admin-suporte' ? '#0284c7' : '#d97706',
+                          background: item.id === 'admin-suporte' || item.id === 'notificacoes' ? '#0284c7' : '#d97706',
                           color: '#fff',
                           fontSize: '11px',
                           fontWeight: 800,

@@ -83,6 +83,9 @@ export function createDefaultSurfaceUrlOverlay(sourceUrl = ''): SurfaceUrlOverla
     contourWidth: 5,
     crop: { top: 0, right: 0, bottom: 0, left: 0 },
     scale: 1,
+    scaleX: 1,
+    scaleY: 1,
+    fitMode: 'free',
     offsetX: 0,
     offsetY: 0,
     rotationDeg: 0,
@@ -447,22 +450,35 @@ export function getSurfaceOverlayDrawBox(
   const aspect = entry?.aspectRatio || ov.aspectRatio || 1;
   const usableW = widthPx * (1 - padRatio * 2);
   const usableH = heightPx * (1 - padRatio * 2);
-  const scale = Math.max(0.1, Math.min(4, ov.scale || 1));
+  const scale = Math.max(0.1, Math.min(6, ov.scale || 1));
+  const scaleX = Math.max(0.15, Math.min(6, ov.scaleX ?? 1));
+  const scaleY = Math.max(0.15, Math.min(6, ov.scaleY ?? 1));
 
-  // Ajusta mantendo proporcao real da imagem dentro da superficie (sem esmagar!)
-  const minDim = Math.min(usableW, usableH);
-  let drawW = minDim * scale;
-  let drawH = drawW / Math.max(0.1, aspect);
-  if (drawH > usableH * scale && aspect < 1) {
-    drawH = usableH * scale;
-    drawW = drawH * aspect;
-  }
-  if (surface === 'prato' || surface === 'gaiola_hat') {
-    if (Math.max(drawW, drawH) < minDim * scale * 0.92) {
-      const k = (minDim * scale) / Math.max(drawW, drawH);
-      drawW *= k;
-      drawH *= k;
+  let drawW: number;
+  let drawH: number;
+
+  if (ov.fitMode === 'fill') {
+    // Preenche 100% da largura e altura da superficie (ex: contorno inteiro do biscoito)
+    drawW = usableW * scale * scaleX;
+    drawH = usableH * scale * scaleY;
+  } else {
+    // Ajusta mantendo proporcao real da imagem dentro da superficie, com estique opcional em X/Y
+    const minDim = Math.min(usableW, usableH);
+    drawW = minDim * scale;
+    drawH = drawW / Math.max(0.1, aspect);
+    if (drawH > usableH * scale && aspect < 1) {
+      drawH = usableH * scale;
+      drawW = drawH * aspect;
     }
+    if (surface === 'prato' || surface === 'gaiola_hat') {
+      if (Math.max(drawW, drawH) < minDim * scale * 0.92) {
+        const k = (minDim * scale) / Math.max(drawW, drawH);
+        drawW *= k;
+        drawH *= k;
+      }
+    }
+    drawW *= scaleX;
+    drawH *= scaleY;
   }
 
   const cx = widthPx * 0.5 + (ov.offsetX || 0) * (usableW * 0.5);
@@ -493,13 +509,29 @@ export function drawSurfaceUrlOverlay(
   if (!box) return false;
 
   ctx.save();
+  if (surface === 'gaiola_side' || surface === 'cesto_cup') {
+    // Recorta estritamente dentro da area util da faixa para nao vazar na margem externa
+    const padX = widthPx * padRatio;
+    const padY = heightPx * padRatio;
+    ctx.beginPath();
+    ctx.rect(padX, padY, widthPx - padX * 2, heightPx - padY * 2);
+    ctx.clip();
+  }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.translate(box.cx, box.cy);
   if (box.rotationRad) {
     ctx.rotate(box.rotationRad);
   }
-  ctx.drawImage(entry.img, -box.drawW / 2, -box.drawH / 2, box.drawW, box.drawH);
+  // Em modo fill sem rotacao, adiciona sangria de 2px (recortada pelo clip) para eliminar qualquer fenda subpixel na emenda 3D
+  const bleed = ov.fitMode === 'fill' && !box.rotationRad ? 2 : 0;
+  ctx.drawImage(
+    entry.img,
+    -(box.drawW + bleed) / 2,
+    -(box.drawH + bleed) / 2,
+    box.drawW + bleed,
+    box.drawH + bleed
+  );
   ctx.restore();
   return true;
 }
@@ -556,7 +588,7 @@ export function drawOverlayTransformGizmo(
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // 4 cantos para aumentar/diminuir
+    // 4 cantos para aumentar/diminuir proporcionalmente
     const corners: Array<[string, number, number]> = [
       ['scale_nw', -hw, -hh],
       ['scale_ne', hw, -hh],
@@ -570,6 +602,21 @@ export function drawOverlayTransformGizmo(
       ctx.fillRect(cx - 5.5, cy - 5.5, 11, 11);
       ctx.strokeRect(cx - 5.5, cy - 5.5, 11, 11);
     }
+
+    // 4 alcas laterais verdes para esticar altura ou largura de forma independente
+    const sideHandles: Array<[string, number, number, number, number]> = [
+      ['scale_n', -13, -hh - 3.5, 26, 7],
+      ['scale_s', -13, hh - 3.5, 26, 7],
+      ['scale_w', -hw - 3.5, -13, 7, 26],
+      ['scale_e', hw - 3.5, -13, 7, 26],
+    ];
+    for (const [id, x, y, w, h] of sideHandles) {
+      ctx.fillStyle = activeHandle === id ? '#fbbf24' : '#10b981';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+    }
   }
 
   ctx.restore();
@@ -582,6 +629,10 @@ export type OverlayHandleHit =
   | 'scale_ne'
   | 'scale_se'
   | 'scale_sw'
+  | 'scale_n'
+  | 'scale_s'
+  | 'scale_e'
+  | 'scale_w'
   | 'crop_top'
   | 'crop_right'
   | 'crop_bottom'
@@ -616,6 +667,10 @@ export function hitTestOverlayHandle(
   if (Math.hypot(lx - hw, ly + hh) <= 13) return 'scale_ne';
   if (Math.hypot(lx - hw, ly - hh) <= 13) return 'scale_se';
   if (Math.hypot(lx + hw, ly - hh) <= 13) return 'scale_sw';
+  if (Math.abs(lx) <= 18 && Math.abs(ly + hh) <= 11) return 'scale_n';
+  if (Math.abs(lx) <= 18 && Math.abs(ly - hh) <= 11) return 'scale_s';
+  if (Math.abs(ly) <= 18 && Math.abs(lx + hw) <= 11) return 'scale_w';
+  if (Math.abs(ly) <= 18 && Math.abs(lx - hw) <= 11) return 'scale_e';
   if (Math.abs(lx) <= hw + 4 && Math.abs(ly) <= hh + 4) return 'move';
   return null;
 }
@@ -644,6 +699,9 @@ export function sanitizeSurfaceOverlaysForSave(
       contourWidth: Math.max(1, Math.min(20, Number(ov.contourWidth) || 5)),
       crop,
       scale: Number(ov.scale) || 1,
+      scaleX: ov.scaleX !== undefined ? Math.max(0.15, Math.min(6, Number(ov.scaleX) || 1)) : undefined,
+      scaleY: ov.scaleY !== undefined ? Math.max(0.15, Math.min(6, Number(ov.scaleY) || 1)) : undefined,
+      fitMode: ov.fitMode === 'fill' ? 'fill' : undefined,
       offsetX: Number(ov.offsetX) || 0,
       offsetY: Number(ov.offsetY) || 0,
       rotationDeg: Number(ov.rotationDeg) || 0,

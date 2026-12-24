@@ -56,6 +56,8 @@ export interface LequeArtworkConfig {
   offsetYPct: number;
   /** Repeat artwork across remaining gomos around the balloon */
   repeatAround: boolean;
+  /** Repetition mode around the balloon: 'tile' (lado a lado), 'mirror' (espelho alternado), 'full' (corrido 1x) */
+  repeatPattern?: 'tile' | 'mirror' | 'full';
   /** 'rect' = normal rectangular photo/art; 'ready_fan' = 1 ready leque image; 'ready_fan_cones' = separate image per cone */
   fitMode?: 'rect' | 'ready_fan' | 'ready_fan_cones';
   /** Reference 2D LequeLayout used by 'ready_fan' and 'ready_fan_cones' modes */
@@ -827,7 +829,10 @@ export function drawWarpedArtworkInUprightGore(
   const isPerCone = artwork.fitMode === 'ready_fan_cones';
   const span = Math.max(1, Math.round(artwork.goreSpan || 1));
   if (!isPerCone && !artwork.repeatAround && goreZeroIdx >= span) return;
-  const localG = goreZeroIdx % span;
+  const blockIdx = Math.floor(goreZeroIdx / span);
+  const mirrorBlock = artwork.repeatPattern === 'mirror' && blockIdx % 2 === 1;
+  const rawLocalG = goreZeroIdx % span;
+  const localG = mirrorBlock ? span - 1 - rawLocalG : rawLocalG;
 
   if (!isPerCone && !img) return;
   const imgW = Math.max(1, img?.naturalWidth || img?.width || 1);
@@ -841,6 +846,8 @@ export function drawWarpedArtworkInUprightGore(
   const u1 = (localG + 1) / span;
   const srcU0 = 0.5 + (u0 - 0.5) / scaleX - offX;
   const srcU1 = 0.5 + (u1 - 0.5) / scaleX - offX;
+  const xL = (gy: number) => (mirrorBlock ? xRightFn(gy) : xLeftFn(gy));
+  const xR = (gy: number) => (mirrorBlock ? xLeftFn(gy) : xRightFn(gy));
 
   ctx.save();
   // Clip cleanly to the exact net gore silhouette
@@ -889,11 +896,11 @@ export function drawWarpedArtworkInUprightGore(
       const [sTLx, sTLy] = toSrc(gy1, -hw1);
       const [sTRx, sTRy] = toSrc(gy1, hw1);
 
-      const dBLx = xLeftFn(gy0);
-      const dBRx = xRightFn(gy0);
+      const dBLx = xL(gy0);
+      const dBRx = xR(gy0);
       const dBy = yMapFn(gy0);
-      const dTLx = xLeftFn(gy1);
-      const dTRx = xRightFn(gy1);
+      const dTLx = xL(gy1);
+      const dTRx = xR(gy1);
       const dTy = yMapFn(gy1);
 
       drawImageTriangle(ctx, cImg, sTLx, sTLy, sTRx, sTRy, sBRx, sBRy, dTLx, dTy, dTRx, dTy, dBRx, dBy);
@@ -978,11 +985,11 @@ export function drawWarpedArtworkInUprightGore(
       const [sTLx, sTLy] = toSrcUV(gy1, -hw1);
       const [sTRx, sTRy] = toSrcUV(gy1, hw1);
 
-      const dBLx = xLeftFn(gy0);
-      const dBRx = xRightFn(gy0);
+      const dBLx = xL(gy0);
+      const dBRx = xR(gy0);
       const dBy = yMapFn(gy0);
-      const dTLx = xLeftFn(gy1);
-      const dTRx = xRightFn(gy1);
+      const dTLx = xL(gy1);
+      const dTRx = xR(gy1);
       const dTy = yMapFn(gy1);
 
       drawTri(sTLx, sTLy, sTRx, sTRy, sBRx, sBRy, dTLx, dTy, dTRx, dTy, dBRx, dBy);
@@ -1020,9 +1027,9 @@ export function drawWarpedArtworkInUprightGore(
         const lx = (0.5 + (u + offX - 0.5) * scaleX) * span - localG;
         const vGore = 0.5 + (v + offY - 0.5) * scaleY;
         const gy = Math.max(0, Math.min(L, (1 - vGore) * L));
-        const xL = xLeftFn(gy);
-        const xR = xRightFn(gy);
-        const px = xL + lx * (xR - xL);
+        const xLeft = xL(gy);
+        const xRight = xR(gy);
+        const px = xLeft + lx * (xRight - xLeft);
         const py = yMapFn(gy);
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
@@ -1074,17 +1081,35 @@ export function drawWarpedArtworkInUprightGore(
     const dstH = (fracV1 - fracV0) * dH;
 
     if (!img) continue;
-    ctx.drawImage(
-      img,
-      cU0 * imgW,
-      cV0 * imgH,
-      (cU1 - cU0) * imgW,
-      (cV1 - cV0) * imgH,
-      dstX - 0.4,
-      dstY - 0.4,
-      dstW + 0.8,
-      dstH + 0.8
-    );
+    if (mirrorBlock) {
+      ctx.save();
+      ctx.translate(dstX + dstW, dstY);
+      ctx.scale(-1, 1);
+      ctx.drawImage(
+        img,
+        cU0 * imgW,
+        cV0 * imgH,
+        (cU1 - cU0) * imgW,
+        (cV1 - cV0) * imgH,
+        -0.4,
+        -0.4,
+        dstW + 0.8,
+        dstH + 0.8
+      );
+      ctx.restore();
+    } else {
+      ctx.drawImage(
+        img,
+        cU0 * imgW,
+        cV0 * imgH,
+        (cU1 - cU0) * imgW,
+        (cV1 - cV0) * imgH,
+        dstX - 0.4,
+        dstY - 0.4,
+        dstW + 0.8,
+        dstH + 0.8
+      );
+    }
   }
   ctx.restore();
 }
@@ -1107,7 +1132,10 @@ export function drawWarpedArtworkInFanGore(
   const span = Math.max(1, Math.round(artwork.goreSpan || 1));
   const globalG = sector.partIndex * sector.goresInSector + goreInSectorIdx;
   if (!isPerCone && !artwork.repeatAround && globalG >= span) return;
-  const localG = globalG % span;
+  const blockIdx = Math.floor(globalG / span);
+  const mirrorBlock = artwork.repeatPattern === 'mirror' && blockIdx % 2 === 1;
+  const rawLocalG = globalG % span;
+  const localG = mirrorBlock ? span - 1 - rawLocalG : rawLocalG;
 
   if (!isPerCone && !img) return;
   const imgW = Math.max(1, img?.naturalWidth || img?.width || 1);
@@ -1377,10 +1405,10 @@ export function drawWarpedArtworkInFanGore(
 
     const hw0 = halfNetAt(geom, gy0);
     const hw1 = halfNetAt(geom, gy1);
-    const [blx, bly] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, -hw0));
-    const [brx, bry] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, hw0));
-    const [tlx, tly] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, -hw1));
-    const [trx, try_] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, hw1));
+      const [blx, bly] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, mirrorBlock ? hw0 : -hw0));
+      const [brx, bry] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, mirrorBlock ? -hw0 : hw0));
+      const [tlx, tly] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, mirrorBlock ? hw1 : -hw1));
+      const [trx, try_] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, mirrorBlock ? -hw1 : hw1));
 
     const [pTLx, pTLy] = bilerp(fracU0, fracVT, tlx, tly, trx, try_, blx, bly, brx, bry);
     const [pTRx, pTRy] = bilerp(fracU1, fracVT, tlx, tly, trx, try_, blx, bly, brx, bry);
@@ -1435,10 +1463,77 @@ function hexToRgbTuple(hex: string): [number, number, number] {
   ];
 }
 
+export type SubtoneCleanupLevel = 'original' | 'leve' | 'medio' | 'forte';
+
 /**
- * Vectorizes / posterizes an artwork image into `colorCount` crisp flat colors
- * (ideal for papel de seda / silkscreen / plotter cutting), with optional black
- * contour lines between color regions and live per-color hex overrides (or 'transparent').
+ * Merges perceptually very close palette clusters (subtone cleanup, e.g. JPEG shadows & compression noise)
+ * into clean flat silk colors, preserving dominant hues.
+ */
+function mergeCloseSubtones(
+  labels: Int16Array,
+  centroids: Array<[number, number, number]>,
+  freq: Uint32Array,
+  thresholdDist: number
+): { labels: Int16Array; centroids: Array<[number, number, number]>; freq: Uint32Array } {
+  if (thresholdDist <= 0 || centroids.length <= 2) {
+    return { labels, centroids, freq };
+  }
+  const n = centroids.length;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => freq[b] - freq[a]);
+  const mergedTo = new Int16Array(n).fill(-1);
+  const kept: Array<[number, number, number]> = [];
+  const keptFreq: number[] = [];
+
+  // Weighted perceptual RGB distance (closer to human sensitivity for silk colors)
+  const colorDist = (a: [number, number, number], b: [number, number, number]) => {
+    const rMean = (a[0] + b[0]) * 0.5;
+    const dr = a[0] - b[0];
+    const dg = a[1] - b[1];
+    const db = a[2] - b[2];
+    const wr = 2 + rMean / 256;
+    const wg = 4;
+    const wb = 2 + (255 - rMean) / 256;
+    return Math.sqrt((wr * dr * dr + wg * dg * dg + wb * db * db) / 9);
+  };
+
+  for (const idx of order) {
+    if (freq[idx] === 0) continue;
+    const col = centroids[idx];
+    let target = -1;
+    let bestD = Infinity;
+    for (let k = 0; k < kept.length; k++) {
+      const d = colorDist(col, kept[k]);
+      if (d <= thresholdDist && d < bestD) {
+        bestD = d;
+        target = k;
+      }
+    }
+    if (target >= 0) {
+      mergedTo[idx] = target;
+      keptFreq[target] += freq[idx];
+    } else {
+      mergedTo[idx] = kept.length;
+      kept.push(col);
+      keptFreq.push(freq[idx]);
+    }
+  }
+
+  const outLabels = new Int16Array(labels.length);
+  for (let i = 0; i < labels.length; i++) {
+    const l = labels[i];
+    outLabels[i] = l >= 0 ? mergedTo[l] : -1;
+  }
+  return {
+    labels: outLabels,
+    centroids: kept,
+    freq: Uint32Array.from(keptFreq),
+  };
+}
+
+/**
+ * Vectorizes / posterizes an artwork image into crisp flat colors
+ * (ideal for papel de seda / silkscreen / plotter cutting), supporting both explicit `colorCount`
+ * and 4-level `subtoneCleanup` ('original' | 'leve' | 'medio' | 'forte') presets.
  */
 export async function vectorizeArtworkImage(
   src: string,
@@ -1448,15 +1543,31 @@ export async function vectorizeArtworkImage(
     outlineOnly?: boolean;
     outlineWidth?: number; // 1..5
     smoothness?: number; // 0..4 spline curve smoothness
-    filterSpeckle?: number; // 4..100 min speckle area px (VTracer filter_speckle)
+    filterSpeckle?: number; // 4..120 min speckle area px (VTracer filter_speckle)
     colorOverrides?: Record<number, string>; // palette index -> hex or 'transparent'
+    subtoneCleanup?: SubtoneCleanupLevel;
+    highRes?: boolean;
   } = {}
 ): Promise<VectorizedArtworkResult | null> {
   const img = await loadImageElement(src);
   if (!img) return null;
 
-  const k = Math.max(2, Math.min(16, Math.round(colorCount) || 6));
-  const workMax = 560;
+  const subtone = options.subtoneCleanup;
+  const subtonePreset =
+    subtone === 'original'
+      ? { maxColors: 28, mergeDist: 10, speckle: 8, smooth: 0.7 }
+      : subtone === 'leve'
+        ? { maxColors: 22, mergeDist: 19, speckle: 16, smooth: 1.1 }
+        : subtone === 'medio'
+          ? { maxColors: 18, mergeDist: 29, speckle: 26, smooth: 1.5 }
+          : subtone === 'forte'
+            ? { maxColors: 12, mergeDist: 44, speckle: 44, smooth: 2.0 }
+            : null;
+
+  const k = subtonePreset
+    ? subtonePreset.maxColors
+    : Math.max(2, Math.min(28, Math.round(colorCount) || 6));
+  const workMax = options.highRes || subtone ? 920 : 560;
   const outMax = 2048;
   const nw = Math.max(1, img.naturalWidth || img.width || 1);
   const nh = Math.max(1, img.naturalHeight || img.height || 1);
@@ -1473,8 +1584,8 @@ export async function vectorizeArtworkImage(
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
 
-  const smoothness = Math.max(0, Math.min(4, options.smoothness ?? 1.5));
-  const filterSpeckle = Math.max(4, Math.min(120, Math.round(options.filterSpeckle ?? 28)));
+  const smoothness = Math.max(0, Math.min(4, options.smoothness ?? subtonePreset?.smooth ?? 1.5));
+  const filterSpeckle = Math.max(4, Math.min(120, Math.round(options.filterSpeckle ?? subtonePreset?.speckle ?? 28)));
   // NO Gaussian blur before quantization (prevents dark-green/gray anti-alias shadow halos!)
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, 0, 0, w, h);
@@ -1572,15 +1683,24 @@ export async function vectorizeArtworkImage(
     freq[bestC] += 1;
   }
 
+  // Optional subtone cleanup merging (groups JPEG/scan noise subtones into clean flat silk shades)
+  const merged = subtonePreset
+    ? mergeCloseSubtones(labels, centroids, freq, subtonePreset.mergeDist)
+    : { labels, centroids, freq };
+  const activeLabels = merged.labels;
+  const activeCentroids = merged.centroids;
+  const activeFreq = merged.freq;
+  const activeCLen = activeCentroids.length;
+
   // Sort palette by descending frequency so Color 1 is always the dominant color
-  const order = Array.from({ length: cLen }, (_, i) => i).sort((a, b) => freq[b] - freq[a]);
-  const remap = new Int16Array(cLen);
+  const order = Array.from({ length: activeCLen }, (_, i) => i).sort((a, b) => activeFreq[b] - activeFreq[a]);
+  const remap = new Int16Array(activeCLen);
   order.forEach((oldIdx, newIdx) => {
     remap[oldIdx] = newIdx;
   });
 
   const palette = order.map((oldIdx) => {
-    const [r, g, b] = centroids[oldIdx];
+    const [r, g, b] = activeCentroids[oldIdx];
     return rgbToHexStr(r, g, b);
   });
 
@@ -1596,14 +1716,14 @@ export async function vectorizeArtworkImage(
   const outlineWidth = Math.max(1, Math.min(5, options.outlineWidth ?? 2));
   const rawRemapped = new Int16Array(totalPx);
   for (let i = 0; i < totalPx; i++) {
-    rawRemapped[i] = labels[i] >= 0 ? remap[labels[i]] : -1;
+    rawRemapped[i] = activeLabels[i] >= 0 ? remap[activeLabels[i]] : -1;
   }
 
   // VTracer-style cleanup pipeline:
   // 1) Snap anti-alias shadow/halo fringes along sharp color transitions
   // 2) Connected-component speckle removal (`filter_speckle`)
   // 3) 1-pass despeckle for crisp clean curves
-  const sortedCentroids: Array<[number, number, number]> = order.map((oldIdx) => centroids[oldIdx]);
+  const sortedCentroids: Array<[number, number, number]> = order.map((oldIdx) => activeCentroids[oldIdx]);
   const haloFree = removeAntiAliasHalos(rawRemapped, sortedCentroids, w, h);
   const speckleFree = filterSpeckleLabels(haloFree, w, h, filterSpeckle);
   const cleanLabels = despeckleLabels(speckleFree, w, h, 1);
@@ -1680,7 +1800,7 @@ export async function vectorizeArtworkImage(
   smoothCtx.lineJoin = 'round';
   smoothCtx.lineCap = 'round';
 
-  for (let c = 0; c < cLen; c++) {
+  for (let c = 0; c < activeCLen; c++) {
     const col = finalRgb[c];
     if (!col) continue;
     const loops = traceColorLayerLoops(cleanLabels, c, w, h, smoothness);
@@ -1728,6 +1848,117 @@ export async function vectorizeArtworkImage(
     palette,
     vectorPaths,
   };
+}
+
+/**
+ * Combines 2 separate fan images (upper fan + lower fan, each optionally rotated 180°)
+ * into a single vertically stacked high-resolution PNG DataURL.
+ */
+export async function mergeTwoFanImages(
+  upperSrc: string,
+  lowerSrc: string,
+  options: { rotateUpper180?: boolean; rotateLower180?: boolean } = {}
+): Promise<string | null> {
+  const [upperImg, lowerImg] = await Promise.all([loadImageElement(upperSrc), loadImageElement(lowerSrc)]);
+  if (!upperImg || !lowerImg) return null;
+
+  const uW = Math.max(1, upperImg.naturalWidth || upperImg.width || 1);
+  const uH = Math.max(1, upperImg.naturalHeight || upperImg.height || 1);
+  const lW = Math.max(1, lowerImg.naturalWidth || lowerImg.width || 1);
+  const lH = Math.max(1, lowerImg.naturalHeight || lowerImg.height || 1);
+
+  const targetW = Math.min(1600, Math.max(uW, lW));
+  const scaledUH = Math.round((uH * targetW) / uW);
+  const scaledLH = Math.round((lH * targetW) / lW);
+  const totalH = scaledUH + scaledLH;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = totalH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetW, totalH);
+
+  const drawPart = (img: HTMLImageElement, y: number, h: number, rot180?: boolean) => {
+    ctx.save();
+    if (rot180) {
+      ctx.translate(targetW / 2, y + h / 2);
+      ctx.rotate(Math.PI);
+      ctx.drawImage(img, -targetW / 2, -h / 2, targetW, h);
+    } else {
+      ctx.drawImage(img, 0, y, targetW, h);
+    }
+    ctx.restore();
+  };
+
+  drawPart(upperImg, 0, scaledUH, options.rotateUpper180);
+  drawPart(lowerImg, scaledUH, scaledLH, options.rotateLower180);
+  return canvas.toDataURL('image/png');
+}
+
+/**
+ * Renders the complete `geom.gomos` wrap of a `LequeArtworkConfig` into a 2D equirectangular-style
+ * texture canvas ready to wrap directly onto a Three.js `LatheGeometry` balloon in 3D!
+ */
+export async function buildLeque3DTextureCanvas(
+  geom: GomoGeometry,
+  artwork: LequeArtworkConfig,
+  baseColorHex = '#f8fafc',
+  texW = 2048,
+  texH = 1024
+): Promise<HTMLCanvasElement | null> {
+  const isPerCone = artwork.fitMode === 'ready_fan_cones';
+  let mainImg: HTMLImageElement | null = null;
+  let coneImgMap: Record<number, HTMLImageElement> | undefined;
+
+  if (isPerCone && artwork.coneArtworks) {
+    coneImgMap = {};
+    const entries = Object.entries(artwork.coneArtworks);
+    await Promise.all(
+      entries.map(async ([k, sl]) => {
+        if (!sl?.src) return;
+        const loaded = await loadImageElement(sl.src);
+        if (loaded && coneImgMap) coneImgMap[Number(k)] = loaded;
+      })
+    );
+  } else if (artwork.src) {
+    mainImg = await loadImageElement(artwork.src);
+    if (!mainImg) return null;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = texW;
+  canvas.height = texH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = artwork.outlineOnly ? '#ffffff' : baseColorHex;
+  ctx.fillRect(0, 0, texW, texH);
+
+  const gomoCount = Math.max(1, geom.gomos);
+  const colW = texW / gomoCount;
+  const yMapFn = (gy: number) => texH * (1 - gy / Math.max(1e-3, geom.lengthCm));
+
+  for (let g = 0; g < gomoCount; g++) {
+    const x0 = g * colW;
+    const x1 = (g + 1) * colW;
+    drawWarpedArtworkInUprightGore(
+      ctx,
+      mainImg,
+      geom,
+      artwork,
+      g,
+      () => x0,
+      () => x1,
+      yMapFn,
+      28,
+      coneImgMap
+    );
+  }
+
+  return canvas;
 }
 
 /**
@@ -1841,7 +2072,10 @@ function drawPdfVectorArtworkInUprightGore(
   if (!paths || paths.length === 0) return;
   const span = Math.max(1, Math.round(artwork.goreSpan || 1));
   if (!artwork.repeatAround && goreZeroIdx >= span) return;
-  const localG = goreZeroIdx % span;
+  const blockIdx = Math.floor(goreZeroIdx / span);
+  const mirrorBlock = artwork.repeatPattern === 'mirror' && blockIdx % 2 === 1;
+  const rawLocalG = goreZeroIdx % span;
+  const localG = mirrorBlock ? span - 1 - rawLocalG : rawLocalG;
   const scaleX = Math.max(0.2, Math.min(2.5, (artwork.scaleXPct || 100) / 100));
   const scaleY = Math.max(0.2, Math.min(2.5, (artwork.scaleYPct || 100) / 100));
   const offX = (artwork.offsetXPct || 0) / 100;
@@ -1858,8 +2092,10 @@ function drawPdfVectorArtworkInUprightGore(
     for (let i = 0; i < segCount; i++) {
       const [u0, v0] = path.points[i];
       const [u1, v1] = path.points[(i + 1) % n];
-      const lx0 = (0.5 + (u0 + offX - 0.5) * scaleX) * span - localG;
-      const lx1 = (0.5 + (u1 + offX - 0.5) * scaleX) * span - localG;
+      const baseLx0 = (0.5 + (u0 + offX - 0.5) * scaleX) * span - localG;
+      const baseLx1 = (0.5 + (u1 + offX - 0.5) * scaleX) * span - localG;
+      const lx0 = mirrorBlock ? 1 - baseLx0 : baseLx0;
+      const lx1 = mirrorBlock ? 1 - baseLx1 : baseLx1;
       const gy0 = (1 - (0.5 + (v0 + offY - 0.5) * scaleY)) * L;
       const gy1 = (1 - (0.5 + (v1 + offY - 0.5) * scaleY)) * L;
       const clipped = clipSegmentToBox(lx0, gy0, lx1, gy1, 0, 0, 1, L);
@@ -1892,7 +2128,10 @@ function drawPdfVectorArtworkInFanGore(
   const span = Math.max(1, Math.round(artwork.goreSpan || 1));
   const globalG = sector.partIndex * sector.goresInSector + goreInSectorIdx;
   if (!artwork.repeatAround && globalG >= span) return;
-  const localG = globalG % span;
+  const blockIdx = Math.floor(globalG / span);
+  const mirrorBlock = artwork.repeatPattern === 'mirror' && blockIdx % 2 === 1;
+  const rawLocalG = globalG % span;
+  const localG = mirrorBlock ? span - 1 - rawLocalG : rawLocalG;
   const scaleX = Math.max(0.2, Math.min(2.5, (artwork.scaleXPct || 100) / 100));
   const scaleY = Math.max(0.2, Math.min(2.5, (artwork.scaleYPct || 100) / 100));
   const offX = (artwork.offsetXPct || 0) / 100;
@@ -1909,8 +2148,10 @@ function drawPdfVectorArtworkInFanGore(
     for (let i = 0; i < segCount; i++) {
       const [u0, v0] = path.points[i];
       const [u1, v1] = path.points[(i + 1) % n];
-      const lx0 = (0.5 + (u0 + offX - 0.5) * scaleX) * span - localG;
-      const lx1 = (0.5 + (u1 + offX - 0.5) * scaleX) * span - localG;
+      const baseLx0 = (0.5 + (u0 + offX - 0.5) * scaleX) * span - localG;
+      const baseLx1 = (0.5 + (u1 + offX - 0.5) * scaleX) * span - localG;
+      const lx0 = mirrorBlock ? 1 - baseLx0 : baseLx0;
+      const lx1 = mirrorBlock ? 1 - baseLx1 : baseLx1;
       const gy0 = (1 - (0.5 + (v0 + offY - 0.5) * scaleY)) * L;
       const gy1 = (1 - (0.5 + (v1 + offY - 0.5) * scaleY)) * L;
       const clipped = clipSegmentToBox(lx0, gy0, lx1, gy1, 0, sector.yStart, 1, sector.yEnd);

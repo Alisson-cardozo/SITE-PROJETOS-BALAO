@@ -6,6 +6,8 @@ interface Props {
   comunicado: Pick<Comunicado, 'id' | 'titulo' | 'conteudo' | 'cupom_codigo' | 'cupom_percentual' | 'cupom_valido_ate' | 'cupom_precos'>;
   onClose: () => void;
   onUseCoupon?: (codigo: string) => void;
+  unreadCount?: number;
+  onOpenAllNotifications?: () => void;
 }
 
 function formatBrl(value: number): string {
@@ -19,7 +21,7 @@ function formatDateBr(iso: string | null | undefined): string | null {
 }
 
 /** Pop-up centralizado de comunicado oficial do ADM (funciona logado ou deslogado). */
-export function ComunicadoPopupModal({ comunicado, onClose, onUseCoupon }: Props) {
+export function ComunicadoPopupModal({ comunicado, onClose, onUseCoupon, unreadCount, onOpenAllNotifications }: Props) {
   const [copied, setCopied] = useState(false);
 
   const cupomCodigo = comunicado.cupom_codigo?.trim() || null;
@@ -277,6 +279,26 @@ export function ComunicadoPopupModal({ comunicado, onClose, onUseCoupon }: Props
         >
           Entendi / Fechar
         </button>
+
+        {onOpenAllNotifications && (unreadCount ?? 0) > 1 && (
+          <button
+            type="button"
+            onClick={onOpenAllNotifications}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#7dd3fc',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              padding: '2px 4px',
+              textAlign: 'center',
+              textDecoration: 'underline',
+            }}
+          >
+            Ver todos os {unreadCount} comunicados na aba Notificações →
+          </button>
+        )}
       </div>
     </div>
   );

@@ -1486,8 +1486,12 @@ export function Modelo3DWorkspace({
   const [cestoGapCm, setCestoGapCm] = useState<number>(() => draft3D?.cestoGapCm ?? 22);
   const [selectedBiscoitoProjectId, setSelectedBiscoitoProjectId] = useState<number | null>(() => draft3D?.selectedBiscoitoProjectId ?? null);
   const [biscoitoBojoCordsEnabled, setBiscoitoBojoCordsEnabled] = useState<boolean>(() => draft3D?.biscoitoBojoCordsEnabled ?? false);
+  const [biscoitoBojoCordStyle, setBiscoitoBojoCordStyle] = useState<'attached' | 'loose'>(() =>
+    draft3D?.biscoitoBojoCordStyle === 'loose' ? 'loose' : 'attached'
+  );
   const [biscoitoBojoCordCount, setBiscoitoBojoCordCount] = useState<number>(() => draft3D?.biscoitoBojoCordCount ?? 16);
   const [biscoitoBojoDropCm, setBiscoitoBojoDropCm] = useState<number>(() => draft3D?.biscoitoBojoDropCm ?? 50);
+  const [biscoitoBojoCordWidthCm, setBiscoitoBojoCordWidthCm] = useState<number>(() => draft3D?.biscoitoBojoCordWidthCm ?? 2);
   const [biscoitoBojoCordColor, setBiscoitoBojoCordColor] = useState<string>(() => draft3D?.biscoitoBojoCordColor ?? '#d97706');
   const [surfaceOverlayTick, setSurfaceOverlayTick] = useState(0);
   const biscoitoGroupRef = useRef<THREE.Group | null>(null);
@@ -1526,6 +1530,11 @@ export function Modelo3DWorkspace({
   // Cenário 3D e Horário do dia (Sol, Lua, Estrelas, Cidade, Nuvens)
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(() => draft3D?.timeOfDay ?? 'noite');
   const [environmentType, setEnvironmentType] = useState<EnvironmentType>(() => draft3D?.environmentType ?? 'cidade');
+  type CameraProjectionMode = 'perspective' | 'orthographic';
+  const [cameraProjection, setCameraProjection] = useState<CameraProjectionMode>(() =>
+    draft3D?.cameraProjection === 'orthographic' ? 'orthographic' : 'perspective'
+  );
+  const cameraProjectionRef = useRef<CameraProjectionMode>(cameraProjection);
 
   // Video recording states
   const [isRecording, setIsRecording] = useState(false);
@@ -1538,6 +1547,8 @@ export function Modelo3DWorkspace({
   const sceneRef = useRef<THREE.Scene | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const orthoCameraRef = useRef<THREE.OrthographicCamera | null>(null);
+  const activeCameraRef = useRef<THREE.Camera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const ambientLightRef = useRef<THREE.AmbientLight | null>(null);
   const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
@@ -1651,11 +1662,14 @@ export function Modelo3DWorkspace({
         cestoGapCm,
         selectedBiscoitoProjectId,
         biscoitoBojoCordsEnabled,
+        biscoitoBojoCordStyle,
         biscoitoBojoCordCount,
         biscoitoBojoDropCm,
+        biscoitoBojoCordWidthCm,
         biscoitoBojoCordColor,
         timeOfDay,
         environmentType,
+        cameraProjection,
         threeDTab,
         imageDataUrl,
         bannerDataUrl,
@@ -1690,11 +1704,14 @@ export function Modelo3DWorkspace({
     cestoGapCm,
     selectedBiscoitoProjectId,
     biscoitoBojoCordsEnabled,
+    biscoitoBojoCordStyle,
     biscoitoBojoCordCount,
     biscoitoBojoDropCm,
+    biscoitoBojoCordWidthCm,
     biscoitoBojoCordColor,
     timeOfDay,
     environmentType,
+    cameraProjection,
     threeDTab,
     imageDataUrl,
     bannerDataUrl,
@@ -1735,6 +1752,24 @@ export function Modelo3DWorkspace({
     camera.position.z = 5;
     cameraRef.current = camera;
 
+    const initialHalfH = 5 * Math.tan(THREE.MathUtils.degToRad(45 / 2));
+    const initialHalfW = initialHalfH * initialAspect;
+    const orthoCamera = new THREE.OrthographicCamera(
+      -initialHalfW,
+      initialHalfW,
+      initialHalfH,
+      -initialHalfH,
+      0.1,
+      200
+    );
+    orthoCamera.position.copy(camera.position);
+    orthoCamera.lookAt(0, 0, 0);
+    orthoCameraRef.current = orthoCamera;
+
+    const initialActiveCamera: THREE.Camera =
+      cameraProjectionRef.current === 'orthographic' ? orthoCamera : camera;
+    activeCameraRef.current = initialActiveCamera;
+
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -1758,7 +1793,7 @@ export function Modelo3DWorkspace({
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const controls = new OrbitControls(initialActiveCamera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
     controls.autoRotate = true;
@@ -1816,7 +1851,7 @@ export function Modelo3DWorkspace({
       controls.update();
       const delta = clockRef.current.getDelta();
       fogosParticlesRef.current?.update(delta);
-      renderer.render(scene, camera);
+      renderer.render(scene, activeCameraRef.current || camera);
       rafId = requestAnimationFrame(animate);
     };
     animate();
@@ -1826,9 +1861,16 @@ export function Modelo3DWorkspace({
       if (!entry) return;
       const { width, height } = entry.contentRect;
       if (width === 0 || height === 0) return;
+      const nextAspect = width / height;
       renderer.setSize(width, height);
-      camera.aspect = width / height;
+      camera.aspect = nextAspect;
       camera.updateProjectionMatrix();
+      const orthoHalfH = Math.abs(orthoCamera.top - orthoCamera.bottom) / 2 || 2.1;
+      orthoCamera.left = -orthoHalfH * nextAspect;
+      orthoCamera.right = orthoHalfH * nextAspect;
+      orthoCamera.top = orthoHalfH;
+      orthoCamera.bottom = -orthoHalfH;
+      orthoCamera.updateProjectionMatrix();
     });
     resizeObserver.observe(container);
 
@@ -1894,6 +1936,8 @@ export function Modelo3DWorkspace({
       }
       rendererRef.current = null;
       cameraRef.current = null;
+      orthoCameraRef.current = null;
+      activeCameraRef.current = null;
       controlsRef.current = null;
       fillMeshRef.current = null;
       wireMeshRef.current = null;
@@ -1902,6 +1946,89 @@ export function Modelo3DWorkspace({
       lanternaMeshRef.current = null;
       lanternaTextureRef.current = null;
     };
+  }, []);
+
+  // Alterna projecao da camera entre Perspectiva (mais cheio) e Ortografica (silhueta fiel / fininho, igual tecla 5 do Blender)
+  useEffect(() => {
+    cameraProjectionRef.current = cameraProjection;
+    const persp = cameraRef.current;
+    const ortho = orthoCameraRef.current;
+    const controls = controlsRef.current;
+    const container = containerRef.current;
+    if (!persp || !ortho || !controls) return;
+
+    const aspect =
+      container && container.clientWidth > 0 && container.clientHeight > 0
+        ? container.clientWidth / container.clientHeight
+        : persp.aspect || 1;
+
+    if (cameraProjection === 'orthographic') {
+      if (activeCameraRef.current !== ortho) {
+        const dist = Math.max(0.1, persp.position.distanceTo(controls.target));
+        const halfH = dist * Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+        const halfW = halfH * aspect;
+        const dir = persp.position.clone().sub(controls.target);
+        if (dir.lengthSq() < 1e-6) {
+          dir.set(0, 0, 1);
+        } else {
+          dir.normalize();
+        }
+        const safeOrthoDist = Math.max(dist, 5.5);
+        ortho.left = -halfW;
+        ortho.right = halfW;
+        ortho.top = halfH;
+        ortho.bottom = -halfH;
+        ortho.zoom = 1;
+        ortho.near = 0.1;
+        ortho.far = Math.max(200, safeOrthoDist + 120);
+        ortho.position.copy(controls.target).addScaledVector(dir, safeOrthoDist);
+        ortho.lookAt(controls.target);
+        ortho.updateProjectionMatrix();
+        activeCameraRef.current = ortho;
+        controls.object = ortho;
+        controls.update();
+      }
+    } else if (activeCameraRef.current !== persp) {
+      const effectiveHalfH = Math.abs(ortho.top - ortho.bottom) / (2 * Math.max(0.05, ortho.zoom));
+      const newDist = Math.max(0.25, effectiveHalfH / Math.tan(THREE.MathUtils.degToRad(persp.fov / 2)));
+      const dir = ortho.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 1e-6) {
+        dir.set(0, 0, 1);
+      } else {
+        dir.normalize();
+      }
+      persp.position.copy(controls.target).addScaledVector(dir, newDist);
+      persp.aspect = aspect;
+      persp.near = Math.max(0.01, newDist - 12);
+      persp.far = Math.max(100, newDist + 100);
+      persp.updateProjectionMatrix();
+      activeCameraRef.current = persp;
+      controls.object = persp;
+      controls.update();
+    }
+  }, [cameraProjection]);
+
+  // Atalho de teclado "5" (teclado normal ou Numpad 5, igual Blender) para alternar Perspectiva <-> Ortografica
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === '5' || e.code === 'Numpad5') {
+        e.preventDefault();
+        setCameraProjection((prev) => (prev === 'perspective' ? 'orthographic' : 'perspective'));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
   // Effect Environment: Atualiza o cenário 3D (Céu, Sol/Lua, Estrelas, Cidade, Nuvens)
@@ -2340,6 +2467,31 @@ export function Modelo3DWorkspace({
       camera.near = Math.max(0.01, distance - sphere.radius * 3);
       camera.far = distance + sphere.radius * 3;
       camera.updateProjectionMatrix();
+
+      const ortho = orthoCameraRef.current;
+      if (ortho) {
+        const aspect =
+          container && container.clientWidth > 0 && container.clientHeight > 0
+            ? container.clientWidth / container.clientHeight
+            : camera.aspect || 1;
+        const halfH = distance * Math.tan(fovRad / 2);
+        const halfW = halfH * aspect;
+        const dir = camera.position.clone().sub(sphere.center);
+        if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+        else dir.normalize();
+        const safeOrthoDist = Math.max(distance, 5.5);
+        ortho.left = -halfW;
+        ortho.right = halfW;
+        ortho.top = halfH;
+        ortho.bottom = -halfH;
+        ortho.zoom = 1;
+        ortho.near = 0.1;
+        ortho.far = Math.max(200, safeOrthoDist + 120);
+        ortho.position.copy(sphere.center).addScaledVector(dir, safeOrthoDist);
+        ortho.lookAt(sphere.center);
+        ortho.updateProjectionMatrix();
+      }
+
       controls.target.copy(sphere.center);
       controls.update();
     }
@@ -2732,7 +2884,7 @@ export function Modelo3DWorkspace({
       biscoitoGroupRef.current = null;
     }
 
-    if (!biscoitoActive && !cestoActive) return;
+    if (!biscoitoActive && !cestoActive && !biscoitoBojoCordsEnabled) return;
 
     const points = profilePointsRef.current;
     if (points.length === 0) return;
@@ -2742,54 +2894,61 @@ export function Modelo3DWorkspace({
     const cmToWorld = totalHeight / balloonTotalCm;
     const tipWorldY = yOffsetRef.current + points[0].y;
     const mouthRadius = points[0].x;
-    const biscoitoProj =
-      selectedBiscoitoProjectId != null
-        ? gaiolaPratoProjects.find((p) => p.id === selectedBiscoitoProjectId && p.tipo === 'biscoito') ?? null
-        : null;
-
-    const effectiveMode: 'full' | 'biscoito_only' | 'cesto_only' =
-      biscoitoActive && cestoActive ? 'full' : biscoitoActive ? 'biscoito_only' : 'cesto_only';
-
-    const group = buildBiscoitoAndCesto3DGroup({
-      tipWorldY,
-      mouthRadius,
-      diameterCm: biscoitoDiametroCm,
-      heightCm: biscoitoAlturaCm,
-      cmToWorld,
-      designState: biscoitoProj?.state ?? null,
-      lineColor: contrastingLineColor(bgColor),
-      mode: effectiveMode,
-      attachToMouth: true,
-      defaultCestoConfig: {
-        cestoTopDiametroCm: Math.max(8, cestoTopDiametroCm || 42),
-        cestoBottomDiametroCm: Math.max(6, cestoBottomDiametroCm || 28),
-        cestoAlturaCm: Math.max(8, cestoAlturaCm || 38),
-        cestoGapCm: Math.max(4, cestoGapCm || 22),
-      },
-    });
-
     const wrapperGroup = new THREE.Group();
-    wrapperGroup.add(group);
 
-    if (biscoitoActive && biscoitoBojoCordsEnabled) {
+    if (biscoitoActive || cestoActive) {
+      const biscoitoProj =
+        selectedBiscoitoProjectId != null
+          ? gaiolaPratoProjects.find((p) => p.id === selectedBiscoitoProjectId && p.tipo === 'biscoito') ?? null
+          : null;
+
+      const effectiveMode: 'full' | 'biscoito_only' | 'cesto_only' =
+        biscoitoActive && cestoActive ? 'full' : biscoitoActive ? 'biscoito_only' : 'cesto_only';
+
+      const group = buildBiscoitoAndCesto3DGroup({
+        tipWorldY,
+        mouthRadius,
+        diameterCm: biscoitoDiametroCm,
+        heightCm: biscoitoAlturaCm,
+        cmToWorld,
+        designState: biscoitoProj?.state ?? null,
+        lineColor: contrastingLineColor(bgColor),
+        mode: effectiveMode,
+        attachToMouth: true,
+        defaultCestoConfig: {
+          cestoTopDiametroCm: Math.max(8, cestoTopDiametroCm || 42),
+          cestoBottomDiametroCm: Math.max(6, cestoBottomDiametroCm || 28),
+          cestoAlturaCm: Math.max(8, cestoAlturaCm || 38),
+          cestoGapCm: Math.max(4, cestoGapCm || 22),
+        },
+      });
+      wrapperGroup.add(group);
+    }
+
+    if (biscoitoBojoCordsEnabled) {
       let bojoPt = points[0];
       for (const pt of points) {
         if (pt.x > bojoPt.x) bojoPt = pt;
       }
       const bojoWorldY = yOffsetRef.current + bojoPt.y;
       const bojoRadiusWorld = Math.max(mouthRadius * 1.1, bojoPt.x);
-      const effBiscoitoR = Math.max(mouthRadius * 1.15, (Math.max(10, biscoitoDiametroCm) / 2) * cmToWorld);
-      const effBiscoitoH = Math.max(0.04, Math.max(2, biscoitoAlturaCm) * cmToWorld);
+      const effBiscoitoR = biscoitoActive
+        ? Math.max(mouthRadius * 1.15, (Math.max(10, biscoitoDiametroCm) / 2) * cmToWorld)
+        : Math.max(0.02, mouthRadius);
+      const effBiscoitoH = biscoitoActive ? Math.max(0.04, Math.max(2, biscoitoAlturaCm) * cmToWorld) : 0;
       const cordsGroup = buildBojoToBiscoitoCordsGroup({
         bojoY: bojoWorldY,
         bojoRadius: bojoRadiusWorld,
         biscoitoTopY: tipWorldY,
         biscoitoBottomY: tipWorldY - effBiscoitoH,
         biscoitoRadius: effBiscoitoR,
-        dropBelowBiscoitoWorld: Math.max(5, biscoitoBojoDropCm || 50) * cmToWorld,
+        dropBelowBiscoitoWorld: Math.max(0, biscoitoBojoDropCm || 0) * cmToWorld,
         cordCount: biscoitoBojoCordCount,
         cordColor: biscoitoBojoCordColor,
         cmToWorld,
+        attachToMouthOnly: !biscoitoActive,
+        cordStyle: biscoitoBojoCordStyle,
+        cordWidthCm: biscoitoBojoCordWidthCm,
       });
       wrapperGroup.add(cordsGroup);
     }
@@ -2816,8 +2975,10 @@ export function Modelo3DWorkspace({
     cestoGapCm,
     selectedBiscoitoProjectId,
     biscoitoBojoCordsEnabled,
+    biscoitoBojoCordStyle,
     biscoitoBojoCordCount,
     biscoitoBojoDropCm,
+    biscoitoBojoCordWidthCm,
     biscoitoBojoCordColor,
     gaiolaPratoProjects,
     selectedMoldKey,
@@ -3245,8 +3406,8 @@ export function Modelo3DWorkspace({
       desc: 'Pendure uma bandeira, painel ou letreiro logo abaixo da boca do balão para visualizar o conjunto completo.',
     },
     biscoito: {
-      title: '6. Biscoito de Golfier',
-      desc: 'Ative e ajuste o diâmetro e a altura do biscoito acoplado diretamente na boca do balão 3D.',
+      title: '6. Biscoito & Linhas do Bojo',
+      desc: 'Coloque linhas caídas do bojo direto na boca do balão (sem precisar de biscoito) ou acople o Biscoito de Golfier opcional.',
     },
     cesto: {
       title: '7. Cesto de Golfier',
@@ -3279,8 +3440,14 @@ export function Modelo3DWorkspace({
             {appliedLanternaLabel && <span className="m3d-badge active">Lanternagem: {appliedLanternaLabel}</span>}
             {bannerFile && <span className="m3d-badge active">Bandeira ativa</span>}
             {biscoitoActive && <span className="m3d-badge active">Biscoito ativo</span>}
+            {biscoitoBojoCordsEnabled && (
+              <span className="m3d-badge active">
+                Fitas ({biscoitoBojoCordStyle === 'loose' ? 'Soltas' : biscoitoActive ? 'Biscoito' : 'Boca'})
+              </span>
+            )}
             {cestoActive && <span className="m3d-badge active">Cesto ativo</span>}
             {fogosActive && <span className="m3d-badge active">Fogos ativos</span>}
+            {cameraProjection === 'orthographic' && <span className="m3d-badge accent">Ortográfica (Silhueta)</span>}
           </div>
         </div>
 
@@ -3300,6 +3467,30 @@ export function Modelo3DWorkspace({
               </div>
             </div>
           )}
+          {!webglError && (
+            <div
+              className="m3d-projection-switch"
+              role="group"
+              aria-label="Modo da câmera 3D"
+              title="Alterna entre Perspectiva (mais cheio) e Ortográfica (silhueta real / mais fino, igual tecla 5 do Blender)"
+            >
+              <button
+                type="button"
+                className={cameraProjection === 'perspective' ? 'active' : ''}
+                onClick={() => setCameraProjection('perspective')}
+              >
+                Cheio (Persp.)
+              </button>
+              <button
+                type="button"
+                className={cameraProjection === 'orthographic' ? 'active' : ''}
+                onClick={() => setCameraProjection('orthographic')}
+              >
+                Silhueta (Orto)
+              </button>
+              <span className="m3d-projection-kbd" title="Atalho no teclado: tecla 5">5</span>
+            </div>
+          )}
           <div
             ref={containerRef}
             className="modelo3d-canvas-container"
@@ -3307,7 +3498,7 @@ export function Modelo3DWorkspace({
           />
           {!webglError && (
             <div className="m3d-viewport-hint">
-              Arraste para girar 360° · Scroll / pinça para zoom
+              Arraste para girar 360° · Scroll / pinça para zoom · Tecla 5: Cheio / Silhueta
             </div>
           )}
         </div>
@@ -3364,9 +3555,9 @@ export function Modelo3DWorkspace({
             className={`m3d-tool-btn ${threeDTab === 'biscoito' ? 'active' : ''}`}
             onClick={() => setThreeDTab('biscoito')}
           >
-            {biscoitoActive && <span className="m3d-tool-dot" />}
+            {(biscoitoActive || biscoitoBojoCordsEnabled) && <span className="m3d-tool-dot" />}
             <Cookie size={16} />
-            <span>Biscoito</span>
+            <span>Biscoito / Linhas</span>
           </button>
           <button
             type="button"
@@ -3643,11 +3834,162 @@ export function Modelo3DWorkspace({
               <label className="bandeira-toolbar-check" style={{ width: '100%', minWidth: 0 }}>
                 <input
                   type="checkbox"
+                  checked={biscoitoBojoCordsEnabled}
+                  data-testid="m3d-bojo-cords-toggle"
+                  onChange={(e) => setBiscoitoBojoCordsEnabled(e.target.checked)}
+                />
+                <span>Linhas / Fitas caídas do Bojo</span>
+              </label>
+
+              {biscoitoBojoCordsEnabled ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '9px',
+                    padding: '10px',
+                    borderRadius: '8px',
+                    background: 'rgba(217, 119, 6, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                  }}
+                >
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setBiscoitoBojoCordStyle('attached')}
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: '7px',
+                        fontSize: '0.73rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        border: biscoitoBojoCordStyle === 'attached' ? '1px solid #f59e0b' : '1px solid #334155',
+                        background: biscoitoBojoCordStyle === 'attached' ? 'rgba(245, 158, 11, 0.25)' : '#0f172a',
+                        color: biscoitoBojoCordStyle === 'attached' ? '#fef3c7' : '#94a3b8',
+                      }}
+                    >
+                      {biscoitoActive ? 'Presas no Biscoito (U)' : 'Presas na Boca (U)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBiscoitoBojoCordStyle('loose')}
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: '7px',
+                        fontSize: '0.73rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        border: biscoitoBojoCordStyle === 'loose' ? '1px solid #38bdf8' : '1px solid #334155',
+                        background: biscoitoBojoCordStyle === 'loose' ? 'rgba(56, 189, 248, 0.22)' : '#0f172a',
+                        color: biscoitoBojoCordStyle === 'loose' ? '#e0f2fe' : '#94a3b8',
+                      }}
+                    >
+                      Soltas p/ Baixo
+                    </button>
+                  </div>
+
+                  <div style={{ fontSize: '0.72rem', color: '#fde68a', lineHeight: 1.35 }}>
+                    {biscoitoBojoCordStyle === 'loose'
+                      ? 'Fitas soltas caindo livremente para baixo a partir do bojo.'
+                      : biscoitoActive
+                        ? 'Fitas em curva U saindo do bojo e prendendo na borda do Biscoito.'
+                        : 'Sem biscoito — fitas em curva U saindo do bojo direto para a boca do balão.'}
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                      gap: '8px',
+                    }}
+                  >
+                    <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Qtd. Fitas</span>
+                      <input
+                        type="number"
+                        min={4}
+                        max={60}
+                        step={2}
+                        value={biscoitoBojoCordCount}
+                        onChange={(e) => setBiscoitoBojoCordCount(Math.max(4, Math.min(60, parseInt(e.target.value, 10) || 16)))}
+                        style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                      />
+                    </label>
+                    <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>
+                        {biscoitoBojoCordStyle === 'loose' ? 'Caída (cm)' : 'Queda (cm)'}
+                      </span>
+                      <input
+                        type="number"
+                        min={biscoitoBojoCordStyle === 'loose' ? 0 : 5}
+                        max={1000}
+                        step={10}
+                        value={biscoitoBojoDropCm}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (Number.isNaN(parsed)) {
+                            setBiscoitoBojoDropCm(0);
+                          } else {
+                            setBiscoitoBojoDropCm(Math.max(0, Math.min(1000, parsed)));
+                          }
+                        }}
+                        style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                      />
+                    </label>
+                    <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                      <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Cor Fita</span>
+                      <input
+                        type="color"
+                        value={biscoitoBojoCordColor}
+                        onChange={(e) => setBiscoitoBojoCordColor(e.target.value)}
+                        style={{ width: '100%', height: '30px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                      />
+                    </label>
+                  </div>
+
+                  <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.73rem', color: '#fde68a' }}>
+                      <span>Espessura / Largura da Fita</span>
+                      <strong>{biscoitoBojoCordWidthCm.toFixed(1).replace('.', ',')} cm</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={30}
+                      step={0.5}
+                      value={biscoitoBojoCordWidthCm}
+                      onChange={(e) => setBiscoitoBojoCordWidthCm(Math.max(0.5, Math.min(30, Number(e.target.value) || 2)))}
+                      style={{ width: '100%', cursor: 'pointer' }}
+                    />
+                  </label>
+
+                  {!biscoitoActive ? (
+                    <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ fontSize: '0.74rem', color: '#cbd5e1' }}>Balão (m) — Escala real das fitas</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={80}
+                        step={0.5}
+                        value={biscoitoBalloonHeightM || ''}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setBiscoitoBalloonHeightM(e.target.value ? Number(e.target.value) : 1)}
+                        placeholder="12"
+                        style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+                      />
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <label className="bandeira-toolbar-check" style={{ width: '100%', minWidth: 0 }}>
+                <input
+                  type="checkbox"
                   checked={biscoitoActive}
                   onChange={(e) => setBiscoitoActive(e.target.checked)}
                 />
                 <Cookie size={16} style={{ color: '#eab308', flexShrink: 0 }} />
-                <span>Acoplar Biscoito de Golfier na Boca do Balão 3D</span>
+                <span>Acoplar Biscoito de Golfier na Boca (opcional)</span>
               </label>
 
               {biscoitoActive ? (
@@ -3746,63 +4088,6 @@ export function Modelo3DWorkspace({
                         ))}
                     </select>
                   </label>
-                  <label className="bandeira-toolbar-check" style={{ gridColumn: '1 / -1', width: '100%', minWidth: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={biscoitoBojoCordsEnabled}
-                      data-testid="m3d-bojo-cords-toggle"
-                      onChange={(e) => setBiscoitoBojoCordsEnabled(e.target.checked)}
-                    />
-                    <span>Linhas caídas do Bojo para o Biscoito (Sinos / Curva em U)</span>
-                  </label>
-                  {biscoitoBojoCordsEnabled ? (
-                    <div
-                      style={{
-                        gridColumn: '1 / -1',
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                        gap: '8px',
-                        padding: '8px',
-                        borderRadius: '8px',
-                        background: 'rgba(217, 119, 6, 0.12)',
-                        border: '1px solid rgba(245, 158, 11, 0.35)',
-                      }}
-                    >
-                      <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Qtd. Linhas</span>
-                        <input
-                          type="number"
-                          min={4}
-                          max={40}
-                          step={2}
-                          value={biscoitoBojoCordCount}
-                          onChange={(e) => setBiscoitoBojoCordCount(Math.max(4, Math.min(40, parseInt(e.target.value, 10) || 16)))}
-                          style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-                        />
-                      </label>
-                      <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Queda (cm)</span>
-                        <input
-                          type="number"
-                          min={5}
-                          max={250}
-                          step={5}
-                          value={biscoitoBojoDropCm}
-                          onChange={(e) => setBiscoitoBojoDropCm(Math.max(5, Math.min(250, parseInt(e.target.value, 10) || 50)))}
-                          style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
-                        />
-                      </label>
-                      <label style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Cor Linha</span>
-                        <input
-                          type="color"
-                          value={biscoitoBojoCordColor}
-                          onChange={(e) => setBiscoitoBojoCordColor(e.target.value)}
-                          style={{ width: '100%', height: '30px', border: 'none', background: 'transparent', cursor: 'pointer' }}
-                        />
-                      </label>
-                    </div>
-                  ) : null}
                   <button
                     type="button"
                     className="mold-secondary-button"

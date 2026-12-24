@@ -137,6 +137,8 @@ export function BalaoProjeto3DPreview({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const orthoCameraRef = useRef<THREE.OrthographicCamera | null>(null);
+  const activeCameraRef = useRef<THREE.Camera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const meshRef = useRef<THREE.Mesh | null>(null);
   const seamsRef = useRef<THREE.LineSegments | null>(null);
@@ -153,6 +155,7 @@ export function BalaoProjeto3DPreview({
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const [autoRotate, setAutoRotate] = useState(true);
+  const [cameraProjection, setCameraProjection] = useState<'perspective' | 'orthographic'>('perspective');
   const [showGomoSeams, setShowGomoSeams] = useState(false);
   const [showTacoGrid, setShowTacoGrid] = useState(false);
   const [repeatAround, setRepeatAround] = useState(1);
@@ -240,9 +243,24 @@ export function BalaoProjeto3DPreview({
 
     const w = Math.max(container.clientWidth, 240);
     const h = Math.max(container.clientHeight, 240);
-    const camera = new THREE.PerspectiveCamera(42, w / h, 0.01, 100);
+    const aspect = w / h;
+    const camera = new THREE.PerspectiveCamera(42, aspect, 0.01, 100);
     camera.position.set(0, 0.25, 3.0);
     cameraRef.current = camera;
+
+    const initHalfH = 3.0 * Math.tan(THREE.MathUtils.degToRad(42 / 2));
+    const orthoCamera = new THREE.OrthographicCamera(
+      -initHalfH * aspect,
+      initHalfH * aspect,
+      initHalfH,
+      -initHalfH,
+      0.1,
+      200
+    );
+    orthoCamera.position.set(0, 0.4, 5.0);
+    orthoCamera.lookAt(0, 0, 0);
+    orthoCameraRef.current = orthoCamera;
+    activeCameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -302,8 +320,17 @@ export function BalaoProjeto3DPreview({
       if (!container || !rendererRef.current || !cameraRef.current) return;
       const cw = Math.max(container.clientWidth, 1);
       const ch = Math.max(container.clientHeight, 1);
-      cameraRef.current.aspect = cw / ch;
+      const nextAspect = cw / ch;
+      cameraRef.current.aspect = nextAspect;
       cameraRef.current.updateProjectionMatrix();
+      if (orthoCameraRef.current) {
+        const halfH = Math.abs(orthoCameraRef.current.top - orthoCameraRef.current.bottom) / 2 || 1.4;
+        orthoCameraRef.current.left = -halfH * nextAspect;
+        orthoCameraRef.current.right = halfH * nextAspect;
+        orthoCameraRef.current.top = halfH;
+        orthoCameraRef.current.bottom = -halfH;
+        orthoCameraRef.current.updateProjectionMatrix();
+      }
       rendererRef.current.setSize(cw, ch);
     });
     resizeObserver.observe(container);
@@ -312,7 +339,7 @@ export function BalaoProjeto3DPreview({
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
       controls.update();
-      renderer.render(scene, camera);
+      renderer.render(scene, activeCameraRef.current || camera);
     };
     animate();
 
@@ -333,6 +360,8 @@ export function BalaoProjeto3DPreview({
       rendererRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
+      orthoCameraRef.current = null;
+      activeCameraRef.current = null;
       controlsRef.current = null;
       meshRef.current = null;
       seamsRef.current = null;
@@ -347,6 +376,58 @@ export function BalaoProjeto3DPreview({
     else if (bgMode === 'ceu') scene.background = new THREE.Color(0x0ea5e9);
     else scene.background = new THREE.Color(0x0b1220);
   }, [bgMode]);
+
+  useEffect(() => {
+    const persp = cameraRef.current;
+    const ortho = orthoCameraRef.current;
+    const controls = controlsRef.current;
+    const container = stageRef.current;
+    if (!persp || !ortho || !controls) return;
+
+    const aspect =
+      container && container.clientWidth > 0 && container.clientHeight > 0
+        ? container.clientWidth / container.clientHeight
+        : persp.aspect || 1;
+
+    if (cameraProjection === 'orthographic') {
+      if (activeCameraRef.current !== ortho) {
+        const dist = Math.max(0.1, persp.position.distanceTo(controls.target));
+        const halfH = dist * Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+        const halfW = halfH * aspect;
+        const dir = persp.position.clone().sub(controls.target);
+        if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+        else dir.normalize();
+        const safeOrthoDist = Math.max(dist, 5.0);
+        ortho.left = -halfW;
+        ortho.right = halfW;
+        ortho.top = halfH;
+        ortho.bottom = -halfH;
+        ortho.zoom = 1;
+        ortho.near = 0.1;
+        ortho.far = Math.max(200, safeOrthoDist + 100);
+        ortho.position.copy(controls.target).addScaledVector(dir, safeOrthoDist);
+        ortho.lookAt(controls.target);
+        ortho.updateProjectionMatrix();
+        activeCameraRef.current = ortho;
+        controls.object = ortho;
+        controls.update();
+      }
+    } else if (activeCameraRef.current !== persp) {
+      const effectiveHalfH = Math.abs(ortho.top - ortho.bottom) / (2 * Math.max(0.05, ortho.zoom));
+      const newDist = Math.max(0.25, effectiveHalfH / Math.tan(THREE.MathUtils.degToRad(persp.fov / 2)));
+      const dir = ortho.position.clone().sub(controls.target);
+      if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+      else dir.normalize();
+      persp.position.copy(controls.target).addScaledVector(dir, newDist);
+      persp.aspect = aspect;
+      persp.near = Math.max(0.01, newDist - 12);
+      persp.far = Math.max(100, newDist + 100);
+      persp.updateProjectionMatrix();
+      activeCameraRef.current = persp;
+      controls.object = persp;
+      controls.update();
+    }
+  }, [cameraProjection]);
 
   // Constroi geometria 3D nitida com cor exata por taco (zero mipmap/textura embacada!)
   useEffect(() => {
@@ -709,6 +790,26 @@ export function BalaoProjeto3DPreview({
         camera.near = Math.max(0.01, dist - sphere.radius * 3);
         camera.far = dist + sphere.radius * 3;
         camera.updateProjectionMatrix();
+
+        const ortho = orthoCameraRef.current;
+        if (ortho) {
+          const aspect = camera.aspect || 1;
+          const halfH = dist * Math.tan(fovRad / 2);
+          const halfW = halfH * aspect;
+          const safeOrthoDist = Math.max(dist, 5.0);
+          ortho.left = -halfW;
+          ortho.right = halfW;
+          ortho.top = halfH;
+          ortho.bottom = -halfH;
+          ortho.zoom = 1;
+          ortho.near = 0.1;
+          ortho.far = Math.max(200, safeOrthoDist + 100);
+          const dir = camera.position.clone().normalize();
+          ortho.position.copy(dir.multiplyScalar(safeOrthoDist));
+          ortho.lookAt(0, 0, 0);
+          ortho.updateProjectionMatrix();
+        }
+
         controls.target.set(0, 0, 0);
         controls.update();
       }
@@ -909,6 +1010,14 @@ export function BalaoProjeto3DPreview({
               Costura gomos
             </button>
           ) : null}
+          <button
+            type="button"
+            className={`bp-chip-btn ${cameraProjection === 'orthographic' ? 'active' : ''}`}
+            onClick={() => setCameraProjection((p) => (p === 'perspective' ? 'orthographic' : 'perspective'))}
+            title="Alterna entre Perspectiva (mais cheio) e Ortográfica (silhueta real / mais fino)"
+          >
+            {cameraProjection === 'orthographic' ? 'Silhueta (Orto)' : 'Cheio (Persp.)'}
+          </button>
           <button
             type="button"
             className={`bp-chip-btn ${showTacoGrid ? 'active' : ''}`}

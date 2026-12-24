@@ -549,10 +549,10 @@ export function AdminAutoDispatchPanel() {
                           ? `${rule.days_offset} dia(s) antes de vencer`
                           : isNever
                             ? rule.days_max
-                              ? `Nunca assinaram · ${rule.days_offset} a ${rule.days_max} dias`
+                              ? `Nunca assinaram · ${rule.days_offset} a ${rule.days_max} dias (máx. 2 e-mails)`
                               : rule.days_offset > 0
-                                ? `Nunca assinaram · há ${rule.days_offset}+ dia(s)`
-                                : 'Nunca assinaram (todos)'
+                                ? `Nunca assinaram · há ${rule.days_offset}+ dia(s) (máx. 2 e-mails)`
+                                : 'Nunca assinaram · máx. 2 e-mails por cliente'
                             : rule.days_max
                               ? `Vencido de ${rule.days_offset} a ${rule.days_max} dias`
                               : `Vencido há ${rule.days_offset}+ dia(s)`}

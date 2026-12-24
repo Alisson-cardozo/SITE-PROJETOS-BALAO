@@ -1466,6 +1466,11 @@ export interface SurfaceUrlOverlayConfig {
     left: number;
   };
   scale: number;
+  /** Multiplicadores independentes de largura/altura (1 = proporcional). */
+  scaleX?: number;
+  scaleY?: number;
+  /** 'free' mantem proporcao base; 'fill' preenche 100% da largura e altura da faixa/superficie. */
+  fitMode?: 'free' | 'fill';
   offsetX: number;
   offsetY: number;
   rotationDeg: number;
@@ -1617,4 +1622,100 @@ export interface GaiolaPratoProjectPayload {
   largura_cm: number;
   altura_cm: number;
   state: GaiolaPratoState;
+}
+
+export interface ClientComunicadoItem extends Comunicado {
+  is_read: boolean;
+  read_at: string | null;
+}
+
+export interface AdminStorageFileItem {
+  path: string;
+  url: string;
+  name: string;
+  folder: string;
+  ext: string;
+  is_image: boolean;
+  size_bytes: number;
+  modified_at: string;
+  age_days: number;
+  is_orphan: boolean;
+  owner_id: number | null;
+  owner_name: string | null;
+  owner_email: string | null;
+  source_type: string | null;
+  source_label: string | null;
+}
+
+export interface AdminStorageUserLogoItem {
+  id: number;
+  owner_name: string;
+  owner_email: string;
+  account_status: string;
+  is_expired: boolean;
+  size_bytes: number;
+  updated_at: string;
+  preview_data: string;
+}
+
+export interface AdminStorageDbProjectItem {
+  key: string;
+  kind: 'riscado' | 'gaiola_prato' | 'bandeira' | 'lanterna';
+  kind_label: string;
+  id: number;
+  nome: string;
+  owner_id: number | null;
+  owner_name: string;
+  owner_email: string;
+  size_bytes: number;
+  updated_at: string;
+}
+
+export interface AdminStorageFolderSummary {
+  folder: string;
+  count: number;
+  size_bytes: number;
+  orphan_count: number;
+}
+
+export interface AdminStorageDbTableStat {
+  key: string;
+  label: string;
+  count: number;
+  size_bytes: number;
+}
+
+export interface AdminStorageOverview {
+  scope: {
+    uploads_dir: string;
+    logs_dir: string;
+    database_name: string;
+  };
+  disk: {
+    total_bytes: number;
+    free_bytes: number;
+    used_bytes: number;
+    used_pct: number;
+  };
+  uploads: {
+    total_files: number;
+    total_bytes: number;
+    orphan_count: number;
+    orphan_bytes: number;
+    folders: AdminStorageFolderSummary[];
+    files: AdminStorageFileItem[];
+  };
+  logs: {
+    count: number;
+    size_bytes: number;
+  };
+  database: {
+    expired_qr_count: number;
+    expired_qr_bytes: number;
+    inactive_logos_count: number;
+    inactive_logos_bytes: number;
+    tables: AdminStorageDbTableStat[];
+    user_logos: AdminStorageUserLogoItem[];
+    projects: AdminStorageDbProjectItem[];
+  };
 }

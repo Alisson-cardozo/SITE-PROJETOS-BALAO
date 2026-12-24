@@ -15,6 +15,8 @@ import {
 
 export interface LequeCanvasHandle {
   fit: () => void;
+  zoomBy: (factor: number) => void;
+  setZoomPct: (pct: number) => void;
 }
 
 interface LequeCanvasViewportProps {
@@ -28,6 +30,7 @@ interface LequeCanvasViewportProps {
   real1to1Plan?: LequeReal1to1Plan;
   watermarkUrl?: string | null;
   artwork?: LequeArtworkConfig | null;
+  onZoomPctChange?: (pct: number) => void;
 }
 
 function halfNetAt(geom: GomoGeometry, y: number): number {
@@ -48,11 +51,15 @@ export const LequeCanvasViewport = memo(
       real1to1Plan,
       watermarkUrl = '/logo-watermark-v3.png',
       artwork = null,
+      onZoomPctChange,
     },
     ref
   ) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const viewRef = useRef({ zoom: 1, panX: 0, panY: 0, initialized: false });
+    const baseZoomRef = useRef<number>(1);
+    const onZoomPctChangeRef = useRef(onZoomPctChange);
+    onZoomPctChangeRef.current = onZoomPctChange;
     const dragRef = useRef<{ active: boolean; x: number; y: number; px: number; py: number }>({
       active: false,
       x: 0,
@@ -196,12 +203,14 @@ export const LequeCanvasViewport = memo(
       const scale = Math.min((cw - pad * 2) / Math.max(1, wb.width), (ch - pad * 2) / Math.max(1, wb.height));
       const cx = wb.minX + wb.width / 2;
       const cy = wb.minY + wb.height / 2;
+      baseZoomRef.current = Math.max(1e-4, scale);
       viewRef.current = {
         zoom: scale,
         panX: cw / 2 - cx * scale,
         panY: ch / 2 - cy * scale,
         initialized: true,
       };
+      onZoomPctChangeRef.current?.(100);
     };
 
     const draw = () => {
@@ -504,10 +513,38 @@ export const LequeCanvasViewport = memo(
       });
     };
 
+    const applyZoomAroundCenter = (nextZoomRaw: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = rect.width / 2;
+      const my = rect.height / 2;
+      const prev = viewRef.current;
+      const base = Math.max(1e-4, baseZoomRef.current);
+      const nextZoom = Math.max(base * 0.25, Math.min(base * 12, nextZoomRaw));
+      const wx = (mx - prev.panX) / prev.zoom;
+      const wy = (my - prev.panY) / prev.zoom;
+      viewRef.current = {
+        zoom: nextZoom,
+        panX: mx - wx * nextZoom,
+        panY: my - wy * nextZoom,
+        initialized: true,
+      };
+      onZoomPctChangeRef.current?.(Math.round((nextZoom / base) * 100));
+      scheduleDraw();
+    };
+
     useImperativeHandle(ref, () => ({
       fit: () => {
         fitView();
         scheduleDraw();
+      },
+      zoomBy: (factor: number) => {
+        applyZoomAroundCenter(viewRef.current.zoom * factor);
+      },
+      setZoomPct: (pct: number) => {
+        const clamped = Math.max(25, Math.min(1200, pct));
+        applyZoomAroundCenter(baseZoomRef.current * (clamped / 100));
       },
     }));
 
@@ -538,7 +575,8 @@ export const LequeCanvasViewport = memo(
         const my = e.clientY - rect.top;
         const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
         const prev = viewRef.current;
-        const nextZoom = Math.max(0.05, Math.min(250, prev.zoom * factor));
+        const base = Math.max(1e-4, baseZoomRef.current);
+        const nextZoom = Math.max(base * 0.25, Math.min(base * 12, prev.zoom * factor));
         const wx = (mx - prev.panX) / prev.zoom;
         const wy = (my - prev.panY) / prev.zoom;
         viewRef.current = {
@@ -547,6 +585,7 @@ export const LequeCanvasViewport = memo(
           panY: my - wy * nextZoom,
           initialized: true,
         };
+        onZoomPctChangeRef.current?.(Math.round((nextZoom / base) * 100));
         scheduleDraw();
       };
 

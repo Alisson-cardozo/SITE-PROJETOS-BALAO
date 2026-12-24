@@ -15,6 +15,7 @@ import { AdminLojaPage } from './pages/AdminLojaPage';
 import { AdminComunicadosPage } from './pages/AdminComunicadosPage';
 import { AdminNotificacoesPage } from './pages/AdminNotificacoesPage';
 import { AdminSuportePage } from './pages/AdminSuportePage';
+import { AdminStoragePage } from './pages/AdminStoragePage';
 
 export function App() {
   const { user, isLoading } = useAuth();
@@ -59,6 +60,7 @@ export function App() {
           if (activeId === 'admin-notificacoes') return <AdminNotificacoesPage onOpenSupport={() => navigateTo('admin-suporte')} />;
           if (activeId === 'admin-comunicacao') return <AdminComunicadosPage />;
           if (activeId === 'admin-suporte') return <AdminSuportePage />;
+          if (activeId === 'admin-armazenamento') return <AdminStoragePage />;
           return null;
         }}
       />

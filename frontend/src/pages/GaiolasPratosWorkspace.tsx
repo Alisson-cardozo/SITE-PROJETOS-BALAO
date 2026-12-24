@@ -123,9 +123,12 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     startPx: number;
     startPy: number;
     startScale: number;
+    startScaleX: number;
+    startScaleY: number;
     startOffsetX: number;
     startOffsetY: number;
     startRotDeg: number;
+    rotRad: number;
     startCrop: { top: number; right: number; bottom: number; left: number };
     boxW: number;
     boxH: number;
@@ -503,9 +506,12 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
           startPx: px,
           startPy: py,
           startScale: currentOv.scale || 1,
+          startScaleX: currentOv.scaleX ?? 1,
+          startScaleY: currentOv.scaleY ?? 1,
           startOffsetX: currentOv.offsetX || 0,
           startOffsetY: currentOv.offsetY || 0,
           startRotDeg: currentOv.rotationDeg || 0,
+          rotRad: box.rotationRad,
           startCrop: {
             top: currentOv.crop?.top ?? 0,
             right: currentOv.crop?.right ?? 0,
@@ -664,10 +670,36 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
             [activeSurface]: { ...currentOv, rotationDeg: ((deg + 540) % 360) - 180 },
           },
         }));
+      } else if (drag.hit === 'scale_n' || drag.hit === 'scale_s') {
+        const cos = Math.cos(-drag.rotRad);
+        const sin = Math.sin(-drag.rotRad);
+        const localY = Math.abs((px - drag.cx) * sin + (py - drag.cy) * cos);
+        const baseHalfH = Math.max(10, drag.boxH / 2);
+        const nextScaleY = Math.max(0.15, Math.min(6.0, Number((drag.startScaleY * (localY / baseHalfH)).toFixed(3))));
+        setState((prev) => ({
+          ...prev,
+          surfaceOverlays: {
+            ...(prev.surfaceOverlays ?? {}),
+            [activeSurface]: { ...currentOv, scaleY: nextScaleY },
+          },
+        }));
+      } else if (drag.hit === 'scale_e' || drag.hit === 'scale_w') {
+        const cos = Math.cos(-drag.rotRad);
+        const sin = Math.sin(-drag.rotRad);
+        const localX = Math.abs((px - drag.cx) * cos - (py - drag.cy) * sin);
+        const baseHalfW = Math.max(10, drag.boxW / 2);
+        const nextScaleX = Math.max(0.15, Math.min(6.0, Number((drag.startScaleX * (localX / baseHalfW)).toFixed(3))));
+        setState((prev) => ({
+          ...prev,
+          surfaceOverlays: {
+            ...(prev.surfaceOverlays ?? {}),
+            [activeSurface]: { ...currentOv, scaleX: nextScaleX },
+          },
+        }));
       } else if (drag.hit.startsWith('scale_')) {
         const d0 = Math.max(12, Math.hypot(drag.startPx - drag.cx, drag.startPy - drag.cy));
         const d1 = Math.max(12, Math.hypot(px - drag.cx, py - drag.cy));
-        const nextScale = Math.max(0.18, Math.min(3.0, Number((drag.startScale * (d1 / d0)).toFixed(3))));
+        const nextScale = Math.max(0.15, Math.min(6.0, Number((drag.startScale * (d1 / d0)).toFixed(3))));
         setState((prev) => ({
           ...prev,
           surfaceOverlays: {
@@ -735,7 +767,7 @@ export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProp
     if (tool !== 'move_image' || !currentOv?.sourceUrl?.trim()) return;
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.07 : 0.93;
-    const nextScale = Math.max(0.18, Math.min(3.0, Number(((currentOv.scale || 1) * factor).toFixed(3))));
+    const nextScale = Math.max(0.15, Math.min(6.0, Number(((currentOv.scale || 1) * factor).toFixed(3))));
     setState((prev) => ({
       ...prev,
       surfaceOverlays: {

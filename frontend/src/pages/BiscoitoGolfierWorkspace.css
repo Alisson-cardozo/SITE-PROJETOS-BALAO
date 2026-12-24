@@ -1,0 +1,725 @@
+/* Biscoito & Cesto de Golfier — Estúdio Didático e Responsivo */
+.bgw-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.bgw-root *,
+.bgw-root *::before,
+.bgw-root *::after {
+  box-sizing: border-box;
+}
+
+/* Header & Stepper Navigation */
+.bgw-topbar {
+  background: linear-gradient(135deg, #0f172a 0%, #111c33 100%);
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.bgw-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.bgw-brand-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.bgw-brand h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.bgw-brand p {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.bgw-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: #020617;
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid #1e293b;
+}
+
+.bgw-nav-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.bgw-nav-btn:hover {
+  color: #f8fafc;
+  background: rgba(30, 41, 59, 0.7);
+}
+
+.bgw-nav-btn.active {
+  background: #0284c7;
+  border-color: #38bdf8;
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(2, 132, 199, 0.35);
+}
+
+.bgw-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: rgba(148, 163, 184, 0.18);
+  color: inherit;
+}
+
+.bgw-nav-btn.active .bgw-step-num {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+/* Tab 1: Start Screen (Didactic Onboarding Cards) */
+.bgw-start-hero {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bgw-start-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bgw-start-head h3 {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.bgw-start-head p {
+  margin: 3px 0 0;
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+.bgw-start-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.bgw-start-card {
+  position: relative;
+  text-align: left;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid #26354d;
+  background: linear-gradient(160deg, #131f36 0%, #0b1324 100%);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.bgw-start-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+.bgw-start-card.sky {
+  border-color: rgba(56, 189, 248, 0.4);
+}
+.bgw-start-card.sky:hover {
+  border-color: #38bdf8;
+}
+
+.bgw-start-card.amber {
+  border-color: rgba(251, 146, 60, 0.42);
+}
+.bgw-start-card.amber:hover {
+  border-color: #fb923c;
+}
+
+.bgw-start-card.emerald {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.bgw-start-card.emerald:hover {
+  border-color: #34d399;
+}
+
+.bgw-start-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+.bgw-start-visual {
+  width: 54px;
+  height: 54px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.bgw-start-card.sky .bgw-start-visual {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.bgw-start-card.amber .bgw-start-visual {
+  color: #fb923c;
+  border-color: rgba(251, 146, 60, 0.35);
+}
+
+.bgw-start-card.emerald .bgw-start-visual {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.bgw-start-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.bgw-start-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.bgw-start-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.bgw-start-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bgw-start-cta {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 0.8rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.bgw-start-card.sky .bgw-start-cta {
+  color: #38bdf8;
+}
+.bgw-start-card.amber .bgw-start-cta {
+  color: #fb923c;
+}
+.bgw-start-card.emerald .bgw-start-cta {
+  color: #4ade80;
+}
+
+/* 3-step How It Works strip */
+.bgw-howto-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #020617;
+  border: 1px solid #1e293b;
+}
+
+.bgw-howto-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.bgw-howto-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+  font-size: 0.74rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bgw-howto-step strong {
+  display: block;
+  font-size: 0.78rem;
+  color: #e2e8f0;
+  margin-bottom: 2px;
+}
+
+.bgw-howto-step span {
+  display: block;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+/* Tab 2: Editor Main Layout */
+.bgw-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 14px;
+  align-items: start;
+  width: 100%;
+}
+
+.bgw-editor-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Step 1 + Step 2 Guided Selector Box */
+.bgw-selector-card {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bgw-selector-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bgw-selector-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bgw-selector-label strong {
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.bgw-selector-label span {
+  font-size: 0.73rem;
+  color: #94a3b8;
+}
+
+.bgw-piece-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bgw-piece-btn {
+  appearance: none;
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid #26354d;
+  background: #081020;
+  color: #cbd5e1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: all 0.15s ease;
+  min-width: 0;
+}
+
+.bgw-piece-btn:hover {
+  border-color: #475569;
+  background: #121f36;
+}
+
+.bgw-piece-btn.active {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(2, 132, 199, 0.1));
+  color: #f8fafc;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25);
+}
+
+.bgw-piece-btn.active.cesto {
+  border-color: #fb923c;
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.22), rgba(234, 88, 12, 0.1));
+  box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.25);
+}
+
+.bgw-piece-btn.is-off {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.bgw-piece-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #94a3b8;
+}
+
+.bgw-piece-btn.active .bgw-piece-icon {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(12, 74, 110, 0.45);
+}
+
+.bgw-piece-btn.active.cesto .bgw-piece-icon {
+  color: #fb923c;
+  border-color: rgba(251, 146, 60, 0.45);
+  background: rgba(124, 45, 18, 0.45);
+}
+
+.bgw-piece-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bgw-piece-text strong {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: inherit;
+  line-height: 1.2;
+}
+
+.bgw-piece-text small {
+  font-size: 0.69rem;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+
+.bgw-piece-btn.active .bgw-piece-text small {
+  color: #cbd5e1;
+}
+
+/* Art Mode + Border Cutout Toolbar */
+.bgw-mode-bar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid #1e293b;
+}
+
+.bgw-artmode-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  flex: 1 1 280px;
+}
+
+.bgw-artmode-btn {
+  appearance: none;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #26354d;
+  background: #020617;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s ease;
+}
+
+.bgw-artmode-btn:hover {
+  border-color: #475569;
+  color: #e2e8f0;
+}
+
+.bgw-artmode-btn.active-geo {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.16);
+  color: #e0f2fe;
+}
+
+.bgw-artmode-btn.active-taq {
+  border-color: #fb923c;
+  background: rgba(249, 115, 22, 0.18);
+  color: #ffedd5;
+}
+
+.bgw-artmode-btn strong {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.bgw-artmode-btn small {
+  display: block;
+  font-size: 0.68rem;
+  opacity: 0.85;
+  line-height: 1.25;
+}
+
+/* Contextual Tip Banner */
+.bgw-tip-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.09);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  color: #bae6fd;
+  font-size: 0.77rem;
+  line-height: 1.4;
+}
+
+.bgw-tip-banner svg {
+  flex-shrink: 0;
+  color: #38bdf8;
+}
+
+/* Optional 3D Edge Cutout Accordion (clean, non-intrusive) */
+.bgw-cutout-box {
+  background: #0b1324;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+
+.bgw-cutout-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  list-style: none;
+}
+
+.bgw-cutout-summary::-webkit-details-marker {
+  display: none;
+}
+
+.bgw-cutout-pill {
+  font-size: 0.69rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+
+.bgw-cutout-pill.is-3d {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.bgw-cutout-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+
+/* Right Column: 3D Preview + Clean Settings */
+.bgw-editor-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #020617;
+  border: 1px solid #1e293b;
+  border-radius: 14px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.bgw-side-section {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 11px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bgw-side-section.biscoito {
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+.bgw-side-section.cesto {
+  border-color: rgba(251, 146, 60, 0.35);
+}
+
+.bgw-side-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bgw-side-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.bgw-field-hint {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  margin-top: 2px;
+  display: block;
+  line-height: 1.3;
+}
+
+.bgw-export-card {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 11px;
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bgw-export-card h4 {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.bgw-export-card p {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+/* Responsive Breakpoints */
+@media (max-width: 1120px) {
+  .bgw-editor-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .bgw-editor-side {
+    width: 100%;
+  }
+}
+
+@media (max-width: 780px) {
+  .bgw-start-grid,
+  .bgw-howto-strip,
+  .bgw-piece-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bgw-topbar {
+    padding: 12px 14px;
+  }
+
+  .bgw-nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bgw-nav-btn {
+    justify-content: center;
+    font-size: 0.76rem;
+    padding: 7px 8px;
+  }
+
+  .bgw-artmode-group {
+    grid-template-columns: 1fr;
+  }
+}

@@ -5,6 +5,8 @@ import {
   Crop,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
+  Minimize2,
   Move,
   RotateCcw,
   Sparkles,
@@ -24,7 +26,7 @@ interface SurfaceUrlOverlayBoxProps {
   state: GaiolaPratoState;
   onChangeOverlay: (
     nextOverlay: SurfaceUrlOverlayConfig | undefined,
-    options?: { enableBiscoitoPopout?: boolean }
+    options?: { enableBiscoitoPopout?: boolean; disableBiscoitoPopout?: boolean }
   ) => void;
   title?: string;
   canvasEditMode?: 'transform' | 'crop';
@@ -39,7 +41,7 @@ export function SurfaceUrlOverlayBox({
   surface,
   state,
   onChangeOverlay,
-  title = 'Edição de Imagem por URL (Arraste, Corte & Contorno)',
+  title = 'Colocar Imagem Pronta (Link / URL)',
   canvasEditMode = 'transform',
   onChangeCanvasEditMode,
   isMoveToolActive = false,
@@ -76,14 +78,13 @@ export function SurfaceUrlOverlayBox({
       setErrorMsg(res.error || 'Não foi possível carregar ou vetorizar a URL.');
       return;
     }
-    const shouldAutoPopout =
-      Boolean(activateMove && state.tipo === 'biscoito' && surface === 'gaiola_side' && !biscoitoPopoutActive);
+    const shouldAutoPopout = false;
     onChangeOverlay(
       {
         ...cfgToRun,
         sourceUrl: clean,
         aspectRatio: res.aspectRatio,
-        offsetY: shouldAutoPopout && Math.abs(cfgToRun.offsetY || 0) < 0.05 ? 0.16 : cfgToRun.offsetY,
+        offsetY: cfgToRun.offsetY,
       },
       { enableBiscoitoPopout: shouldAutoPopout }
     );
@@ -125,7 +126,7 @@ export function SurfaceUrlOverlayBox({
           {title}
         </span>
         <span style={{ fontSize: '0.67rem', color: '#94a3b8' }}>
-          Salva só o link URL (super leve)
+          Cole o link da imagem e ajuste no quadro
         </span>
       </div>
 
@@ -221,6 +222,89 @@ export function SurfaceUrlOverlayBox({
             </button>
           </div>
 
+          {/* Preencher 100% da Faixa/Superficie vs Proporcao Original */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
+            <button
+              type="button"
+              data-testid={`url-overlay-fill-surface-${surface}`}
+              onClick={() => {
+                onChangeOverlay(
+                  {
+                    ...activeCfg,
+                    fitMode: 'fill',
+                    scale: 1,
+                    scaleX: 1,
+                    scaleY: 1,
+                    offsetX: 0,
+                    offsetY: 0,
+                    rotationDeg: 0,
+                    removeWhiteBg: surface === 'gaiola_side' || surface === 'cesto_cup' ? false : activeCfg.removeWhiteBg,
+                  },
+                  surface === 'gaiola_side' && state.tipo === 'biscoito'
+                    ? { disableBiscoitoPopout: true }
+                    : undefined
+                );
+                onChangeCanvasEditMode?.('transform');
+                onActivateMoveTool?.();
+              }}
+              style={{
+                padding: '7px 6px',
+                borderRadius: '7px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                border: activeCfg.fitMode === 'fill' ? '1px solid #10b981' : '1px solid rgba(16, 185, 129, 0.45)',
+                background: activeCfg.fitMode === 'fill' ? 'rgba(16, 185, 129, 0.28)' : 'rgba(16, 185, 129, 0.1)',
+                color: '#d1fae5',
+              }}
+              title="Estica e encaixa a imagem exatamente em 100% da largura e altura da peça, sem sobrar espaço e sem vazar fora"
+            >
+              <Maximize2 size={13} />
+              {state.tipo === 'biscoito' && surface === 'gaiola_side'
+                ? 'Preencher Biscoito Todo (100%)'
+                : 'Preencher Área Toda (100%)'}
+            </button>
+            <button
+              type="button"
+              data-testid={`url-overlay-fit-free-${surface}`}
+              onClick={() => {
+                onChangeOverlay({
+                  ...activeCfg,
+                  fitMode: 'free',
+                  scale: 1,
+                  scaleX: 1,
+                  scaleY: 1,
+                  offsetX: 0,
+                  offsetY: 0,
+                  rotationDeg: 0,
+                });
+                onChangeCanvasEditMode?.('transform');
+                onActivateMoveTool?.();
+              }}
+              style={{
+                padding: '7px 6px',
+                borderRadius: '7px',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                border: activeCfg.fitMode !== 'fill' ? '1px solid #38bdf8' : '1px solid #334155',
+                background: activeCfg.fitMode !== 'fill' ? 'rgba(56, 189, 248, 0.16)' : '#020617',
+                color: activeCfg.fitMode !== 'fill' ? '#e0f2fe' : '#94a3b8',
+              }}
+              title="Mantém a proporção original da imagem para ajustar livremente"
+            >
+              <Minimize2 size={13} /> Proporção Original
+            </button>
+          </div>
+
           {/* Frente vs Fundo */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '5px' }}>
             <button
@@ -267,112 +351,117 @@ export function SurfaceUrlOverlayBox({
             </button>
           </div>
 
-          {onToggleBiscoitoPopout ? (
-            <button
-              type="button"
-              data-testid="url-overlay-biscoito-popout-3d"
-              onClick={onToggleBiscoitoPopout}
-              style={{
-                padding: '7px 10px',
-                borderRadius: '7px',
-                fontSize: '0.73rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                border: biscoitoPopoutActive ? '1px solid #f59e0b' : '1px solid #334155',
-                background: biscoitoPopoutActive ? 'rgba(245, 158, 11, 0.24)' : '#020617',
-                color: biscoitoPopoutActive ? '#fde68a' : '#cbd5e1',
-              }}
-            >
-              <Sparkles size={13} />
-              {biscoitoPopoutActive
-                ? 'Arte Saindo p/ Fora do Biscoito (3D Ativo — Clique p/ Faixa Reta)'
-                : 'Fazer Arte Sair da Borda do Biscoito (Efeito 3D)'}
-            </button>
-          ) : null}
+          {/* Efeitos Extras (Recorte, Contorno, Estilo) recolhiveis para manter a tela limpa */}
+          <details style={{ background: '#020617', borderRadius: '8px', padding: '7px 9px', border: '1px solid #1e293b' }}>
+            <summary style={{ fontSize: '0.73rem', fontWeight: 700, color: '#cbd5e1', cursor: 'pointer' }}>
+              Estilo, Fundo Transparente e Contorno (Opcional)
+            </summary>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
+              {/* Estilo Vetor Color / Linear / Original */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '4px' }}>
+                {(
+                  [
+                    ['original', 'Original'],
+                    ['vector_color', 'Vetor Color'],
+                    ['vector_linear', 'Só Risco'],
+                  ] as const
+                ).map(([mId, mLabel]) => (
+                  <button
+                    key={mId}
+                    type="button"
+                    onClick={() => updateAndRefresh({ styleMode: mId })}
+                    style={{
+                      padding: '5px 4px',
+                      borderRadius: '6px',
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      border: activeCfg.styleMode === mId ? '1px solid #c084fc' : '1px solid #334155',
+                      background: activeCfg.styleMode === mId ? 'rgba(168, 85, 247, 0.25)' : '#0f172a',
+                      color: activeCfg.styleMode === mId ? '#f3e8ff' : '#94a3b8',
+                    }}
+                  >
+                    {mLabel}
+                  </button>
+                ))}
+              </div>
 
-          {/* Contorno + Fundo Branco */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', background: '#020617', padding: '8px', borderRadius: '8px', border: '1px solid #1e293b' }}>
-            <label style={{ fontSize: '0.73rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={Boolean(activeCfg.removeWhiteBg)}
-                onChange={(e) => updateAndRefresh({ removeWhiteBg: e.target.checked })}
-              />
-              <span>Remover fundo branco (Recorte transparente / 3D)</span>
-            </label>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-              <label style={{ fontSize: '0.73rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+              <label style={{ fontSize: '0.73rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '7px', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
-                  data-testid={`url-overlay-contour-toggle-${surface}`}
-                  checked={Boolean(activeCfg.contourEnabled)}
-                  onChange={(e) => updateAndRefresh({ contourEnabled: e.target.checked })}
+                  checked={Boolean(activeCfg.removeWhiteBg)}
+                  onChange={(e) => updateAndRefresh({ removeWhiteBg: e.target.checked })}
                 />
-                <span>Adicionar Contorno em volta</span>
+                <span>Remover fundo branco (transparente)</span>
               </label>
-              {activeCfg.contourEnabled ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                <label style={{ fontSize: '0.73rem', color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
                   <input
-                    type="color"
-                    value={activeCfg.contourColor || '#000000'}
-                    onChange={(e) => updateAndRefresh({ contourColor: e.target.value })}
-                    title="Cor do contorno"
-                    style={{ width: '26px', height: '22px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    type="checkbox"
+                    data-testid={`url-overlay-contour-toggle-${surface}`}
+                    checked={Boolean(activeCfg.contourEnabled)}
+                    onChange={(e) => updateAndRefresh({ contourEnabled: e.target.checked })}
                   />
-                  <input
-                    type="range"
-                    min={1}
-                    max={16}
-                    step={1}
-                    value={activeCfg.contourWidth ?? 5}
-                    onChange={(e) => updateAndRefresh({ contourWidth: Number(e.target.value) })}
-                    style={{ width: '78px' }}
-                    title={`Espessura: ${activeCfg.contourWidth ?? 5}px`}
-                  />
-                </div>
+                  <span>Contorno em volta da arte</span>
+                </label>
+                {activeCfg.contourEnabled ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <input
+                      type="color"
+                      value={activeCfg.contourColor || '#000000'}
+                      onChange={(e) => updateAndRefresh({ contourColor: e.target.value })}
+                      title="Cor do contorno"
+                      style={{ width: '26px', height: '22px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    />
+                    <input
+                      type="range"
+                      min={1}
+                      max={16}
+                      step={1}
+                      value={activeCfg.contourWidth ?? 5}
+                      onChange={(e) => updateAndRefresh({ contourWidth: Number(e.target.value) })}
+                      style={{ width: '78px' }}
+                      title={`Espessura: ${activeCfg.contourWidth ?? 5}px`}
+                    />
+                  </div>
+                ) : null}
+              </div>
+
+              {onToggleBiscoitoPopout ? (
+                <button
+                  type="button"
+                  data-testid="url-overlay-biscoito-popout-3d"
+                  onClick={onToggleBiscoitoPopout}
+                  style={{
+                    padding: '6px 9px',
+                    borderRadius: '7px',
+                    fontSize: '0.71rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    border: biscoitoPopoutActive ? '1px solid #f59e0b' : '1px solid #334155',
+                    background: biscoitoPopoutActive ? 'rgba(245, 158, 11, 0.24)' : '#0f172a',
+                    color: biscoitoPopoutActive ? '#fde68a' : '#cbd5e1',
+                  }}
+                >
+                  <Sparkles size={13} />
+                  {biscoitoPopoutActive
+                    ? 'Voltar para Faixa Reta (dentro da borda)'
+                    : 'Deixar Arte Sair para Fora da Borda (3D)'}
+                </button>
               ) : null}
             </div>
-          </div>
-
-          {/* Estilo Vetor Color / Linear / Original */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '4px' }}>
-            {(
-              [
-                ['vector_color', 'Vetor Color'],
-                ['vector_linear', 'Linear Risco'],
-                ['original', 'Original'],
-              ] as const
-            ).map(([mId, mLabel]) => (
-              <button
-                key={mId}
-                type="button"
-                onClick={() => updateAndRefresh({ styleMode: mId })}
-                style={{
-                  padding: '5px 4px',
-                  borderRadius: '6px',
-                  fontSize: '0.7rem',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  border: activeCfg.styleMode === mId ? '1px solid #c084fc' : '1px solid #334155',
-                  background: activeCfg.styleMode === mId ? 'rgba(168, 85, 247, 0.25)' : '#020617',
-                  color: activeCfg.styleMode === mId ? '#f3e8ff' : '#94a3b8',
-                }}
-              >
-                {mLabel}
-              </button>
-            ))}
-          </div>
+          </details>
 
           {/* Dica rapida do mouse */}
           <div style={{ fontSize: '0.7rem', color: '#7dd3fc', background: 'rgba(14, 165, 233, 0.1)', padding: '6px 8px', borderRadius: '6px', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
             {canvasEditMode === 'crop'
               ? 'No desenho: arraste as alças laranjas nas 4 bordas da imagem para cortar o excesso.'
-              : 'Dica: clique e arraste direto no desenho para mover, puxe os cantos azuis para aumentar/diminuir, use o scroll para zoom ou puxe a bolinha roxa no topo para girar.'}
+              : 'Dica: clique em "Preencher Biscoito Todo (100%)" para encaixar certinho na faixa toda, ou puxe as barras verdes nas 4 bordas para esticar só altura/largura, e os cantos azuis para aumentar proporcional.'}
           </div>
 
           {/* Ajuste Fino recolhivel para nao poluir a tela */}
@@ -400,7 +489,7 @@ export function SurfaceUrlOverlayBox({
                   <input
                     type="range"
                     min={0.2}
-                    max={2.8}
+                    max={5.0}
                     step={0.05}
                     value={activeCfg.scale}
                     onChange={(e) => onChangeOverlay({ ...activeCfg, scale: Number(e.target.value) })}
@@ -417,6 +506,28 @@ export function SurfaceUrlOverlayBox({
                     onChange={(e) => onChangeOverlay({ ...activeCfg, rotationDeg: Number(e.target.value) })}
                   />
                 </label>
+                <label style={{ fontSize: '0.7rem', color: '#a7f3d0', display: 'flex', flexDirection: 'column' }}>
+                  <span>Esticar Largura ({Math.round((activeCfg.scaleX ?? 1) * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={5.0}
+                    step={0.05}
+                    value={activeCfg.scaleX ?? 1}
+                    onChange={(e) => onChangeOverlay({ ...activeCfg, scaleX: Number(e.target.value) })}
+                  />
+                </label>
+                <label style={{ fontSize: '0.7rem', color: '#a7f3d0', display: 'flex', flexDirection: 'column' }}>
+                  <span>Esticar Altura ({Math.round((activeCfg.scaleY ?? 1) * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={5.0}
+                    step={0.05}
+                    value={activeCfg.scaleY ?? 1}
+                    onChange={(e) => onChangeOverlay({ ...activeCfg, scaleY: Number(e.target.value) })}
+                  />
+                </label>
               </div>
               <div style={{ display: 'flex', gap: '6px' }}>
                 <button
@@ -426,7 +537,10 @@ export function SurfaceUrlOverlayBox({
                   onClick={() =>
                     onChangeOverlay({
                       ...activeCfg,
+                      fitMode: 'free',
                       scale: 1,
+                      scaleX: 1,
+                      scaleY: 1,
                       offsetX: 0,
                       offsetY: 0,
                       rotationDeg: 0,

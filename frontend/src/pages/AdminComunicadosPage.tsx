@@ -361,7 +361,7 @@ export function AdminComunicadosPage() {
     {
       id: 'never_bought',
       title: 'Nunca Assinaram',
-      subtitle: 'Só criaram conta',
+      subtitle: 'Só criaram conta (máx. 2 e-mails)',
       count: counts?.never_bought ?? 0,
       accent: '#38bdf8',
       icon: <Users size={16} color="#7dd3fc" />,

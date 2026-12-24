@@ -87,9 +87,12 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     startPx: number;
     startPy: number;
     startScale: number;
+    startScaleX: number;
+    startScaleY: number;
     startOffsetX: number;
     startOffsetY: number;
     startRotDeg: number;
+    rotRad: number;
     startCrop: { top: number; right: number; bottom: number; left: number };
     boxW: number;
     boxH: number;
@@ -291,7 +294,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     }
 
     if (isSq && stripCanvasRef.current) {
-      const n = Math.max(2, Math.min(24, Math.round(repeats || 8)));
+      const n = Math.max(1, Math.min(24, Math.round(repeats || 8)));
       const rawTileW = 180;
       const rawTileH = Math.max(76, Math.round((rawTileW * canvasH) / canvasW));
       const tileCanvas = document.createElement('canvas');
@@ -306,8 +309,8 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         omitOuterTileBorder: true,
         transparentOutside: isCustomCesto || is3DCutoutBiscoito,
       });
-      const padX = Math.round(rawTileW * 0.03);
-      const padY = Math.round(rawTileH * 0.03);
+      const padX = Math.ceil(rawTileW * 0.03) + 1;
+      const padY = Math.ceil(rawTileH * 0.03) + 1;
       const cropW = Math.max(8, rawTileW - padX * 2);
       const cropH = Math.max(8, rawTileH - padY * 2);
       const strip = stripCanvasRef.current;
@@ -320,9 +323,6 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         sctx.clearRect(0, 0, strip.width, strip.height);
         for (let i = 0; i < n; i += 1) {
           sctx.drawImage(tileCanvas, padX, padY, cropW, cropH, i * tileW, 0, tileW, tileH);
-          sctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-          sctx.lineWidth = 1;
-          sctx.strokeRect(i * tileW + 0.5, 0.5, tileW - 1, tileH - 1);
         }
       }
     }
@@ -446,9 +446,12 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
           startPx: px,
           startPy: py,
           startScale: currentOv.scale || 1,
+          startScaleX: currentOv.scaleX ?? 1,
+          startScaleY: currentOv.scaleY ?? 1,
           startOffsetX: currentOv.offsetX || 0,
           startOffsetY: currentOv.offsetY || 0,
           startRotDeg: currentOv.rotationDeg || 0,
+          rotRad: box.rotationRad,
           startCrop: {
             top: currentOv.crop?.top ?? 0,
             right: currentOv.crop?.right ?? 0,
@@ -598,10 +601,36 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
             [surface]: { ...currentOv, rotationDeg: ((deg + 540) % 360) - 180 },
           },
         });
+      } else if (drag.hit === 'scale_n' || drag.hit === 'scale_s') {
+        const cos = Math.cos(-drag.rotRad);
+        const sin = Math.sin(-drag.rotRad);
+        const localY = Math.abs((px - drag.cx) * sin + (py - drag.cy) * cos);
+        const baseHalfH = Math.max(10, drag.boxH / 2);
+        const nextScaleY = Math.max(0.15, Math.min(6.0, Number((drag.startScaleY * (localY / baseHalfH)).toFixed(3))));
+        onChangeState({
+          ...state,
+          surfaceOverlays: {
+            ...(state.surfaceOverlays ?? {}),
+            [surface]: { ...currentOv, scaleY: nextScaleY },
+          },
+        });
+      } else if (drag.hit === 'scale_e' || drag.hit === 'scale_w') {
+        const cos = Math.cos(-drag.rotRad);
+        const sin = Math.sin(-drag.rotRad);
+        const localX = Math.abs((px - drag.cx) * cos - (py - drag.cy) * sin);
+        const baseHalfW = Math.max(10, drag.boxW / 2);
+        const nextScaleX = Math.max(0.15, Math.min(6.0, Number((drag.startScaleX * (localX / baseHalfW)).toFixed(3))));
+        onChangeState({
+          ...state,
+          surfaceOverlays: {
+            ...(state.surfaceOverlays ?? {}),
+            [surface]: { ...currentOv, scaleX: nextScaleX },
+          },
+        });
       } else if (drag.hit.startsWith('scale_')) {
         const d0 = Math.max(12, Math.hypot(drag.startPx - drag.cx, drag.startPy - drag.cy));
         const d1 = Math.max(12, Math.hypot(px - drag.cx, py - drag.cy));
-        const nextScale = Math.max(0.18, Math.min(3.0, Number((drag.startScale * (d1 / d0)).toFixed(3))));
+        const nextScale = Math.max(0.15, Math.min(6.0, Number((drag.startScale * (d1 / d0)).toFixed(3))));
         onChangeState({
           ...state,
           surfaceOverlays: {
@@ -670,7 +699,7 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     if (tool !== 'move_image' || !currentOv?.sourceUrl?.trim()) return;
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.07 : 0.93;
-    const nextScale = Math.max(0.18, Math.min(3.0, Number(((currentOv.scale || 1) * factor).toFixed(3))));
+    const nextScale = Math.max(0.15, Math.min(6.0, Number(((currentOv.scale || 1) * factor).toFixed(3))));
     onChangeState({
       ...state,
       surfaceOverlays: {
@@ -924,8 +953,9 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
               finishFreehand();
             }}
             style={{
-              width: '100%',
+              width: canvasW >= canvasH ? '100%' : 'auto',
               maxWidth: '480px',
+              maxHeight: '480px',
               aspectRatio: `${canvasW} / ${canvasH}`,
               borderRadius: '8px',
               cursor:
@@ -944,22 +974,24 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         </div>
 
         <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '8px', textAlign: 'center' }}>
-          {tool === 'move_image' && 'Arraste a imagem com o mouse, puxe os cantos para redimensionar, bolinha roxa para girar ou scroll para zoom.'}
-          {tool === 'line' && 'Clique no ponto inicial e no ponto final (encaixe automático nos pontos azuis).'}
-          {tool === 'rect' && 'Clique em 1 canto e depois no canto oposto para desenhar um quadrado/retângulo.'}
-          {tool === 'curve' && 'Clique início → fim → ponto do arco para fazer a curva.'}
-          {tool === 'circle' && 'Clique no centro e depois arraste até o raio desejado.'}
-          {tool === 'half_circle' && 'Clique nos dois extremos para desenhar o meio círculo.'}
-          {tool === 'dot' && 'Clique para adicionar uma bolinha.'}
-          {tool === 'freehand' && 'Segure e arraste para riscar livremente.'}
-          {tool === 'bucket' && 'Clique dentro de qualquer espaço fechado para colorir somente aquela área.'}
-          {tool === 'erase' && 'Clique perto de um traço para removê-lo.'}
+          {tool === 'move_image' && 'Arraste a imagem para mover · Barras verdes nas bordas para esticar altura/largura · Cantos azuis para aumentar proporcional.'}
+          {tool === 'line' && 'Clique no início e no fim da linha (encaixa sozinho nos pontinhos azuis).'}
+          {tool === 'rect' && 'Clique em 1 canto e depois no canto oposto para fazer um quadrado/retângulo.'}
+          {tool === 'curve' && 'Clique no início → fim → meio para curvar a linha.'}
+          {tool === 'circle' && 'Clique no centro e depois clique na borda do círculo.'}
+          {tool === 'half_circle' && 'Clique nas duas pontas para fazer meio círculo.'}
+          {tool === 'dot' && 'Clique onde quiser colocar uma bolinha.'}
+          {tool === 'freehand' && 'Segure e arraste para desenhar livremente.'}
+          {tool === 'bucket' && 'Clique dentro de uma área fechada para pintar com a cor escolhida.'}
+          {tool === 'erase' && 'Clique perto de um traço para apagar.'}
         </div>
 
         {isSq && (
           <div style={{ marginTop: '12px', background: '#020617', padding: '8px', borderRadius: '8px', border: '1px solid #1e293b' }}>
             <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginBottom: '6px' }}>
-              Tira Contínua ({repeats}× repetido em volta)
+              {repeats === 1
+                ? 'Prévia da Faixa Inteira (1 volta única, sem repetir)'
+                : `Prévia da Tira Contínua (repetida ${repeats}× em volta)`}
             </div>
             <canvas
               ref={stripCanvasRef}
@@ -1030,6 +1062,26 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
                 ...prev,
                 surfaceOverlays: Object.keys(cur).length > 0 ? cur : undefined,
               };
+              if (ovOpts?.disableBiscoitoPopout && prev.tipo === 'biscoito' && surface === 'gaiola_side') {
+                const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
+                if (prevCfg.biscoitoLateralModel && prevCfg.biscoitoLateralModel !== 'reto') {
+                  const targetState: GaiolaPratoState = {
+                    ...nextState,
+                    biscoitoConfig: { ...prevCfg, biscoitoLateralModel: 'reto' },
+                  };
+                  const remapped = remapBiscoitoBandStrokesAndFills(
+                    prev.sideStrokes,
+                    prev.sideFills,
+                    getBiscoitoLateralBandBounds(prev),
+                    getBiscoitoLateralBandBounds(targetState)
+                  );
+                  nextState = {
+                    ...targetState,
+                    sideStrokes: remapped.strokes,
+                    sideFills: remapped.fills,
+                  };
+                }
+              }
               if (ovOpts?.enableBiscoitoPopout && prev.tipo === 'biscoito' && surface === 'gaiola_side') {
                 const prevCfg = prev.biscoitoConfig ?? createDefaultBiscoitoConfig();
                 if (!prevCfg.biscoitoLateralModel || prevCfg.biscoitoLateralModel === 'reto') {

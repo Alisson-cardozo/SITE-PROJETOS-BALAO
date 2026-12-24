@@ -62,8 +62,8 @@ function createCanvasTextureFromSurface(
       omitOuterTileBorder: true,
       transparentOutside,
     });
-    const padX = Math.round(sqW * 0.03);
-    const padY = Math.round(sqH * 0.03);
+    const padX = Math.ceil(sqW * 0.03) + 1;
+    const padY = Math.ceil(sqH * 0.03) + 1;
     const cropW = Math.max(8, sqW - padX * 2);
     const cropH = Math.max(8, sqH - padY * 2);
 
@@ -1121,8 +1121,85 @@ export function buildBiscoitoPreviewShowcaseGroup(
 }
 
 /**
- * Constroi as linhas caidas em U (tirantes/sinos) que descem da linha do bojo do balao,
- * fazem uma barriga curva abaixo do biscoito e sobem prendendo na borda externa do biscoito.
+ * Constroi uma geometria de fita/cordao 3D ao longo de uma curva no plano radial (cos, 0, sin),
+ * com largura tangencial (ribbon) e espessura radial suaves (vira cordao fino quando estreita e
+ * fita larga realista quando a espessura aumenta).
+ */
+function buildRibbonAlongRadialCurve(
+  curve: THREE.Curve<THREE.Vector3>,
+  cos: number,
+  sin: number,
+  halfWidth: number,
+  halfThickness: number,
+  segments = 36
+): THREE.BufferGeometry {
+  const ringSides = 6;
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+
+  // Vetor tangencial horizontal (largura da fita) perpendicular ao plano radial da curva
+  const binormal = new THREE.Vector3(-sin, 0, cos);
+  const tangent = new THREE.Vector3();
+  const normal = new THREE.Vector3();
+  const pt = new THREE.Vector3();
+  const vNorm = new THREE.Vector3();
+
+  for (let s = 0; s <= segments; s += 1) {
+    const t = s / segments;
+    curve.getPoint(t, pt);
+    curve.getTangent(t, tangent).normalize();
+    normal.crossVectors(binormal, tangent);
+    if (normal.lengthSq() < 1e-6) {
+      normal.set(cos, 0, sin);
+    } else {
+      normal.normalize();
+    }
+
+    for (let k = 0; k < ringSides; k += 1) {
+      const phi = (k / ringSides) * Math.PI * 2;
+      const cPhi = Math.cos(phi);
+      const sPhi = Math.sin(phi);
+      const vx = pt.x + binormal.x * (cPhi * halfWidth) + normal.x * (sPhi * halfThickness);
+      const vy = pt.y + binormal.y * (cPhi * halfWidth) + normal.y * (sPhi * halfThickness);
+      const vz = pt.z + binormal.z * (cPhi * halfWidth) + normal.z * (sPhi * halfThickness);
+      positions.push(vx, vy, vz);
+
+      vNorm
+        .set(
+          binormal.x * (cPhi / Math.max(1e-5, halfWidth)) + normal.x * (sPhi / Math.max(1e-5, halfThickness)),
+          binormal.y * (cPhi / Math.max(1e-5, halfWidth)) + normal.y * (sPhi / Math.max(1e-5, halfThickness)),
+          binormal.z * (cPhi / Math.max(1e-5, halfWidth)) + normal.z * (sPhi / Math.max(1e-5, halfThickness))
+        )
+        .normalize();
+      normals.push(vNorm.x, vNorm.y, vNorm.z);
+    }
+  }
+
+  for (let s = 0; s < segments; s += 1) {
+    const rowA = s * ringSides;
+    const rowB = (s + 1) * ringSides;
+    for (let k = 0; k < ringSides; k += 1) {
+      const kNext = (k + 1) % ringSides;
+      const a = rowA + k;
+      const b = rowA + kNext;
+      const c = rowB + kNext;
+      const d = rowB + k;
+      indices.push(a, d, b, b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/**
+ * Constroi as linhas/fitas caidas do bojo do balao:
+ * - mode === 'attached': descem do bojo, fazem curva em U e prendem na borda do biscoito ou direto na boca.
+ * - mode === 'loose': caem soltas para baixo ao redor do bojo (fitas/rabiolas soltas).
  */
 export function buildBojoToBiscoitoCordsGroup(params: {
   bojoY: number;
@@ -1134,6 +1211,9 @@ export function buildBojoToBiscoitoCordsGroup(params: {
   cordCount: number;
   cordColor: string | number;
   cmToWorld: number;
+  attachToMouthOnly?: boolean;
+  cordStyle?: 'attached' | 'loose';
+  cordWidthCm?: number;
 }): THREE.Group {
   const {
     bojoY,
@@ -1145,20 +1225,35 @@ export function buildBojoToBiscoitoCordsGroup(params: {
     cordCount,
     cordColor,
     cmToWorld,
+    attachToMouthOnly = false,
+    cordStyle = 'attached',
+    cordWidthCm = 2,
   } = params;
 
   const group = new THREE.Group();
-  const count = Math.max(4, Math.min(48, Math.round(cordCount || 16)));
-  const drop = Math.max(0.05, dropBelowBiscoitoWorld);
-  const outerR = Math.max(bojoRadius, biscoitoRadius * 1.15);
-  const attachY = biscoitoBottomY + (biscoitoTopY - biscoitoBottomY) * 0.25;
-  const nadirY = biscoitoBottomY - drop;
-  const tubeRadius = Math.max(0.004, Math.min(0.025, cmToWorld * 0.45));
+  const count = Math.max(4, Math.min(60, Math.round(cordCount || 16)));
+  const drop = Math.max(0, dropBelowBiscoitoWorld);
+  const targetRadius = Math.max(0.015, biscoitoRadius);
+  const outerR = Math.max(bojoRadius, targetRadius * 1.15);
+  const attachY = attachToMouthOnly
+    ? biscoitoTopY
+    : biscoitoBottomY + (biscoitoTopY - biscoitoBottomY) * 0.25;
+  const nadirY = biscoitoBottomY - Math.max(cordStyle === 'loose' ? 0 : 0.05, drop);
+
+  // Largura da fita em unidades 3D: fino vira cordao cilindrico; largo vira fita achatada realista
+  const clampedWidthCm = Math.max(0.4, Math.min(40, Number(cordWidthCm) || 2));
+  const halfWidth = Math.max(0.0035, Math.min(0.18, (clampedWidthCm * 0.5) * cmToWorld));
+  const thinCap = Math.max(0.0035, cmToWorld * 0.75);
+  const halfThickness =
+    halfWidth <= thinCap
+      ? halfWidth
+      : Math.min(halfWidth, thinCap + (halfWidth - thinCap) * 0.16);
 
   const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(cordColor || '#d97706'),
     roughness: 0.42,
-    metalness: 0.15,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
   });
 
   for (let i = 0; i < count; i += 1) {
@@ -1166,6 +1261,31 @@ export function buildBojoToBiscoitoCordsGroup(params: {
     const cos = Math.cos(theta);
     const sin = Math.sin(theta);
 
+    if (cordStyle === 'loose') {
+      // Fitas soltas caindo verticalmente do bojo com leve caimento natural
+      const bottomY = Math.min(bojoY - 0.08, nadirY);
+      const span = bojoY - bottomY;
+      const swayPhase = (i % 2 === 0 ? 1 : -1) * Math.min(0.025, span * 0.014);
+      const p0 = new THREE.Vector3(cos * bojoRadius * 0.998, bojoY, sin * bojoRadius * 0.998);
+      const p1 = new THREE.Vector3(cos * (outerR * 1.006), bojoY - span * 0.32, sin * (outerR * 1.006));
+      const p2 = new THREE.Vector3(
+        cos * (outerR * 1.012 + swayPhase * 0.5),
+        bojoY - span * 0.68,
+        sin * (outerR * 1.012 + swayPhase * 0.5)
+      );
+      const p3 = new THREE.Vector3(
+        cos * (outerR * 1.018 - swayPhase),
+        bottomY,
+        sin * (outerR * 1.018 - swayPhase)
+      );
+
+      const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3], false, 'centripetal', 0.5);
+      const geo = buildRibbonAlongRadialCurve(curve, cos, sin, halfWidth, halfThickness, 28);
+      group.add(new THREE.Mesh(geo, mat));
+      continue;
+    }
+
+    const effDrop = Math.max(0.05, drop);
     // 1. Saida exatamente na circunferencia maxima do bojo
     const p0 = new THREE.Vector3(cos * bojoRadius * 0.995, bojoY, sin * bojoRadius * 0.995);
     // 2. Queda quase vertical acompanhando o contorno externo do bojo
@@ -1175,19 +1295,24 @@ export function buildBojoToBiscoitoCordsGroup(params: {
       sin * outerR * 1.005
     );
     // 3. Aproximacao antes de fazer a curva inferior em U
-    const shoulderR = THREE.MathUtils.lerp(biscoitoRadius * 1.08, outerR, 0.72);
-    const p2 = new THREE.Vector3(cos * shoulderR, biscoitoBottomY - drop * 0.42, sin * shoulderR);
-    // 4. Fundo da barriga em U (abaixo do biscoito)
-    const uMidR = THREE.MathUtils.lerp(biscoitoRadius, outerR, 0.42);
-    const p3 = new THREE.Vector3(cos * uMidR, nadirY, sin * uMidR);
-    // 5. Subida suave de volta para a borda do biscoito
-    const p4 = new THREE.Vector3(cos * biscoitoRadius * 1.04, biscoitoBottomY - drop * 0.28, sin * biscoitoRadius * 1.04);
-    const p5 = new THREE.Vector3(cos * biscoitoRadius * 0.96, attachY, sin * biscoitoRadius * 0.96);
+    const shoulderR = THREE.MathUtils.lerp(targetRadius * 1.08, outerR, 0.72);
+    const p2 = new THREE.Vector3(cos * shoulderR, biscoitoBottomY - effDrop * 0.42, sin * shoulderR);
+    // 4. Fundo da barriga em U (abaixo da boca/biscoito)
+    const uMidR = THREE.MathUtils.lerp(targetRadius, outerR, 0.42);
+    const p3 = new THREE.Vector3(cos * uMidR, biscoitoBottomY - effDrop, sin * uMidR);
+    // 5. Subida suave de volta para a boca do balao (ou borda do biscoito)
+    const riseRadiusFactor = attachToMouthOnly ? 1.22 : 1.04;
+    const p4 = new THREE.Vector3(
+      cos * targetRadius * riseRadiusFactor,
+      biscoitoBottomY - effDrop * (attachToMouthOnly ? 0.34 : 0.28),
+      sin * targetRadius * riseRadiusFactor
+    );
+    const attachRadiusFactor = attachToMouthOnly ? 0.98 : 0.96;
+    const p5 = new THREE.Vector3(cos * targetRadius * attachRadiusFactor, attachY, sin * targetRadius * attachRadiusFactor);
 
     const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3, p4, p5], false, 'centripetal', 0.45);
-    const geo = new THREE.TubeGeometry(curve, 36, tubeRadius, 6, false);
-    const mesh = new THREE.Mesh(geo, mat);
-    group.add(mesh);
+    const geo = buildRibbonAlongRadialCurve(curve, cos, sin, halfWidth, halfThickness, 36);
+    group.add(new THREE.Mesh(geo, mat));
   }
 
   return group;

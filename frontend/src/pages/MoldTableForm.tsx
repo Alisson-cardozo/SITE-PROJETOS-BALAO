@@ -1085,7 +1085,7 @@ export function MoldTableForm({
                     });
                   }}
                 >
-                  Leque Liso
+                  Leque Riscado
                 </button>
                 <button
                   type="button"

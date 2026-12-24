@@ -216,7 +216,7 @@ export function getSquareSurfaceAspectRatio(state: GaiolaPratoState, surface: Ed
     const cfg = state.biscoitoConfig;
     const diam = Math.max(10, cfg?.diametroBiscoitoCm ?? 60);
     const perim = Math.PI * diam;
-    const reps = Math.max(2, cfg?.biscoitoRepeats ?? 8);
+    const reps = Math.max(1, cfg?.biscoitoRepeats ?? 8);
     const bounds = getBiscoitoLateralBandBounds(state);
     const h = Math.max(4, cfg?.alturaBiscoitoCm ?? 15) * bounds.meshHeightMultiplier;
     return Math.max(0.55, Math.min(2.35, perim / reps / h));
@@ -242,7 +242,8 @@ export function getSquareSurfaceCanvasSize(
     return { widthPx: baseWidthPx, heightPx: baseWidthPx };
   }
   const aspect = getSquareSurfaceAspectRatio(state, surface);
-  const heightPx = Math.max(220, Math.min(620, Math.round(baseWidthPx / aspect)));
+  // Mantem proporcao exata independente da resolucao (2D 500px, tira 180px, PDF 600px, 3D 1400px)
+  const heightPx = Math.max(32, Math.round(baseWidthPx / aspect));
   return { widthPx: baseWidthPx, heightPx };
 }
 

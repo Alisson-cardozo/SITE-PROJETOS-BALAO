@@ -46,6 +46,11 @@ final class ComunicadoController
                 CONSTRAINT fk_comunicado_targets_comunicado FOREIGN KEY (comunicado_id) REFERENCES comunicados(id) ON DELETE CASCADE ON UPDATE CASCADE,
                 CONSTRAINT fk_comunicado_targets_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+            $colPopup = $pdo->query("SHOW COLUMNS FROM users LIKE 'last_popup_comunicado_id'");
+            if ($colPopup && $colPopup->fetch() === false) {
+                $pdo->exec("ALTER TABLE users ADD COLUMN last_popup_comunicado_id BIGINT UNSIGNED NOT NULL DEFAULT 0");
+            }
         } catch (Throwable) {
             // ignora — banco pode ja estar atualizado ou em bootstrap
         }
@@ -126,6 +131,7 @@ final class ComunicadoController
               {$invalidFilter}
         ")->fetchColumn();
 
+        UserDispatchLogService::ensureTable();
         $neverBought = (int) $pdo->query("
             SELECT COUNT(*) FROM users u
             WHERE u.role = 'user'
@@ -134,6 +140,10 @@ final class ComunicadoController
                 SELECT 1 FROM pagamentos pg
                 WHERE pg.user_id = u.id AND pg.status = 'aprovado'
               )
+              AND (
+                SELECT COUNT(*) FROM user_dispatch_logs udl
+                WHERE udl.user_id = u.id AND udl.sent_email = 1
+              ) < 2
               {$invalidFilter}
         ")->fetchColumn();
 
@@ -368,16 +378,47 @@ final class ComunicadoController
         ]);
     }
 
-    /** Retorna comunicado mais recente nao lido destinado ao usuario logado (auth user) */
+    /**
+     * Retorna APENAS o comunicado mais recente ainda nao exibido em pop-up para o usuario
+     * (evita empilhar varios pop-ups se o cliente ficou dias sem entrar), junto do contador
+     * total de nao lidos para a aba Notificacoes do cliente.
+     */
     public function getPending(Request $request): Response
     {
         $this->ensureSchema();
         $userId = (int) $request->attribute('user_id', 0);
         if ($userId === 0) {
-            return Response::json(['data' => null]);
+            return Response::json(['data' => null, 'unread_count' => 0]);
         }
 
         $pdo = Db::connection();
+        $userRow = $pdo->prepare('SELECT id, name, email, access_expires_at, created_at, COALESCE(last_popup_comunicado_id, 0) AS last_popup_comunicado_id FROM users WHERE id = :id LIMIT 1');
+        $userRow->execute(['id' => $userId]);
+        $u = $userRow->fetch() ?: ['name' => '', 'access_expires_at' => null, 'created_at' => null, 'last_popup_comunicado_id' => 0];
+        $lastPopupId = (int) ($u['last_popup_comunicado_id'] ?? 0);
+
+        // Total de comunicados nao lidos na aba Notificacoes deste cliente
+        $unreadStmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM comunicados c
+            LEFT JOIN comunicado_views cv
+              ON cv.comunicado_id = c.id AND cv.user_id = :uid_v
+            LEFT JOIN comunicado_targets ct
+              ON ct.comunicado_id = c.id AND ct.user_id = :uid_t
+            WHERE cv.user_id IS NULL
+              AND (
+                ct.user_id IS NOT NULL
+                OR (COALESCE(c.audience_type, 'all') = 'all' AND c.created_at >= COALESCE(DATE_SUB(:user_created, INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 90 DAY)))
+              )
+        ");
+        $unreadStmt->execute([
+            'uid_v' => $userId,
+            'uid_t' => $userId,
+            'user_created' => $u['created_at'] ?? null,
+        ]);
+        $unreadCount = (int) $unreadStmt->fetchColumn();
+
+        // Apenas o MAIS RECENTE com id > last_popup_comunicado_id (nunca mostra 5 pop-ups em sequencia)
         $sql = "
             SELECT c.*
             FROM comunicados c
@@ -386,26 +427,27 @@ final class ComunicadoController
             LEFT JOIN comunicado_targets ct
               ON ct.comunicado_id = c.id AND ct.user_id = :user_id_target
             WHERE cv.user_id IS NULL
+              AND c.id > :last_popup_id
               AND COALESCE(c.show_popup, 1) = 1
-              AND (COALESCE(c.audience_type, 'all') = 'all' OR ct.user_id IS NOT NULL)
-            ORDER BY c.created_at DESC, c.id DESC
+              AND (
+                ct.user_id IS NOT NULL
+                OR (COALESCE(c.audience_type, 'all') = 'all' AND c.created_at >= COALESCE(DATE_SUB(:user_created, INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 90 DAY)))
+              )
+            ORDER BY c.id DESC
             LIMIT 1
         ";
         $stmt = $pdo->prepare($sql);
         $stmt->execute([
             'user_id_view' => $userId,
             'user_id_target' => $userId,
+            'last_popup_id' => $lastPopupId,
+            'user_created' => $u['created_at'] ?? null,
         ]);
         $row = $stmt->fetch();
 
         if ($row === false) {
-            return Response::json(['data' => null]);
+            return Response::json(['data' => null, 'unread_count' => $unreadCount]);
         }
-
-        // Personaliza placeholders ({{nome}}, {{cupom}}, {{desconto}}, {{data_vencimento}}) no pop-up
-        $userRow = $pdo->prepare('SELECT id, name, email, access_expires_at FROM users WHERE id = :id LIMIT 1');
-        $userRow->execute(['id' => $userId]);
-        $u = $userRow->fetch() ?: ['name' => '', 'access_expires_at' => null];
 
         $couponInfo = !empty($row['cupom_codigo']) ? [
             'codigo' => (string) $row['cupom_codigo'],
@@ -424,12 +466,125 @@ final class ComunicadoController
         $row['cupom_percentual'] = $row['cupom_percentual'] !== null ? (float) $row['cupom_percentual'] : null;
         $row['cupom_precos'] = $planPrices;
 
-        return Response::json(['data' => $row]);
+        return Response::json(['data' => $row, 'unread_count' => $unreadCount]);
+    }
+
+    /** Lista TODOS os comunicados destinados ao usuario logado (aba Notificacoes do cliente). */
+    public function listForUser(Request $request): Response
+    {
+        $this->ensureSchema();
+        $userId = (int) $request->attribute('user_id', 0);
+        if ($userId === 0) {
+            return Response::json(['data' => [], 'unread_count' => 0]);
+        }
+
+        $pdo = Db::connection();
+        $userRow = $pdo->prepare('SELECT id, name, email, access_expires_at, created_at FROM users WHERE id = :id LIMIT 1');
+        $userRow->execute(['id' => $userId]);
+        $u = $userRow->fetch() ?: ['name' => '', 'access_expires_at' => null, 'created_at' => null];
+
+        $stmt = $pdo->prepare("
+            SELECT c.*, (cv.user_id IS NOT NULL) AS is_read, cv.viewed_at AS read_at
+            FROM comunicados c
+            LEFT JOIN comunicado_views cv
+              ON cv.comunicado_id = c.id AND cv.user_id = :uid_v
+            LEFT JOIN comunicado_targets ct
+              ON ct.comunicado_id = c.id AND ct.user_id = :uid_t
+            WHERE (
+                ct.user_id IS NOT NULL
+                OR (COALESCE(c.audience_type, 'all') = 'all' AND c.created_at >= COALESCE(DATE_SUB(:user_created, INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 90 DAY)))
+              )
+            ORDER BY c.created_at DESC, c.id DESC
+            LIMIT 100
+        ");
+        $stmt->execute([
+            'uid_v' => $userId,
+            'uid_t' => $userId,
+            'user_created' => $u['created_at'] ?? null,
+        ]);
+        $rows = $stmt->fetchAll();
+
+        $unreadCount = 0;
+        $items = [];
+        foreach ($rows as $row) {
+            $isRead = ((int) ($row['is_read'] ?? 0)) === 1;
+            if (!$isRead) {
+                $unreadCount++;
+            }
+            $couponInfo = !empty($row['cupom_codigo']) ? [
+                'codigo' => (string) $row['cupom_codigo'],
+                'percentual' => (float) ($row['cupom_percentual'] ?? 0),
+                'valido_ate' => $row['cupom_valido_ate'] ?? null,
+            ] : null;
+            $planPrices = $couponInfo !== null
+                ? CouponPricingHelper::activePlanPricesForCode($couponInfo['codigo'], $couponInfo['percentual'])
+                : [];
+
+            $items[] = [
+                'id' => (int) $row['id'],
+                'titulo' => $this->applyPlaceholders((string) $row['titulo'], $u, $couponInfo, $planPrices),
+                'conteudo' => $this->applyPlaceholders((string) $row['conteudo'], $u, $couponInfo, $planPrices),
+                'audience_type' => (string) ($row['audience_type'] ?? 'all'),
+                'show_popup' => ((int) ($row['show_popup'] ?? 1)) === 1,
+                'send_email' => ((int) ($row['send_email'] ?? 1)) === 1,
+                'cupom_codigo' => $row['cupom_codigo'] ?? null,
+                'cupom_percentual' => $row['cupom_percentual'] !== null ? (float) $row['cupom_percentual'] : null,
+                'cupom_valido_ate' => $row['cupom_valido_ate'] ?? null,
+                'cupom_precos' => $planPrices,
+                'created_at' => (string) $row['created_at'],
+                'is_read' => $isRead,
+                'read_at' => $row['read_at'] ?? null,
+            ];
+        }
+
+        return Response::json(['data' => $items, 'unread_count' => $unreadCount]);
+    }
+
+    /** Marca todos os comunicados do cliente como lidos e encerra pop-ups pendentes antigos. */
+    public function markAllAsReadForUser(Request $request): Response
+    {
+        $this->ensureSchema();
+        $userId = (int) $request->attribute('user_id', 0);
+        if ($userId === 0) {
+            return Response::json(['error' => 'Não autenticado.'], 401);
+        }
+
+        $pdo = Db::connection();
+        $uRow = $pdo->prepare('SELECT created_at FROM users WHERE id = :id LIMIT 1');
+        $uRow->execute(['id' => $userId]);
+        $createdAt = ($uRow->fetch() ?: [])['created_at'] ?? null;
+
+        try {
+            $pdo->prepare("
+                INSERT IGNORE INTO comunicado_views (user_id, comunicado_id)
+                SELECT :uid_ins, c.id
+                FROM comunicados c
+                LEFT JOIN comunicado_targets ct
+                  ON ct.comunicado_id = c.id AND ct.user_id = :uid_t
+                WHERE ct.user_id IS NOT NULL
+                   OR (COALESCE(c.audience_type, 'all') = 'all' AND c.created_at >= COALESCE(DATE_SUB(:user_created, INTERVAL 1 DAY), DATE_SUB(NOW(), INTERVAL 90 DAY)))
+            ")->execute([
+                'uid_ins' => $userId,
+                'uid_t' => $userId,
+                'user_created' => $createdAt,
+            ]);
+
+            $maxId = (int) $pdo->query('SELECT COALESCE(MAX(id), 0) FROM comunicados')->fetchColumn();
+            if ($maxId > 0) {
+                $pdo->prepare('UPDATE users SET last_popup_comunicado_id = GREATEST(COALESCE(last_popup_comunicado_id, 0), :max_id) WHERE id = :uid')
+                    ->execute(['max_id' => $maxId, 'uid' => $userId]);
+            }
+        } catch (Throwable) {
+            return Response::json(['error' => 'Falha ao marcar comunicados como lidos.'], 500);
+        }
+
+        return Response::json(['ok' => true]);
     }
 
     /** Marca o comunicado como lido pelo usuario logado (auth user) */
     public function markAsRead(Request $request): Response
     {
+        $this->ensureSchema();
         $userId = (int) $request->attribute('user_id', 0);
         $comunicadoId = (int) ($request->param('id') ?? 0);
 
@@ -437,10 +592,22 @@ final class ComunicadoController
             return Response::json(['error' => 'Parâmetros inválidos.'], 400);
         }
 
+        $dismissOlderPopups = $request->input('dismiss_older_popups') === null
+            ? true
+            : (bool) $request->input('dismiss_older_popups');
+
         $pdo = Db::connection();
         try {
             $stmt = $pdo->prepare('INSERT IGNORE INTO comunicado_views (user_id, comunicado_id) VALUES (:user_id, :comunicado_id)');
             $stmt->execute(['user_id' => $userId, 'comunicado_id' => $comunicadoId]);
+
+            if ($dismissOlderPopups) {
+                // Ao fechar o pop-up do comunicado mais recente, avanca o cursor de pop-up
+                // para que comunicados mais antigos NAO fiquem saltando em pop-up na tela
+                // (mas continuam disponiveis na aba Notificacoes!).
+                $pdo->prepare('UPDATE users SET last_popup_comunicado_id = GREATEST(COALESCE(last_popup_comunicado_id, 0), :cid) WHERE id = :uid')
+                    ->execute(['cid' => $comunicadoId, 'uid' => $userId]);
+            }
         } catch (Throwable) {
             return Response::json(['error' => 'Falha ao marcar como lido.'], 500);
         }
@@ -639,6 +806,7 @@ final class ComunicadoController
         }
 
         if ($audienceType === 'never_bought') {
+            UserDispatchLogService::ensureTable();
             return $pdo->query("
                 SELECT u.id, u.email, u.name, u.access_expires_at
                 FROM users u
@@ -648,6 +816,10 @@ final class ComunicadoController
                     SELECT 1 FROM pagamentos pg
                     WHERE pg.user_id = u.id AND pg.status = 'aprovado'
                   )
+                  AND (
+                    SELECT COUNT(*) FROM user_dispatch_logs udl
+                    WHERE udl.user_id = u.id AND udl.sent_email = 1
+                  ) < 2
                   {$invalidFilter}
             ")->fetchAll();
         }

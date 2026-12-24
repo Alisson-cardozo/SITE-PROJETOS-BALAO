@@ -462,6 +462,7 @@ final class AutoDispatchService
         }
 
         if ($triggerType === 'never_subscribed') {
+            UserDispatchLogService::ensureTable();
             $daysMin = max(0, min(365, (int) ($rule['days_offset'] ?? 0)));
             $daysMaxRaw = $rule['days_max'] ?? null;
             $daysMax = ($daysMaxRaw !== null && (int) $daysMaxRaw > 0) ? max($daysMin, min(365, (int) $daysMaxRaw)) : null;
@@ -486,6 +487,20 @@ final class AutoDispatchService
             } catch (Throwable) {
             }
 
+            // Limite rigido: clientes que nunca assinaram recebem no MAXIMO 2 e-mails.
+            // Se nao assinaram apos 2 envios, o sistema para de enviar mensagens para eles.
+            $maxNeverSubscribedEmails = 2;
+            $neverSubCapClause = "
+                  AND (
+                    SELECT COUNT(*) FROM user_dispatch_logs udl
+                    WHERE udl.user_id = u.id AND udl.sent_email = 1
+                  ) < {$maxNeverSubscribedEmails}
+                  AND (
+                    SELECT COUNT(*) FROM auto_dispatch_logs al2
+                    WHERE al2.user_id = u.id AND al2.email_sent = 1
+                  ) < {$maxNeverSubscribedEmails}
+            ";
+
             $sql = "
                 SELECT u.id, u.name, u.email, u.created_at AS access_expires_at, u.created_at
                 FROM users u
@@ -494,6 +509,7 @@ final class AutoDispatchService
                   {$paidClause}
                   {$dateSql}
                   {$bounceClause}
+                  {$neverSubCapClause}
                   AND NOT EXISTS (
                     SELECT 1 FROM auto_dispatch_logs l
                     WHERE l.rule_id = {$ruleId}

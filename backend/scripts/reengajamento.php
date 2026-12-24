@@ -17,6 +17,7 @@ require_once __DIR__ . '/../bootstrap/app.php';
 
 use App\Core\Application;
 use App\Services\CupomService;
+use App\Services\UserDispatchLogService;
 use App\Services\WebPushService;
 use App\Support\Db;
 use App\Support\Mailer;
@@ -31,6 +32,7 @@ if ($cupom === null) {
 }
 
 $pdo = Db::connection();
+UserDispatchLogService::ensureTable();
 $appUrl = (string) (Application::instance()->env('APP_URL', 'https://alisson-projetos.fun') ?? 'https://alisson-projetos.fun');
 $codigo = (string) $cupom['codigo'];
 $percentual = (float) $cupom['percentual'];
@@ -38,14 +40,22 @@ $percentualLabel = rtrim(rtrim(number_format($percentual, 2, ',', ''), '0'), ','
 
 // Sem acesso ativo (nunca pagou ou expirou), nao bloqueado, e-mail confirmado,
 // e nao contatado nos ultimos 3 dias.
+// REGRA: quem NUNCA assinou (nenhum pagamento aprovado) recebe no MAXIMO 2 e-mails — depois para de enviar!
 $rows = $pdo->query(
-    "SELECT id, name, email FROM users
-     WHERE role = 'user'
-       AND email_verified_at IS NOT NULL
-       AND status <> 'blocked'
-       AND NOT (status = 'active' AND (access_expires_at IS NULL OR access_expires_at > NOW()))
-       AND (last_reengage_at IS NULL OR last_reengage_at < (NOW() - INTERVAL 3 DAY))
-     ORDER BY last_reengage_at IS NOT NULL, last_reengage_at ASC
+    "SELECT u.id, u.name, u.email FROM users u
+     WHERE u.role = 'user'
+       AND u.email_verified_at IS NOT NULL
+       AND u.status <> 'blocked'
+       AND NOT (u.status = 'active' AND (u.access_expires_at IS NULL OR u.access_expires_at > NOW()))
+       AND (u.last_reengage_at IS NULL OR u.last_reengage_at < (NOW() - INTERVAL 3 DAY))
+       AND (
+         EXISTS (SELECT 1 FROM pagamentos pg WHERE pg.user_id = u.id AND pg.status = 'aprovado')
+         OR (
+           SELECT COUNT(*) FROM user_dispatch_logs udl
+           WHERE udl.user_id = u.id AND udl.sent_email = 1
+         ) < 2
+       )
+     ORDER BY u.last_reengage_at IS NOT NULL, u.last_reengage_at ASC
      LIMIT " . MAX_POR_EXECUCAO
 )->fetchAll();
 
@@ -87,6 +97,17 @@ foreach ($rows as $u) {
         Mailer::send($email, $assunto, ['body' => $texto, 'html' => $html]);
         $enviados++;
         $emailsPush[] = $email;
+        UserDispatchLogService::record(
+            (int) $u['id'],
+            'automatico',
+            $assunto,
+            true,
+            false,
+            $codigo,
+            $percentual,
+            null,
+            null
+        );
     } catch (\Throwable $e) {
         $falhas++;
     }

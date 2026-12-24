@@ -28,7 +28,7 @@ function formatDataHora(iso: string | null | undefined): string {
 function statusMeta(status: SupportTicketStatus) {
   if (status === 'concluido') {
     return {
-      label: 'Concluído',
+      label: 'Finalizado',
       bg: 'rgba(34, 197, 94, 0.16)',
       color: '#4ade80',
       border: 'rgba(34, 197, 94, 0.45)',
@@ -421,7 +421,7 @@ export function AdminSuportePage() {
                       [
                         { id: 'na_fila', label: 'Na fila', activeBg: '#ca8a04' },
                         { id: 'em_andamento', label: 'Em andamento', activeBg: '#0284c7' },
-                        { id: 'concluido', label: 'Concluído', activeBg: '#16a34a' },
+                        { id: 'concluido', label: 'Finalizar chamado', activeBg: '#16a34a' },
                       ] as const
                     ).map((opt) => {
                       const active = selected.status === opt.id;
@@ -542,8 +542,11 @@ export function AdminSuportePage() {
                       }}
                     >
                       <CheckCircle2 size={14} />
-                      Responder e Concluir
+                      Responder e Finalizar
                     </button>
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+                    Ao finalizar o chamado, o cliente não poderá mais enviar mensagens neste atendimento (precisará abrir outro).
                   </div>
                 </div>
               </>
