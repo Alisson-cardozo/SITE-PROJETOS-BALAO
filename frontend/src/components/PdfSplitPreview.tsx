@@ -27,7 +27,9 @@ export interface PdfSplitPreviewProps {
   /** Optional LED dot mode (Painel bolinha). */
   dotsMode?: boolean;
   /** Cut adjustment controls */
-  divisionMode: 'inteira' | '2' | '4';
+  divisionMode: 'inteira' | '2' | '4' | '6' | '8' | '8h' | 'custom';
+  pageCols?: number;
+  pageRows?: number;
   splitX: number | null;
   splitY: number | null;
   stepX: number;
@@ -346,6 +348,8 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
     cmPerCell,
     dotsMode,
     divisionMode,
+    pageCols,
+    pageRows,
     splitX,
     splitY,
     stepX,
@@ -377,6 +381,11 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
     }),
     [colors, gridWidth, tacoCells, coarseCols, coarseRows, showFineGrid, showCoarseGrid, coarseGridColor, separatePlacas, placaBorderColor, placaGapColor, showNumbers, colorNumberMap, dotsMode]
   );
+
+  const gridCols = Math.max(1, pageCols ?? (divisionMode === '4' || divisionMode === '6' || divisionMode === '8' ? 2 : divisionMode === '8h' ? 4 : 1));
+  const gridRows = Math.max(1, pageRows ?? (divisionMode === '2' || divisionMode === '4' || divisionMode === '8h' ? 2 : divisionMode === '6' ? 3 : divisionMode === '8' ? 4 : 1));
+  const canShiftY = gridRows === 2 && splitY != null && Boolean(onShiftSplitY);
+  const canShiftX = gridCols === 2 && splitX != null && Boolean(onShiftSplitX);
 
   const fmtRegionDims = (r: PixelRegion) => {
     const wCm = Math.round((r.x1 - r.x0) * cmPerCell);
@@ -410,7 +419,12 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
         {/* Ajuste fino do corte travado na grade */}
         {divisionMode !== 'inteira' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {splitY != null && onShiftSplitY && (
+            {(gridCols > 2 || gridRows > 2) && (
+              <div style={{ fontSize: '0.73rem', color: '#93c5fd', background: 'rgba(37, 99, 235, 0.14)', border: '1px solid rgba(56, 189, 248, 0.3)', borderRadius: 6, padding: '5px 8px' }}>
+                Grade de páginas: <strong>{gridCols} col × {gridRows} lin = {regions.length} páginas</strong> (cortes distribuídos e travados na linha do taco).
+              </div>
+            )}
+            {canShiftY && onShiftSplitY && splitY != null && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: '0.74rem' }}>
                 <span style={{ color: '#cbd5e1' }}>Linha horizontal:</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -438,7 +452,7 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
                 </div>
               </div>
             )}
-            {divisionMode === '4' && splitX != null && onShiftSplitX && (
+            {canShiftX && onShiftSplitX && splitX != null && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, fontSize: '0.74rem' }}>
                 <span style={{ color: '#cbd5e1' }}>Linha vertical:</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -466,7 +480,7 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
                 </div>
               </div>
             )}
-            {onResetSplit && (
+            {(canShiftX || canShiftY) && onResetSplit && (
               <button
                 type="button"
                 className="mold-secondary-button"
@@ -483,12 +497,14 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: divisionMode === '4' ? '1fr 1fr' : '1fr',
-            gap: 8,
+            gridTemplateColumns: gridCols <= 4 ? `repeat(${gridCols}, minmax(0, 1fr))` : 'repeat(auto-fit, minmax(72px, 1fr))',
+            gap: 6,
             background: '#070b14',
             padding: 8,
             borderRadius: 8,
             border: '1px solid #1e293b',
+            maxHeight: 360,
+            overflowY: 'auto',
           }}
         >
           {regions.map((region, idx) => (
@@ -601,7 +617,7 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
               overflow: 'auto',
               padding: 20,
               display: 'grid',
-              gridTemplateColumns: divisionMode === '4' ? 'repeat(2, minmax(320px, 1fr))' : 'minmax(320px, 860px)',
+              gridTemplateColumns: gridCols > 1 ? `repeat(${Math.min(gridCols, 4)}, minmax(260px, 1fr))` : 'minmax(320px, 860px)',
               justifyContent: 'center',
               gap: 20,
               alignContent: 'start',

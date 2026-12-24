@@ -29,6 +29,7 @@ import {
   buildBandeiraPdf,
   computeBandeiraRegions,
   getBandeiraSplitStep,
+  resolveBandeiraPageGrid,
   snapSplitCoord,
   type BandeiraDivisionMode,
 } from '../lib/bandeiraPdf';
@@ -157,6 +158,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
   const [tacoSizeCm, setTacoSizeCm] = useState(() => draftData?.tacoSizeCm ?? CM_POR_PIXEL);
 
   const [divisionMode, setDivisionMode] = useState<BandeiraDivisionMode>('inteira');
+  const [customPageCols, setCustomPageCols] = useState<number>(2);
+  const [customPageRows, setCustomPageRows] = useState<number>(4);
   /** Independentes do toggle de preview da aba Grades — o PDF e um guia de
    * montagem/contagem, entao as grades vem ligadas por padrao, nao dependem
    * do usuario ja ter ativado a preview em outra aba. */
@@ -836,11 +839,11 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       const realH = gridHeight * scaleToReal;
       const realCC = coarseCols * scaleToReal;
       const realCR = coarseRows * scaleToReal;
-      const regs = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid || separatePlacas, splitXReal, splitYReal);
-      const cutYReal = regs[0]?.y1;
-      const cutXReal = divisionMode === '4' ? regs[0]?.x1 : null;
+      const regs = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid || separatePlacas, splitXReal, splitYReal, customPageCols, customPageRows);
+      const cutYs = Array.from(new Set(regs.map((r) => r.y1).filter((v) => v > 0 && v < realH)));
+      const cutXs = Array.from(new Set(regs.map((r) => r.x1).filter((v) => v > 0 && v < realW)));
       ctx.save();
-      if (cutYReal != null && cutYReal > 0 && cutYReal < realH) {
+      for (const cutYReal of cutYs) {
         const cutRow = cutYReal / scaleToReal;
         const py = spacedActive
           ? Math.round(padPx + cutRow * cellPx + Math.floor(cutRow / spacedStepRows) * gapPx - gapPx / 2) + 0.5
@@ -859,7 +862,7 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
         ctx.lineTo(width, py);
         ctx.stroke();
       }
-      if (cutXReal != null && cutXReal > 0 && cutXReal < realW) {
+      for (const cutXReal of cutXs) {
         const cutCol = cutXReal / scaleToReal;
         const px = spacedActive
           ? Math.round(padPx + cutCol * cellPx + Math.floor(cutCol / spacedStepCols) * gapPx - gapPx / 2) + 0.5
@@ -902,6 +905,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     colorNumberMap,
     sidebarTab,
     divisionMode,
+    customPageCols,
+    customPageRows,
     isRealScale,
     pdfShowGrid,
     splitXReal,
@@ -1093,6 +1098,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       showNumbers,
       splitX: splitXReal,
       splitY: splitYReal,
+      pageCols: customPageCols,
+      pageRows: customPageRows,
       separatePlacas,
       placaBorderColor,
       placaGapColor,
@@ -1875,20 +1882,59 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 <span>Nome da bandeira</span>
                 <input type="text" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Bandeira Santos" />
               </label>
+              <h3>Configuração de página (Dividir folha)</h3>
               <div className="bandeira-division-options">
                 <label className="bandeira-division-option">
                   <input type="radio" name="division-mode" checked={divisionMode === 'inteira'} onChange={() => setDivisionMode('inteira')} />
-                  Inteira (1 folha)
+                  Inteira (1 página)
                 </label>
                 <label className="bandeira-division-option">
                   <input type="radio" name="division-mode" checked={divisionMode === '2'} onChange={() => setDivisionMode('2')} />
-                  Dividir em 2 (topo/base)
+                  Dividir em 2 páginas (1×2)
                 </label>
                 <label className="bandeira-division-option">
                   <input type="radio" name="division-mode" checked={divisionMode === '4'} onChange={() => setDivisionMode('4')} />
-                  Dividir em 4 (2x2)
+                  Dividir em 4 páginas (2×2)
+                </label>
+                <label className="bandeira-division-option">
+                  <input type="radio" name="division-mode" checked={divisionMode === '6'} onChange={() => setDivisionMode('6')} />
+                  Dividir em 6 páginas (2×3)
+                </label>
+                <label className="bandeira-division-option">
+                  <input type="radio" name="division-mode" checked={divisionMode === '8'} onChange={() => setDivisionMode('8')} />
+                  Dividir em 8 páginas (2×4 vertical)
+                </label>
+                <label className="bandeira-division-option">
+                  <input type="radio" name="division-mode" checked={divisionMode === '8h'} onChange={() => setDivisionMode('8h')} />
+                  Dividir em 8 páginas (4×2 horizontal)
+                </label>
+                <label className="bandeira-division-option">
+                  <input type="radio" name="division-mode" checked={divisionMode === 'custom'} onChange={() => setDivisionMode('custom')} />
+                  Personalizado ({customPageCols}×{customPageRows} = {customPageCols * customPageRows} páginas)
                 </label>
               </div>
+              {divisionMode === 'custom' && (
+                <div className="bandeira-border-row" style={{ marginTop: 4 }}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={8}
+                    {...numericFieldProps(customPageCols, setCustomPageCols, 1)}
+                    title="Colunas de páginas (1 a 8)"
+                  />
+                  <span>col ×</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={8}
+                    {...numericFieldProps(customPageRows, setCustomPageRows, 1)}
+                    title="Linhas de páginas (1 a 8)"
+                  />
+                  <span>
+                    lin = <strong>{Math.max(1, Math.min(8, customPageCols)) * Math.max(1, Math.min(8, customPageRows))} págs</strong>
+                  </span>
+                </div>
+              )}
               <label className="bandeira-toolbar-check">
                 <input type="checkbox" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} />
                 Mostrar número de cada cor nos tacos (branco no preto)
@@ -1970,7 +2016,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 const realCR = coarseRows * scaleToReal;
                 const stepXReal = getBandeiraSplitStep(realW, realCC, pdfShowGrid || separatePlacas);
                 const stepYReal = getBandeiraSplitStep(realH, realCR, pdfShowGrid || separatePlacas);
-                const regsReal = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid || separatePlacas, splitXReal, splitYReal);
+                const pageGrid = resolveBandeiraPageGrid(divisionMode, customPageCols, customPageRows);
+                const regsReal = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid || separatePlacas, splitXReal, splitYReal, customPageCols, customPageRows);
                 const workRegs = regsReal.map((r) => ({
                   ...r,
                   x0: Math.round(r.x0 / scaleToReal),
@@ -1978,8 +2025,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                   x1: Math.round(r.x1 / scaleToReal),
                   y1: Math.round(r.y1 / scaleToReal),
                 }));
-                const activeSplitXReal = divisionMode === '4' ? regsReal[0]?.x1 ?? null : null;
-                const activeSplitYReal = divisionMode !== 'inteira' ? regsReal[0]?.y1 ?? null : null;
+                const activeSplitXReal = pageGrid.cols === 2 ? regsReal[0]?.x1 ?? null : null;
+                const activeSplitYReal = pageGrid.rows === 2 ? regsReal[0]?.y1 ?? null : null;
                 return (
                   <PdfSplitPreview
                     title={nome.trim() || 'Bandeira'}
@@ -2000,6 +2047,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                     colorNumberMap={colorNumberMap}
                     cmPerCell={scaleToReal}
                     divisionMode={divisionMode}
+                    pageCols={pageGrid.cols}
+                    pageRows={pageGrid.rows}
                     splitX={activeSplitXReal}
                     splitY={activeSplitYReal}
                     stepX={stepXReal}

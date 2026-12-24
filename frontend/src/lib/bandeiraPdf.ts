@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { CM_POR_PIXEL, computeTacosPerFolha, type BandeiraColorSummaryEntry } from './bandeiraImage';
 import { BG_LIGHT, BORDER_LIGHT, drawCaption, drawPdfWatermark, formatCm, hexToRgb, MARGIN_CM, ptToCm, TEXT_BODY, TEXT_DARK, TEXT_MUTED } from './pdfDrawHelpers';
 
-export type BandeiraDivisionMode = 'inteira' | '2' | '4';
+export type BandeiraDivisionMode = 'inteira' | '2' | '4' | '6' | '8' | '8h' | 'custom';
 
 export interface BandeiraPdfOptions {
   nome: string;
@@ -34,10 +34,13 @@ export interface BandeiraPdfOptions {
   showNumbers: boolean;
   /** Data URL da logo (sistema ou cliente) para carimbar marca d'agua no PDF. */
   watermarkDataUrl?: string | null;
-  /** Coordenada X (em celulas reais) do corte vertical no modo '4'. */
+  /** Coordenada X (em celulas reais) do corte vertical quando ha 2 colunas. */
   splitX?: number | null;
-  /** Coordenada Y (em celulas reais) do corte horizontal nos modos '2' e '4'. */
+  /** Coordenada Y (em celulas reais) do corte horizontal quando ha 2 linhas. */
   splitY?: number | null;
+  /** Quantidade personalizada de colunas/linhas de paginas no modo 'custom'. */
+  pageCols?: number;
+  pageRows?: number;
   /** Separa visualmente cada placa (coarseCols x coarseRows) com espacamento
    * e contorno colorido para imprimir ou enviar com as placas delimitadas. */
   separatePlacas?: boolean;
@@ -92,9 +95,79 @@ export function snapSplitCoord(target: number, total: number, step: number): num
   return Math.max(minVal, Math.min(maxVal, snapped));
 }
 
-/** Divide a bandeira nas partes pedidas pelo usuario (inteira / 2 = metade
- * horizontal, empilhadas / 4 = grade 2x2), sempre alinhando o corte na linha
- * exata da folha/taco para nunca cortar nenhum taco ao meio. */
+export function resolveBandeiraPageGrid(
+  mode: BandeiraDivisionMode,
+  customCols = 2,
+  customRows = 4
+): { cols: number; rows: number } {
+  switch (mode) {
+    case 'inteira':
+      return { cols: 1, rows: 1 };
+    case '2':
+      return { cols: 1, rows: 2 };
+    case '4':
+      return { cols: 2, rows: 2 };
+    case '6':
+      return { cols: 2, rows: 3 };
+    case '8':
+      return { cols: 2, rows: 4 };
+    case '8h':
+      return { cols: 4, rows: 2 };
+    case 'custom':
+      return {
+        cols: Math.max(1, Math.min(8, Math.round(customCols || 1))),
+        rows: Math.max(1, Math.min(8, Math.round(customRows || 1))),
+      };
+  }
+}
+
+function buildAlignedAxisSplits(
+  total: number,
+  parts: number,
+  preferredStep: number,
+  fallbackUnit: number,
+  manualMid?: number | null
+): number[] {
+  if (parts <= 1 || total <= 1) {
+    return [0, total];
+  }
+  const safeParts = Math.min(parts, total);
+  if (safeParts === 2) {
+    const mid = snapSplitCoord(manualMid ?? total / 2, total, preferredStep);
+    return mid > 0 && mid < total ? [0, mid, total] : [0, total];
+  }
+
+  // Escolhe o maior passo que ainda comporta `safeParts` divisoes distintas
+  let step = Math.max(1, preferredStep);
+  if (Math.floor(total / step) < safeParts) {
+    step = Math.max(1, fallbackUnit);
+  }
+  if (Math.floor(total / step) < safeParts) {
+    step = 1;
+  }
+
+  const totalUnits = Math.max(safeParts, Math.floor(total / step));
+  const cuts: number[] = [0];
+  let prev = 0;
+  for (let i = 1; i < safeParts; i += 1) {
+    const remaining = safeParts - i;
+    const minCut = prev + step;
+    const maxCut = total - remaining * step;
+    let target = Math.round((totalUnits * i) / safeParts) * step;
+    if (target < minCut) target = minCut;
+    if (target > maxCut) target = maxCut;
+    if (target > prev && target < total) {
+      cuts.push(target);
+      prev = target;
+    }
+  }
+  cuts.push(total);
+  return cuts;
+}
+
+/** Divide a bandeira nas partes pedidas pelo usuario (1, 2, 4, 6, 8 ou grade
+ * personalizada C×L), sempre alinhando os cortes na linha exata da placa/taco
+ * para nunca cortar nenhum taco ao meio. */
 export function computeBandeiraRegions(
   gridWidth: number,
   gridHeight: number,
@@ -103,27 +176,54 @@ export function computeBandeiraRegions(
   coarseRows = 0,
   showCoarseGrid = false,
   splitX?: number | null,
-  splitY?: number | null
+  splitY?: number | null,
+  customPageCols = 2,
+  customPageRows = 4
 ): PixelRegion[] {
-  if (mode === 'inteira') {
+  const { cols, rows } = resolveBandeiraPageGrid(mode, customPageCols, customPageRows);
+  if (cols <= 1 && rows <= 1) {
     return [{ x0: 0, y0: 0, x1: gridWidth, y1: gridHeight, label: 'Bandeira inteira' }];
   }
+
+  const stepX = getBandeiraSplitStep(gridWidth, coarseCols, showCoarseGrid);
   const stepY = getBandeiraSplitStep(gridHeight, coarseRows, showCoarseGrid);
-  const midY = snapSplitCoord(splitY ?? gridHeight / 2, gridHeight, stepY);
-  if (mode === '2') {
+  const xCuts = buildAlignedAxisSplits(gridWidth, cols, stepX, CM_POR_PIXEL, splitX);
+  const yCuts = buildAlignedAxisSplits(gridHeight, rows, stepY, CM_POR_PIXEL, splitY);
+
+  const actualCols = Math.max(1, xCuts.length - 1);
+  const actualRows = Math.max(1, yCuts.length - 1);
+  const totalPages = actualCols * actualRows;
+
+  if (actualCols === 1 && actualRows === 2) {
     return [
-      { x0: 0, y0: 0, x1: gridWidth, y1: midY, label: 'Parte 1 de 2 (topo)' },
-      { x0: 0, y0: midY, x1: gridWidth, y1: gridHeight, label: 'Parte 2 de 2 (base)' },
+      { x0: 0, y0: yCuts[0], x1: gridWidth, y1: yCuts[1], label: 'Parte 1 de 2 (topo)' },
+      { x0: 0, y0: yCuts[1], x1: gridWidth, y1: yCuts[2], label: 'Parte 2 de 2 (base)' },
     ];
   }
-  const stepX = getBandeiraSplitStep(gridWidth, coarseCols, showCoarseGrid);
-  const midX = snapSplitCoord(splitX ?? gridWidth / 2, gridWidth, stepX);
-  return [
-    { x0: 0, y0: 0, x1: midX, y1: midY, label: 'Parte 1 de 4 (topo-esquerda)' },
-    { x0: midX, y0: 0, x1: gridWidth, y1: midY, label: 'Parte 2 de 4 (topo-direita)' },
-    { x0: 0, y0: midY, x1: midX, y1: gridHeight, label: 'Parte 3 de 4 (base-esquerda)' },
-    { x0: midX, y0: midY, x1: gridWidth, y1: gridHeight, label: 'Parte 4 de 4 (base-direita)' },
-  ];
+  if (actualCols === 2 && actualRows === 2) {
+    return [
+      { x0: xCuts[0], y0: yCuts[0], x1: xCuts[1], y1: yCuts[1], label: 'Parte 1 de 4 (topo-esquerda)' },
+      { x0: xCuts[1], y0: yCuts[0], x1: xCuts[2], y1: yCuts[1], label: 'Parte 2 de 4 (topo-direita)' },
+      { x0: xCuts[0], y0: yCuts[1], x1: xCuts[1], y1: yCuts[2], label: 'Parte 3 de 4 (base-esquerda)' },
+      { x0: xCuts[1], y0: yCuts[1], x1: xCuts[2], y1: yCuts[2], label: 'Parte 4 de 4 (base-direita)' },
+    ];
+  }
+
+  const regions: PixelRegion[] = [];
+  let pageIndex = 1;
+  for (let r = 0; r < actualRows; r += 1) {
+    for (let c = 0; c < actualCols; c += 1) {
+      regions.push({
+        x0: xCuts[c],
+        y0: yCuts[r],
+        x1: xCuts[c + 1],
+        y1: yCuts[r + 1],
+        label: `Página ${pageIndex} de ${totalPages} (L${r + 1}·C${c + 1})`,
+      });
+      pageIndex += 1;
+    }
+  }
+  return regions;
 }
 
 /** Tamanho de taco (em cm de papel) que faz essa regiao caber em
@@ -506,7 +606,9 @@ export function buildBandeiraPdf(options: BandeiraPdfOptions): Blob {
     options.coarseRows,
     options.showCoarseGrid,
     options.splitX,
-    options.splitY
+    options.splitY,
+    options.pageCols,
+    options.pageRows
   );
   const colorNumberMap = new Map<string, number>();
   options.colorSummary.forEach((entry, index) => {

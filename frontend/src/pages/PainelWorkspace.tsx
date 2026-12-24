@@ -18,6 +18,7 @@ import {
   buildPainelPdf,
   computePainelRegions,
   getPainelSplitStep,
+  resolvePainelPageGrid,
   snapPainelSplitCoord,
   type PainelDisplayMode,
   type PainelDivisionMode,
@@ -134,6 +135,8 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
   const [alturaCm, setAlturaCm] = useState(() => draftData?.alturaCm ?? '');
 
   const [divisionMode, setDivisionMode] = useState<PainelDivisionMode>('inteira');
+  const [customPageCols, setCustomPageCols] = useState<number>(2);
+  const [customPageRows, setCustomPageRows] = useState<number>(4);
   /** Independentes do toggle de preview da aba Grades — o PDF e um guia de
    * montagem/contagem, entao as grades vem ligadas por padrao, nao dependem
    * do usuario ja ter ativado a preview em outra aba. */
@@ -757,11 +760,11 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
 
     // Linhas de corte de divisao do PDF na aba "5. Exportar PDF / PNG"
     if (sidebarTab === 'exportar' && divisionMode !== 'inteira') {
-      const regs = computePainelRegions(gridWidth, gridHeight, divisionMode, divisionCols, divisionRows, pdfShowDivisionGrid, splitX, splitY);
-      const cutY = regs[0]?.y1;
-      const cutX = divisionMode === '4' ? regs[0]?.x1 : null;
+      const regs = computePainelRegions(gridWidth, gridHeight, divisionMode, divisionCols, divisionRows, pdfShowDivisionGrid, splitX, splitY, customPageCols, customPageRows);
+      const cutYs = Array.from(new Set(regs.map((r) => r.y1).filter((v) => v > 0 && v < gridHeight)));
+      const cutXs = Array.from(new Set(regs.map((r) => r.x1).filter((v) => v > 0 && v < gridWidth)));
       ctx.save();
-      if (cutY != null && cutY > 0 && cutY < gridHeight) {
+      for (const cutY of cutYs) {
         const py = Math.round(cutY * cellPx) + 0.5;
         ctx.setLineDash([8, 5]);
         ctx.lineWidth = 4;
@@ -777,7 +780,7 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
         ctx.lineTo(width, py);
         ctx.stroke();
       }
-      if (cutX != null && cutX > 0 && cutX < gridWidth) {
+      for (const cutX of cutXs) {
         const px = Math.round(cutX * cellPx) + 0.5;
         ctx.setLineDash([8, 5]);
         ctx.lineWidth = 4;
@@ -813,6 +816,8 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
     colorNumberMap,
     sidebarTab,
     divisionMode,
+    customPageCols,
+    customPageRows,
     pdfShowDivisionGrid,
     splitX,
     splitY,
@@ -940,6 +945,8 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
       showNumbers,
       splitX,
       splitY,
+      pageCols: customPageCols,
+      pageRows: customPageRows,
     });
   }
 
@@ -1733,21 +1740,59 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                     </label>
                   </div>
 
-                  <h3>Dividir folha</h3>
+                  <h3>Configuração de página (Dividir folha)</h3>
                   <div className="bandeira-division-options">
                     <label className="bandeira-division-option">
                       <input type="radio" name="division-mode" checked={divisionMode === 'inteira'} onChange={() => setDivisionMode('inteira')} />
-                      Inteira (1 folha)
+                      Inteira (1 página)
                     </label>
                     <label className="bandeira-division-option">
                       <input type="radio" name="division-mode" checked={divisionMode === '2'} onChange={() => setDivisionMode('2')} />
-                      Dividir em 2 (topo/base)
+                      Dividir em 2 páginas (1×2)
                     </label>
                     <label className="bandeira-division-option">
                       <input type="radio" name="division-mode" checked={divisionMode === '4'} onChange={() => setDivisionMode('4')} />
-                      Dividir em 4 (2x2)
+                      Dividir em 4 páginas (2×2)
+                    </label>
+                    <label className="bandeira-division-option">
+                      <input type="radio" name="division-mode" checked={divisionMode === '6'} onChange={() => setDivisionMode('6')} />
+                      Dividir em 6 páginas (2×3)
+                    </label>
+                    <label className="bandeira-division-option">
+                      <input type="radio" name="division-mode" checked={divisionMode === '8'} onChange={() => setDivisionMode('8')} />
+                      Dividir em 8 páginas (2×4 vertical)
+                    </label>
+                    <label className="bandeira-division-option">
+                      <input type="radio" name="division-mode" checked={divisionMode === '8h'} onChange={() => setDivisionMode('8h')} />
+                      Dividir em 8 páginas (4×2 horizontal)
+                    </label>
+                    <label className="bandeira-division-option">
+                      <input type="radio" name="division-mode" checked={divisionMode === 'custom'} onChange={() => setDivisionMode('custom')} />
+                      Personalizado ({customPageCols}×{customPageRows} = {customPageCols * customPageRows} páginas)
                     </label>
                   </div>
+                  {divisionMode === 'custom' && (
+                    <div className="bandeira-border-row" style={{ marginTop: 4 }}>
+                      <input
+                        type="number"
+                        min={1}
+                        max={8}
+                        {...numericFieldProps(customPageCols, setCustomPageCols, 1)}
+                        title="Colunas de páginas (1 a 8)"
+                      />
+                      <span>col ×</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={8}
+                        {...numericFieldProps(customPageRows, setCustomPageRows, 1)}
+                        title="Linhas de páginas (1 a 8)"
+                      />
+                      <span>
+                        lin = <strong>{Math.max(1, Math.min(8, customPageCols)) * Math.max(1, Math.min(8, customPageRows))} págs</strong>
+                      </span>
+                    </div>
+                  )}
 
                   <label className="bandeira-toolbar-check">
                     <input type="checkbox" checked={pdfShowFineGrid} onChange={(e) => setPdfShowFineGrid(e.target.checked)} />
@@ -1761,9 +1806,10 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                   {colors && gridWidth > 0 && gridHeight > 0 && (() => {
                     const stepXVal = getPainelSplitStep(gridWidth, divisionCols, pdfShowDivisionGrid);
                     const stepYVal = getPainelSplitStep(gridHeight, divisionRows, pdfShowDivisionGrid);
-                    const regs = computePainelRegions(gridWidth, gridHeight, divisionMode, divisionCols, divisionRows, pdfShowDivisionGrid, splitX, splitY);
-                    const activeSplitX = divisionMode === '4' ? regs[0]?.x1 ?? null : null;
-                    const activeSplitY = divisionMode !== 'inteira' ? regs[0]?.y1 ?? null : null;
+                    const pageGrid = resolvePainelPageGrid(divisionMode, customPageCols, customPageRows);
+                    const regs = computePainelRegions(gridWidth, gridHeight, divisionMode, divisionCols, divisionRows, pdfShowDivisionGrid, splitX, splitY, customPageCols, customPageRows);
+                    const activeSplitX = pageGrid.cols === 2 ? regs[0]?.x1 ?? null : null;
+                    const activeSplitY = pageGrid.rows === 2 ? regs[0]?.y1 ?? null : null;
                     return (
                       <PdfSplitPreview
                         title={nome.trim() || 'Painel'}
@@ -1782,6 +1828,8 @@ export function PainelWorkspace({ initialFile, onInitialFileConsumed }: PainelWo
                         cmPerCell={malhaCm}
                         dotsMode={taqueado && displayMode === 'bolinha'}
                         divisionMode={divisionMode}
+                        pageCols={pageGrid.cols}
+                        pageRows={pageGrid.rows}
                         splitX={activeSplitX}
                         splitY={activeSplitY}
                         stepX={stepXVal}
