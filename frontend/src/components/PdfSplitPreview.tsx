@@ -17,6 +17,9 @@ export interface PdfSplitPreviewProps {
   showFineGrid: boolean;
   showCoarseGrid: boolean;
   coarseGridColor: string;
+  separatePlacas?: boolean;
+  placaBorderColor?: string;
+  placaGapColor?: string;
   showNumbers: boolean;
   colorNumberMap: Map<string, number>;
   /** Real centimeters represented by 1 grid cell (1 for real-scale / 1cm, 10 for work Bandeira, malhaCm for Painel). */
@@ -46,6 +49,9 @@ function drawPreviewRegionCanvas(
     showFineGrid: boolean;
     showCoarseGrid: boolean;
     coarseGridColor: string;
+    separatePlacas?: boolean;
+    placaBorderColor?: string;
+    placaGapColor?: string;
     showNumbers: boolean;
     colorNumberMap: Map<string, number>;
     dotsMode?: boolean;
@@ -55,6 +61,114 @@ function drawPreviewRegionCanvas(
 ) {
   const rw = Math.max(1, region.x1 - region.x0);
   const rh = Math.max(1, region.y1 - region.y0);
+  const spaced = Boolean(opts.separatePlacas && !opts.dotsMode && opts.coarseCols > 0 && opts.coarseRows > 0);
+
+  if (spaced) {
+    const stepX = Math.max(1, opts.coarseCols);
+    const stepY = Math.max(1, opts.coarseRows);
+    const xRanges: Array<[number, number]> = [];
+    for (let x = Math.floor(region.x0 / stepX) * stepX; x < region.x1; x += stepX) {
+      const rx0 = Math.max(region.x0, x);
+      const rx1 = Math.min(region.x1, x + stepX);
+      if (rx1 > rx0) xRanges.push([rx0, rx1]);
+    }
+    const yRanges: Array<[number, number]> = [];
+    for (let y = Math.floor(region.y0 / stepY) * stepY; y < region.y1; y += stepY) {
+      const ry0 = Math.max(region.y0, y);
+      const ry1 = Math.min(region.y1, y + stepY);
+      if (ry1 > ry0) yRanges.push([ry0, ry1]);
+    }
+
+    const tc = Math.max(1, opts.tacoCells);
+    const cellPx = Math.min(22, Math.max(1, opts.targetMaxPx / Math.max(rw + xRanges.length * tc * 0.55, rh + yRanges.length * tc * 0.55)));
+    const gapPx = Math.max(3, Math.round(tc * cellPx * 0.45));
+    const padPx = Math.max(3, Math.round(tc * cellPx * 0.3));
+    const w = Math.max(2, Math.round(padPx * 2 + rw * cellPx + Math.max(0, xRanges.length - 1) * gapPx));
+    const h = Math.max(2, Math.round(padPx * 2 + rh * cellPx + Math.max(0, yRanges.length - 1) * gapPx));
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = opts.placaGapColor || '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    const normalizedMap = new Map<string, number>();
+    opts.colorNumberMap.forEach((n, k) => normalizedMap.set(k.toLowerCase(), n));
+
+    let curY = padPx;
+    for (let yi = 0; yi < yRanges.length; yi += 1) {
+      const [ry0, ry1] = yRanges[yi];
+      const bh = (ry1 - ry0) * cellPx;
+      let curX = padPx;
+      for (let xi = 0; xi < xRanges.length; xi += 1) {
+        const [rx0, rx1] = xRanges[xi];
+        const bw = (rx1 - rx0) * cellPx;
+
+        for (let y = ry0; y < ry1; y += 1) {
+          for (let x = rx0; x < rx1; x += 1) {
+            ctx.fillStyle = opts.colors[y * opts.gridWidth + x] ?? '#000000';
+            ctx.fillRect(curX + (x - rx0) * cellPx, curY + (y - ry0) * cellPx, cellPx + 0.4, cellPx + 0.4);
+          }
+        }
+
+        if (opts.showFineGrid && tc * cellPx >= 3) {
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          const fx0 = Math.ceil(rx0 / tc) * tc;
+          for (let x = fx0; x <= rx1; x += tc) {
+            const px = Math.round(curX + (x - rx0) * cellPx) + 0.5;
+            ctx.moveTo(px, curY);
+            ctx.lineTo(px, curY + bh);
+          }
+          const fy0 = Math.ceil(ry0 / tc) * tc;
+          for (let y = fy0; y <= ry1; y += tc) {
+            const py = Math.round(curY + (y - ry0) * cellPx) + 0.5;
+            ctx.moveTo(curX, py);
+            ctx.lineTo(curX + bw, py);
+          }
+          ctx.stroke();
+        }
+
+        if (opts.showNumbers && opts.drawNumbersWhenFit && tc * cellPx >= 10) {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const sy0 = Math.floor(ry0 / tc) * tc;
+          const sx0 = Math.floor(rx0 / tc) * tc;
+          for (let y = sy0; y < ry1; y += tc) {
+            const by0 = Math.max(ry0, y);
+            const by1 = Math.min(ry1, y + tc);
+            const effH = (by1 - by0) * cellPx;
+            if (effH < 7) continue;
+            for (let x = sx0; x < rx1; x += tc) {
+              const bx0 = Math.max(rx0, x);
+              const bx1 = Math.min(rx1, x + tc);
+              const effW = (bx1 - bx0) * cellPx;
+              if (effW < 7) continue;
+              const hex = opts.colors[Math.min(ry1 - 1, by0) * opts.gridWidth + Math.min(rx1 - 1, bx0)];
+              const num = opts.colorNumberMap.get(hex) ?? normalizedMap.get((hex || '').toLowerCase());
+              if (num == null) continue;
+              const { r, g, b } = hexToRgb(hex);
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              ctx.fillStyle = lum > 145 ? '#111827' : '#ffffff';
+              ctx.font = `700 ${Math.max(7, Math.min(13, Math.floor(Math.min(effW, effH) * 0.48)))}px sans-serif`;
+              ctx.fillText(String(num), curX + ((bx0 + bx1) / 2 - rx0) * cellPx, curY + ((by0 + by1) / 2 - ry0) * cellPx);
+            }
+          }
+        }
+
+        ctx.strokeStyle = opts.placaBorderColor || opts.coarseGridColor || '#c026d3';
+        ctx.lineWidth = Math.max(1.4, Math.min(3, tc * cellPx * 0.11));
+        ctx.strokeRect(curX, curY, bw, bh);
+
+        curX += bw + gapPx;
+      }
+      curY += bh + gapPx;
+    }
+    return;
+  }
+
   const cellPx = Math.min(22, Math.max(1, opts.targetMaxPx / Math.max(rw, rh)));
   const w = Math.max(2, Math.round(rw * cellPx));
   const h = Math.max(2, Math.round(rh * cellPx));
@@ -148,11 +262,11 @@ function drawPreviewRegionCanvas(
         const effW = (bx1 - bx0) * cellPx;
         if (effW < 7) continue;
         const hex = opts.colors[Math.min(region.y1 - 1, by0) * opts.gridWidth + Math.min(region.x1 - 1, bx0)];
-        const num = opts.colorNumberMap.get(hex);
+        const num = opts.colorNumberMap.get(hex) ?? opts.colorNumberMap.get((hex || '').toLowerCase());
         if (num == null) continue;
         const { r, g, b } = hexToRgb(hex);
         const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        ctx.fillStyle = opts.dotsMode ? '#f8fafc' : lum > 140 ? '#111827' : '#ffffff';
+        ctx.fillStyle = opts.dotsMode ? '#f8fafc' : lum > 145 ? '#111827' : '#ffffff';
         ctx.font = `700 ${Math.max(7, Math.min(13, Math.floor(Math.min(effW, effH) * 0.48)))}px sans-serif`;
         ctx.fillText(String(num), ((bx0 + bx1) / 2 - region.x0) * cellPx, ((by0 + by1) / 2 - region.y0) * cellPx);
       }
@@ -178,6 +292,9 @@ function PreviewSheetThumb({
     showFineGrid: boolean;
     showCoarseGrid: boolean;
     coarseGridColor: string;
+    separatePlacas?: boolean;
+    placaBorderColor?: string;
+    placaGapColor?: string;
     showNumbers: boolean;
     colorNumberMap: Map<string, number>;
     dotsMode?: boolean;
@@ -221,6 +338,9 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
     showFineGrid,
     showCoarseGrid,
     coarseGridColor,
+    separatePlacas,
+    placaBorderColor,
+    placaGapColor,
     showNumbers,
     colorNumberMap,
     cmPerCell,
@@ -248,11 +368,14 @@ export function PdfSplitPreview(props: PdfSplitPreviewProps) {
       showFineGrid,
       showCoarseGrid,
       coarseGridColor,
+      separatePlacas,
+      placaBorderColor,
+      placaGapColor,
       showNumbers,
       colorNumberMap,
       dotsMode,
     }),
-    [colors, gridWidth, tacoCells, coarseCols, coarseRows, showFineGrid, showCoarseGrid, coarseGridColor, showNumbers, colorNumberMap, dotsMode]
+    [colors, gridWidth, tacoCells, coarseCols, coarseRows, showFineGrid, showCoarseGrid, coarseGridColor, separatePlacas, placaBorderColor, placaGapColor, showNumbers, colorNumberMap, dotsMode]
   );
 
   const fmtRegionDims = (r: PixelRegion) => {

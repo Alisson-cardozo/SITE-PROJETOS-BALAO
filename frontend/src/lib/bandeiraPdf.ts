@@ -38,6 +38,11 @@ export interface BandeiraPdfOptions {
   splitX?: number | null;
   /** Coordenada Y (em celulas reais) do corte horizontal nos modos '2' e '4'. */
   splitY?: number | null;
+  /** Separa visualmente cada placa (coarseCols x coarseRows) com espacamento
+   * e contorno colorido para imprimir ou enviar com as placas delimitadas. */
+  separatePlacas?: boolean;
+  placaBorderColor?: string;
+  placaGapColor?: string;
 }
 
 const INFO_WIDTH_CM = 19;
@@ -52,7 +57,7 @@ const DEFAULT_TACO_RENDER_CM = 0.6;
  * cabem numa pagina so, sem tilar em "monte de partes". */
 const MAX_PAGE_DIM_CM = 220;
 /** Abaixo disso o numero fica ilegivel — pula a numeracao nesse caso. */
-const MIN_TACO_CM_FOR_NUMBER = 0.32;
+const MIN_TACO_CM_FOR_NUMBER = 0.24;
 
 export interface PixelRegion {
   x0: number;
@@ -185,15 +190,19 @@ function drawTacoNumbers(
       const sampleX = Math.min(region.x1 - 1, bx0);
       const sampleY = Math.min(region.y1 - 1, by0);
       const hex = colors[sampleY * gridWidth + sampleX];
-      const number = colorNumberMap.get(hex);
+      const number = colorNumberMap.get(hex) ?? colorNumberMap.get(hex.toLowerCase());
       if (number == null) {
         continue;
       }
       const [r, g, b] = hexToRgb(hex);
       const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-      doc.setTextColor(luminance > 140 ? 30 : 245, luminance > 140 ? 30 : 245, luminance > 140 ? 30 : 245);
+      if (luminance > 145) {
+        doc.setTextColor(17, 24, 39);
+      } else {
+        doc.setTextColor(255, 255, 255);
+      }
       const minSide = Math.min(effW, effH);
-      doc.setFontSize(Math.max(4.2, Math.min(24, minSide * 28.35 * 0.42)));
+      doc.setFontSize(Math.max(4.5, Math.min(24, minSide * 28.35 * 0.44)));
       const cx = originXcm + ((bx0 + bx1) / 2 - region.x0) * cellCm;
       const cy = originYcm + ((by0 + by1) / 2 - region.y0) * cellCm;
       doc.text(String(number), cx, cy, { align: 'center', baseline: 'middle' });
@@ -206,8 +215,15 @@ function drawTacoNumbers(
 function drawFineGridOverlay(doc: jsPDF, region: PixelRegion, colorHex: string, cellCm: number, originXcm: number, originYcm: number): void {
   const width = (region.x1 - region.x0) * cellCm;
   const height = (region.y1 - region.y0) * cellCm;
-  doc.setDrawColor(...hexToRgb(colorHex));
-  doc.setLineWidth(0.008);
+  const [fr, fg, fb] = hexToRgb(colorHex);
+  const fineLum = 0.299 * fr + 0.587 * fg + 0.114 * fb;
+  // Evita linha preta invisivel sobre tacos pretos
+  if (fineLum < 45) {
+    doc.setDrawColor(125, 138, 156);
+  } else {
+    doc.setDrawColor(fr, fg, fb);
+  }
+  doc.setLineWidth(0.01);
   const firstX = Math.ceil(region.x0 / CM_POR_PIXEL) * CM_POR_PIXEL;
   for (let x = firstX; x <= region.x1; x += CM_POR_PIXEL) {
     const rel = (x - region.x0) * cellCm;
@@ -241,6 +257,86 @@ function drawCoarseGridOverlay(doc: jsPDF, region: PixelRegion, coarseCols: numb
 }
 
 function addBandeiraPage(doc: jsPDF, options: BandeiraPdfOptions, region: PixelRegion, colorNumberMap: Map<string, number>): void {
+  const spaced = Boolean(options.separatePlacas && options.coarseCols > 0 && options.coarseRows > 0);
+  if (spaced) {
+    const stepX = Math.max(CM_POR_PIXEL, options.coarseCols);
+    const stepY = Math.max(CM_POR_PIXEL, options.coarseRows);
+
+    const xRanges: Array<[number, number]> = [];
+    for (let x = Math.floor(region.x0 / stepX) * stepX; x < region.x1; x += stepX) {
+      const rx0 = Math.max(region.x0, x);
+      const rx1 = Math.min(region.x1, x + stepX);
+      if (rx1 > rx0) xRanges.push([rx0, rx1]);
+    }
+    const yRanges: Array<[number, number]> = [];
+    for (let y = Math.floor(region.y0 / stepY) * stepY; y < region.y1; y += stepY) {
+      const ry0 = Math.max(region.y0, y);
+      const ry1 = Math.min(region.y1, y + stepY);
+      if (ry1 > ry0) yRanges.push([ry0, ry1]);
+    }
+
+    const baseTacoCm = computeTacoRenderCm(region);
+    const estGapTacos = 0.45;
+    const totalTacosW = (region.x1 - region.x0) / CM_POR_PIXEL + Math.max(0, xRanges.length - 1) * estGapTacos;
+    const totalTacosH = (region.y1 - region.y0) / CM_POR_PIXEL + Math.max(0, yRanges.length - 1) * estGapTacos;
+    const scaleWithGaps = Math.min(1, MAX_PAGE_DIM_CM / Math.max(totalTacosW * baseTacoCm, totalTacosH * baseTacoCm, 0.001));
+    const tacoCm = baseTacoCm * scaleWithGaps;
+    const cellCm = tacoCm / CM_POR_PIXEL;
+    const gapCm = Math.max(0.16, tacoCm * 0.45);
+    const borderWidthCm = Math.max(0.04, Math.min(0.11, tacoCm * 0.09));
+
+    const width = (region.x1 - region.x0) * cellCm + Math.max(0, xRanges.length - 1) * gapCm;
+    const height = (region.y1 - region.y0) * cellCm + Math.max(0, yRanges.length - 1) * gapCm;
+    const pageWidthCm = Math.max(width + MARGIN_CM * 2, MARGIN_CM * 2 + 10);
+    const pageHeightCm = height + MARGIN_CM * 2 + CAPTION_H_CM;
+    doc.addPage([pageWidthCm, pageHeightCm], pageWidthCm >= pageHeightCm ? 'l' : 'p');
+
+    const placaColsTacos = Math.max(1, Math.round(stepX / CM_POR_PIXEL));
+    const placaRowsTacos = Math.max(1, Math.round(stepY / CM_POR_PIXEL));
+    drawCaption(
+      doc,
+      pageWidthCm,
+      options.nome,
+      `${region.label} · Placas separadas (${placaColsTacos}×${placaRowsTacos} tacos)`
+    );
+
+    const originX = MARGIN_CM;
+    const originY = MARGIN_CM + CAPTION_H_CM;
+    const gapRgb = hexToRgb(options.placaGapColor || '#ffffff');
+    doc.setFillColor(...gapRgb);
+    doc.rect(originX - 0.15, originY - 0.15, width + 0.3, height + 0.3, 'F');
+
+    const borderRgb = hexToRgb(options.placaBorderColor || options.coarseGridColor || '#c026d3');
+    let curY = originY;
+    for (let yi = 0; yi < yRanges.length; yi += 1) {
+      const [ry0, ry1] = yRanges[yi];
+      const blockH = (ry1 - ry0) * cellCm;
+      let curX = originX;
+      for (let xi = 0; xi < xRanges.length; xi += 1) {
+        const [rx0, rx1] = xRanges[xi];
+        const blockW = (rx1 - rx0) * cellCm;
+        const subRegion: PixelRegion = { x0: rx0, y0: ry0, x1: rx1, y1: ry1, label: '' };
+
+        drawRegionPixels(doc, options.colors, options.gridWidth, subRegion, cellCm, curX, curY);
+        if (options.showFineGrid) {
+          drawFineGridOverlay(doc, subRegion, options.fineGridColor, cellCm, curX, curY);
+        }
+        if (options.showNumbers) {
+          drawTacoNumbers(doc, options.colors, options.gridWidth, subRegion, colorNumberMap, cellCm, curX, curY);
+        }
+        doc.setDrawColor(...borderRgb);
+        doc.setLineWidth(borderWidthCm);
+        doc.rect(curX, curY, blockW, blockH, 'S');
+
+        curX += blockW + gapCm;
+      }
+      curY += blockH + gapCm;
+    }
+
+    drawPdfWatermark(doc, options.watermarkDataUrl, pageWidthCm / 2, MARGIN_CM + CAPTION_H_CM + height / 2, Math.min(width, height) * 0.35, 0.14);
+    return;
+  }
+
   const cellCm = computeTacoRenderCm(region) / CM_POR_PIXEL;
   const width = (region.x1 - region.x0) * cellCm;
   const height = (region.y1 - region.y0) * cellCm;
@@ -413,7 +509,10 @@ export function buildBandeiraPdf(options: BandeiraPdfOptions): Blob {
     options.splitY
   );
   const colorNumberMap = new Map<string, number>();
-  options.colorSummary.forEach((entry, index) => colorNumberMap.set(entry.hex, index + 1));
+  options.colorSummary.forEach((entry, index) => {
+    colorNumberMap.set(entry.hex, index + 1);
+    colorNumberMap.set(entry.hex.toLowerCase(), index + 1);
+  });
 
   const infoWidthCm = INFO_WIDTH_CM;
   const measureDoc = new jsPDF({ unit: 'cm', format: [infoWidthCm, 400], orientation: 'p' });

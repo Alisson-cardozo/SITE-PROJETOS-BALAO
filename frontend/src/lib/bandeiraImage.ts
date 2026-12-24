@@ -255,6 +255,10 @@ export interface GridOverlayOptions {
   coarseCols?: number;
   coarseRows?: number;
   coarseGridColor?: string;
+  /** Separa cada placa (coarseCols x coarseRows) com espaco branco e contorno colorido. */
+  separatePlacas?: boolean;
+  placaBorderColor?: string;
+  placaGapColor?: string;
   /** Desenha cada celula como um circulo (bolinha), num fundo escuro, em vez
    * de quadrado solido — pro Painel exportar o PNG igual ao modo "Bolinha"
    * (visual de painel de LED) que esta sendo mostrado na tela. `dotsSkipHex`
@@ -276,16 +280,44 @@ export function renderGridToAnnotatedCanvas(
   heightPx: number,
   options: GridOverlayOptions
 ): HTMLCanvasElement {
+  const stepCols = Math.max(1, options.coarseCols ?? widthPx);
+  const stepRows = Math.max(1, options.coarseRows ?? heightPx);
+  const spaced = Boolean(options.separatePlacas && !options.dotsMode && (options.coarseCols ?? 0) > 0 && (options.coarseRows ?? 0) > 0);
+  const numBX = spaced ? Math.ceil(widthPx / stepCols) : 1;
+  const numBY = spaced ? Math.ceil(heightPx / stepRows) : 1;
+
+  const effectiveDimX = spaced ? widthPx + Math.max(0, numBX - 1) * 0.6 + 1 : widthPx;
+  const effectiveDimY = spaced ? heightPx + Math.max(0, numBY - 1) * 0.6 + 1 : heightPx;
   const cellPx = Math.max(
     1,
-    Math.min(ANNOTATED_EXPORT_CELL_PX, ANNOTATED_EXPORT_MAX_CANVAS_DIMENSION_PX / Math.max(widthPx, heightPx, 1))
+    Math.min(ANNOTATED_EXPORT_CELL_PX, ANNOTATED_EXPORT_MAX_CANVAS_DIMENSION_PX / Math.max(effectiveDimX, effectiveDimY, 1))
   );
+  const gapPx = spaced ? Math.max(6, Math.round(cellPx * 0.55)) : 0;
+  const padPx = spaced ? Math.max(6, Math.round(cellPx * 0.4)) : 0;
+
   const canvas = document.createElement('canvas');
-  const width = Math.max(1, Math.round(widthPx * cellPx));
-  const height = Math.max(1, Math.round(heightPx * cellPx));
+  const width = spaced
+    ? Math.max(1, Math.round(padPx * 2 + widthPx * cellPx + Math.max(0, numBX - 1) * gapPx))
+    : Math.max(1, Math.round(widthPx * cellPx));
+  const height = spaced
+    ? Math.max(1, Math.round(padPx * 2 + heightPx * cellPx + Math.max(0, numBY - 1) * gapPx))
+    : Math.max(1, Math.round(heightPx * cellPx));
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d')!;
+
+  const cellOrigin = (x: number, y: number): [number, number] => {
+    if (!spaced) return [x * cellPx, y * cellPx];
+    return [
+      padPx + x * cellPx + Math.floor(x / stepCols) * gapPx,
+      padPx + y * cellPx + Math.floor(y / stepRows) * gapPx,
+    ];
+  };
+
+  if (spaced) {
+    ctx.fillStyle = options.placaGapColor ?? '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+  }
 
   if (options.dotsMode) {
     ctx.fillStyle = options.dotsBgColor ?? '#000000';
@@ -306,29 +338,71 @@ export function renderGridToAnnotatedCanvas(
   } else {
     for (let y = 0; y < heightPx; y += 1) {
       for (let x = 0; x < widthPx; x += 1) {
+        const [ox, oy] = cellOrigin(x, y);
         ctx.fillStyle = colors[y * widthPx + x];
-        ctx.fillRect(x * cellPx, y * cellPx, cellPx + 0.5, cellPx + 0.5);
+        ctx.fillRect(ox, oy, cellPx + 0.5, cellPx + 0.5);
       }
     }
   }
 
   if (options.showFineGrid && cellPx >= 3) {
     const { r, g, b } = hexToRgb(options.fineGridColor);
-    ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.35)`;
+    const fineLum = 0.299 * r + 0.587 * g + 0.114 * b;
+    // Se a cor da grade fina for quase preta, clareia levemente para aparecer tambem nos tacos pretos
+    ctx.strokeStyle = fineLum < 40 ? 'rgba(148, 163, 184, 0.45)' : `rgba(${r}, ${g}, ${b}, 0.48)`;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 0; x <= widthPx; x += 1) {
-      ctx.moveTo(Math.round(x * cellPx) + 0.5, 0);
-      ctx.lineTo(Math.round(x * cellPx) + 0.5, height);
-    }
-    for (let y = 0; y <= heightPx; y += 1) {
-      ctx.moveTo(0, Math.round(y * cellPx) + 0.5);
-      ctx.lineTo(width, Math.round(y * cellPx) + 0.5);
+    if (!spaced) {
+      for (let x = 0; x <= widthPx; x += 1) {
+        ctx.moveTo(Math.round(x * cellPx) + 0.5, 0);
+        ctx.lineTo(Math.round(x * cellPx) + 0.5, height);
+      }
+      for (let y = 0; y <= heightPx; y += 1) {
+        ctx.moveTo(0, Math.round(y * cellPx) + 0.5);
+        ctx.lineTo(width, Math.round(y * cellPx) + 0.5);
+      }
+    } else {
+      for (let by = 0; by < numBY; by += 1) {
+        const y0 = by * stepRows;
+        const bRows = Math.min(stepRows, heightPx - y0);
+        const [, bTop] = cellOrigin(0, y0);
+        const bH = bRows * cellPx;
+        for (let bx = 0; bx < numBX; bx += 1) {
+          const x0 = bx * stepCols;
+          const bCols = Math.min(stepCols, widthPx - x0);
+          const [bLeft] = cellOrigin(x0, y0);
+          const bW = bCols * cellPx;
+          for (let lx = 0; lx <= bCols; lx += 1) {
+            const px = Math.round(bLeft + lx * cellPx) + 0.5;
+            ctx.moveTo(px, bTop);
+            ctx.lineTo(px, bTop + bH);
+          }
+          for (let ly = 0; ly <= bRows; ly += 1) {
+            const py = Math.round(bTop + ly * cellPx) + 0.5;
+            ctx.moveTo(bLeft, py);
+            ctx.lineTo(bLeft + bW, py);
+          }
+        }
+      }
     }
     ctx.stroke();
   }
 
-  if (options.showCoarseGrid && (options.coarseCols ?? 0) > 0 && (options.coarseRows ?? 0) > 0) {
+  if (spaced) {
+    ctx.strokeStyle = options.placaBorderColor ?? options.coarseGridColor ?? '#c026d3';
+    ctx.lineWidth = Math.max(2, Math.round(cellPx * 0.12));
+    for (let by = 0; by < numBY; by += 1) {
+      const y0 = by * stepRows;
+      const bRows = Math.min(stepRows, heightPx - y0);
+      const [, bTop] = cellOrigin(0, y0);
+      for (let bx = 0; bx < numBX; bx += 1) {
+        const x0 = bx * stepCols;
+        const bCols = Math.min(stepCols, widthPx - x0);
+        const [bLeft] = cellOrigin(x0, y0);
+        ctx.strokeRect(bLeft, bTop, bCols * cellPx, bRows * cellPx);
+      }
+    }
+  } else if (options.showCoarseGrid && (options.coarseCols ?? 0) > 0 && (options.coarseRows ?? 0) > 0) {
     ctx.strokeStyle = options.coarseGridColor ?? '#2563eb';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -343,21 +417,24 @@ export function renderGridToAnnotatedCanvas(
     ctx.stroke();
   }
 
-  if (options.showNumbers && cellPx >= 18) {
-    ctx.font = `${Math.max(9, Math.floor(cellPx * 0.45))}px sans-serif`;
+  if (options.showNumbers && cellPx >= 10) {
+    const normalizedMap = new Map<string, number>();
+    options.colorNumberMap.forEach((num, k) => normalizedMap.set(k.toLowerCase(), num));
+    ctx.font = `700 ${Math.max(8, Math.floor(cellPx * 0.46))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let y = 0; y < heightPx; y += 1) {
       for (let x = 0; x < widthPx; x += 1) {
         const hex = colors[y * widthPx + x];
-        const number = options.colorNumberMap.get(hex);
+        const number = options.colorNumberMap.get(hex) ?? normalizedMap.get(hex.toLowerCase());
         if (number == null) {
           continue;
         }
         const { r, g, b } = hexToRgb(hex);
         const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-        ctx.fillStyle = luminance > 140 ? '#111111' : '#ffffff';
-        ctx.fillText(String(number), x * cellPx + cellPx / 2, y * cellPx + cellPx / 2);
+        ctx.fillStyle = luminance > 145 ? '#111111' : '#ffffff';
+        const [ox, oy] = cellOrigin(x, y);
+        ctx.fillText(String(number), ox + cellPx / 2, oy + cellPx / 2);
       }
     }
   }

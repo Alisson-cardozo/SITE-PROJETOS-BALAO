@@ -49,7 +49,7 @@ const INFO_WIDTH_CM = 19;
 const CAPTION_H_CM = 1.3;
 const DEFAULT_CELL_CM = 0.65;
 const MAX_PAGE_DIM_CM = 220;
-const MIN_CELL_CM_FOR_NUMBER = 0.3;
+const MIN_CELL_CM_FOR_NUMBER = 0.22;
 
 function computeCellRenderCm(cols: number, rows: number, targetCellCm = DEFAULT_CELL_CM): number {
   const naturalW = cols * targetCellCm;
@@ -97,8 +97,14 @@ function drawFineGrid(
 ): void {
   const w = cols * cellCm;
   const h = rows * cellCm;
-  doc.setDrawColor(...hexToRgb(colorHex));
-  doc.setLineWidth(0.008);
+  const [fr, fg, fb] = hexToRgb(colorHex);
+  const fineLum = 0.299 * fr + 0.587 * fg + 0.114 * fb;
+  if (fineLum < 45) {
+    doc.setDrawColor(125, 138, 156);
+  } else {
+    doc.setDrawColor(fr, fg, fb);
+  }
+  doc.setLineWidth(0.01);
   for (let x = 0; x <= cols; x += 1) {
     const px = originX + x * cellCm;
     doc.line(px, originY, px, originY + h);
@@ -186,11 +192,15 @@ function drawCellNumbersRegion(
     const gy = y0 + dy;
     for (let dx = 0; dx < cols; dx += 1) {
       const hex = colors[gy * gridWidth + (x0 + dx)];
-      const number = colorNumberMap.get(hex);
+      const number = colorNumberMap.get(hex) ?? colorNumberMap.get((hex || '').toLowerCase());
       if (number == null) continue;
       const [r, g, b] = hexToRgb(hex);
       const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-      doc.setTextColor(luminance > 140 ? 30 : 245, luminance > 140 ? 30 : 245, luminance > 140 ? 30 : 245);
+      if (luminance > 145) {
+        doc.setTextColor(17, 24, 39);
+      } else {
+        doc.setTextColor(255, 255, 255);
+      }
       doc.text(String(number), originX + dx * cellCm + cellCm / 2, originY + dy * cellCm + cellCm / 2, {
         align: 'center',
         baseline: 'middle',
@@ -520,6 +530,7 @@ export function buildBalaoProjetoPdf(options: BalaoProjetoPdfOptions): Blob {
   const colorNumberMap = new Map<string, number>();
   options.colorSummary.forEach((entry, idx) => {
     colorNumberMap.set(entry.hex, idx + 1);
+    colorNumberMap.set(entry.hex.toLowerCase(), idx + 1);
   });
 
   renderCoverPage(doc, options);

@@ -52,11 +52,13 @@ const ZOOM_STEP = 25;
  * tamanho real (ao salvar). */
 const DEFAULT_COARSE_COLS = 7;
 const DEFAULT_COARSE_ROWS = 5;
-const DEFAULT_FINE_GRID_COLOR = '#0f172a';
+const DEFAULT_FINE_GRID_COLOR = '#64748b';
 /** Quantos passos o Desfazer guarda (reducao de cor, trocar cor, moldura,
  * pintura com o lapis). */
 const MAX_UNDO_STEPS = 3;
 const DEFAULT_COARSE_GRID_COLOR = '#2563eb';
+const DEFAULT_PLACA_BORDER_COLOR = '#c026d3';
+const DEFAULT_PLACA_GAP_COLOR = '#ffffff';
 
 type Tool = 'mover' | 'lapis' | 'contagotas';
 type SidebarTab = 'cores' | 'numerar' | 'grades' | 'contagem' | 'dividir';
@@ -140,9 +142,12 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
   const [showFineGrid, setShowFineGrid] = useState(false);
   const [fineGridColor, setFineGridColor] = useState(DEFAULT_FINE_GRID_COLOR);
   const [showCoarseGrid, setShowCoarseGrid] = useState(false);
-  const [coarseCols, setCoarseCols] = useState(DEFAULT_COARSE_COLS);
-  const [coarseRows, setCoarseRows] = useState(DEFAULT_COARSE_ROWS);
+  const [coarseCols, setCoarseCols] = useState(() => draftData?.coarseCols ?? DEFAULT_COARSE_COLS);
+  const [coarseRows, setCoarseRows] = useState(() => draftData?.coarseRows ?? DEFAULT_COARSE_ROWS);
   const [coarseGridColor, setCoarseGridColor] = useState(DEFAULT_COARSE_GRID_COLOR);
+  const [separatePlacas, setSeparatePlacas] = useState<boolean>(() => Boolean(draftData?.separatePlacas));
+  const [placaBorderColor, setPlacaBorderColor] = useState<string>(() => draftData?.placaBorderColor ?? DEFAULT_PLACA_BORDER_COLOR);
+  const [placaGapColor, setPlacaGapColor] = useState<string>(() => draftData?.placaGapColor ?? DEFAULT_PLACA_GAP_COLOR);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('cores');
   const [showNumbers, setShowNumbers] = useState(false);
 
@@ -206,7 +211,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
    * competir visualmente com a cor de cada pixel). */
   const fineGridStrokeStyle = useMemo(() => {
     const { r, g, b } = hexToRgb(fineGridColor);
-    return `rgba(${r}, ${g}, ${b}, 0.35)`;
+    const fineLum = 0.299 * r + 0.587 * g + 0.114 * b;
+    return fineLum < 40 ? 'rgba(148, 163, 184, 0.45)' : `rgba(${r}, ${g}, ${b}, 0.45)`;
   }, [fineGridColor]);
 
   /** Calcula um zoom que faz a grade inteira caber na area visivel do palco,
@@ -243,11 +249,16 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
         nome,
         isRealScale,
         targetColorCount,
-        tacoSizeCm
+        tacoSizeCm,
+        coarseCols,
+        coarseRows,
+        separatePlacas,
+        placaBorderColor,
+        placaGapColor,
       };
       window.localStorage.setItem('sistema-novo:draft:bandeira', JSON.stringify(draft));
     } catch {}
-  }, [colors, gridWidth, gridHeight, larguraCm, alturaCm, nome, isRealScale, targetColorCount, tacoSizeCm]);
+  }, [colors, gridWidth, gridHeight, larguraCm, alturaCm, nome, isRealScale, targetColorCount, tacoSizeCm, coarseCols, coarseRows, separatePlacas, placaBorderColor, placaGapColor]);
 
   // Restaurar zoom inicial na montagem caso o rascunho seja carregado
   useEffect(() => {
@@ -344,7 +355,10 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
    * cima da grade (estilo pintura numerada) e servir de legenda. */
   const colorNumberMap = useMemo(() => {
     const map = new Map<string, number>();
-    colorSummary.forEach((entry, index) => map.set(entry.hex, index + 1));
+    colorSummary.forEach((entry, index) => {
+      map.set(entry.hex, index + 1);
+      map.set(entry.hex.toLowerCase(), index + 1);
+    });
     return map;
   }, [colorSummary]);
 
@@ -523,6 +537,12 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
    * copiar o array nem re-renderizar o React) — o que deixa o Lapis liso
    * mesmo numa grade de milhoes de celulas. O estado do React so e
    * atualizado 1 vez, quando o usuario solta o botao (ver stopPainting). */
+  const spacedActive = separatePlacas && coarseCols > 0 && coarseRows > 0;
+  const spacedStepCols = Math.max(1, coarseCols);
+  const spacedStepRows = Math.max(1, coarseRows);
+  const getSpacedGapPx = (cellPx: number) => (spacedActive ? Math.max(5, Math.round(cellPx * 0.55)) : 0);
+  const getSpacedPadPx = (cellPx: number) => (spacedActive ? Math.max(4, Math.round(cellPx * 0.35)) : 0);
+
   function paintCellDirect(index: number, color: string) {
     const working = workingColorsRef.current;
     if (!working || working[index] === color) {
@@ -539,12 +559,16 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     const cellPx = cellBasePx * (zoom / 100);
     const x = index % gridWidth;
     const y = Math.floor(index / gridWidth);
+    const gap = getSpacedGapPx(cellPx);
+    const pad = getSpacedPadPx(cellPx);
+    const ox = spacedActive ? pad + x * cellPx + Math.floor(x / spacedStepCols) * gap : x * cellPx;
+    const oy = spacedActive ? pad + y * cellPx + Math.floor(y / spacedStepRows) * gap : y * cellPx;
     ctx.fillStyle = color;
-    ctx.fillRect(x * cellPx, y * cellPx, cellPx + 0.5, cellPx + 0.5);
+    ctx.fillRect(ox, oy, cellPx + 0.5, cellPx + 0.5);
     if (showFineGrid && cellPx >= 3) {
       ctx.strokeStyle = fineGridStrokeStyle;
       ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(x * cellPx) + 0.5, Math.round(y * cellPx) + 0.5, cellPx, cellPx);
+      ctx.strokeRect(Math.round(ox) + 0.5, Math.round(oy) + 0.5, cellPx, cellPx);
     }
   }
 
@@ -555,8 +579,30 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     }
     const rect = canvas.getBoundingClientRect();
     const cellPx = cellBasePx * (zoom / 100);
-    const x = Math.floor((event.clientX - rect.left) / cellPx);
-    const y = Math.floor((event.clientY - rect.top) / cellPx);
+    const mx = event.clientX - rect.left;
+    const my = event.clientY - rect.top;
+    if (!spacedActive) {
+      const x = Math.floor(mx / cellPx);
+      const y = Math.floor(my / cellPx);
+      if (x < 0 || y < 0 || x >= gridWidth || y >= gridHeight) {
+        return null;
+      }
+      return y * gridWidth + x;
+    }
+    const gap = getSpacedGapPx(cellPx);
+    const pad = getSpacedPadPx(cellPx);
+    const adjX = mx - pad;
+    const adjY = my - pad;
+    if (adjX < 0 || adjY < 0) return null;
+    const strideX = spacedStepCols * cellPx + gap;
+    const strideY = spacedStepRows * cellPx + gap;
+    const bx = Math.floor(adjX / strideX);
+    const by = Math.floor(adjY / strideY);
+    const localX = adjX - bx * strideX;
+    const localY = adjY - by * strideY;
+    if (localX >= spacedStepCols * cellPx || localY >= spacedStepRows * cellPx) return null;
+    const x = bx * spacedStepCols + Math.floor(localX / cellPx);
+    const y = by * spacedStepRows + Math.floor(localY / cellPx);
     if (x < 0 || y < 0 || x >= gridWidth || y >= gridHeight) {
       return null;
     }
@@ -654,8 +700,16 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       return;
     }
     const cellPx = cellBasePx * (zoom / 100);
-    const width = Math.max(1, Math.round(gridWidth * cellPx));
-    const height = Math.max(1, Math.round(gridHeight * cellPx));
+    const gapPx = getSpacedGapPx(cellPx);
+    const padPx = getSpacedPadPx(cellPx);
+    const numBlockX = spacedActive ? Math.ceil(gridWidth / spacedStepCols) : 1;
+    const numBlockY = spacedActive ? Math.ceil(gridHeight / spacedStepRows) : 1;
+    const width = spacedActive
+      ? Math.max(1, Math.round(padPx * 2 + gridWidth * cellPx + Math.max(0, numBlockX - 1) * gapPx))
+      : Math.max(1, Math.round(gridWidth * cellPx));
+    const height = spacedActive
+      ? Math.max(1, Math.round(padPx * 2 + gridHeight * cellPx + Math.max(0, numBlockY - 1) * gapPx))
+      : Math.max(1, Math.round(gridHeight * cellPx));
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
@@ -663,10 +717,24 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       return;
     }
 
+    const cellOrigin = (cx: number, cy: number): [number, number] => {
+      if (!spacedActive) return [cx * cellPx, cy * cellPx];
+      return [
+        padPx + cx * cellPx + Math.floor(cx / spacedStepCols) * gapPx,
+        padPx + cy * cellPx + Math.floor(cy / spacedStepRows) * gapPx,
+      ];
+    };
+
+    if (spacedActive) {
+      ctx.fillStyle = placaGapColor || '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+    }
+
     for (let y = 0; y < gridHeight; y += 1) {
       for (let x = 0; x < gridWidth; x += 1) {
+        const [ox, oy] = cellOrigin(x, y);
         ctx.fillStyle = colors[y * gridWidth + x];
-        ctx.fillRect(x * cellPx, y * cellPx, cellPx + 0.5, cellPx + 0.5);
+        ctx.fillRect(ox, oy, cellPx + 0.5, cellPx + 0.5);
       }
     }
 
@@ -674,18 +742,57 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       ctx.strokeStyle = fineGridStrokeStyle;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let x = 0; x <= gridWidth; x += 1) {
-        ctx.moveTo(Math.round(x * cellPx) + 0.5, 0);
-        ctx.lineTo(Math.round(x * cellPx) + 0.5, height);
-      }
-      for (let y = 0; y <= gridHeight; y += 1) {
-        ctx.moveTo(0, Math.round(y * cellPx) + 0.5);
-        ctx.lineTo(width, Math.round(y * cellPx) + 0.5);
+      if (!spacedActive) {
+        for (let x = 0; x <= gridWidth; x += 1) {
+          ctx.moveTo(Math.round(x * cellPx) + 0.5, 0);
+          ctx.lineTo(Math.round(x * cellPx) + 0.5, height);
+        }
+        for (let y = 0; y <= gridHeight; y += 1) {
+          ctx.moveTo(0, Math.round(y * cellPx) + 0.5);
+          ctx.lineTo(width, Math.round(y * cellPx) + 0.5);
+        }
+      } else {
+        for (let by = 0; by < numBlockY; by += 1) {
+          const y0 = by * spacedStepRows;
+          const bRows = Math.min(spacedStepRows, gridHeight - y0);
+          const [, bTop] = cellOrigin(0, y0);
+          const bH = bRows * cellPx;
+          for (let bx = 0; bx < numBlockX; bx += 1) {
+            const x0 = bx * spacedStepCols;
+            const bCols = Math.min(spacedStepCols, gridWidth - x0);
+            const [bLeft] = cellOrigin(x0, y0);
+            const bW = bCols * cellPx;
+            for (let lx = 0; lx <= bCols; lx += 1) {
+              const px = Math.round(bLeft + lx * cellPx) + 0.5;
+              ctx.moveTo(px, bTop);
+              ctx.lineTo(px, bTop + bH);
+            }
+            for (let ly = 0; ly <= bRows; ly += 1) {
+              const py = Math.round(bTop + ly * cellPx) + 0.5;
+              ctx.moveTo(bLeft, py);
+              ctx.lineTo(bLeft + bW, py);
+            }
+          }
+        }
       }
       ctx.stroke();
     }
 
-    if (showCoarseGrid && coarseCols > 0 && coarseRows > 0) {
+    if (spacedActive) {
+      ctx.strokeStyle = placaBorderColor || coarseGridColor || DEFAULT_PLACA_BORDER_COLOR;
+      ctx.lineWidth = Math.max(2, Math.round(cellPx * 0.12));
+      for (let by = 0; by < numBlockY; by += 1) {
+        const y0 = by * spacedStepRows;
+        const bRows = Math.min(spacedStepRows, gridHeight - y0);
+        const [, bTop] = cellOrigin(0, y0);
+        for (let bx = 0; bx < numBlockX; bx += 1) {
+          const x0 = bx * spacedStepCols;
+          const bCols = Math.min(spacedStepCols, gridWidth - x0);
+          const [bLeft] = cellOrigin(x0, y0);
+          ctx.strokeRect(bLeft, bTop, bCols * cellPx, bRows * cellPx);
+        }
+      }
+    } else if (showCoarseGrid && coarseCols > 0 && coarseRows > 0) {
       ctx.strokeStyle = coarseGridColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -700,23 +807,24 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       ctx.stroke();
     }
 
-    // numero de cada cor em cima da celula (estilo pintura numerada) — so
-    // desenha se a celula tiver tamanho suficiente pra ficar legivel.
-    if (showNumbers && cellPx >= 18) {
-      ctx.font = `${Math.max(9, Math.floor(cellPx * 0.45))}px sans-serif`;
+    // numero de cada cor em cima da celula (estilo pintura numerada) — contraste
+    // branco puro no preto/escuro e preto nas cores claras.
+    if (showNumbers && cellPx >= 11) {
+      ctx.font = `700 ${Math.max(8, Math.floor(cellPx * 0.45))}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       for (let y = 0; y < gridHeight; y += 1) {
         for (let x = 0; x < gridWidth; x += 1) {
           const hex = colors[y * gridWidth + x];
-          const number = colorNumberMap.get(hex);
+          const number = colorNumberMap.get(hex) ?? colorNumberMap.get(hex.toLowerCase());
           if (number == null) {
             continue;
           }
           const { r, g, b } = hexToRgb(hex);
           const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-          ctx.fillStyle = luminance > 140 ? '#111111' : '#ffffff';
-          ctx.fillText(String(number), x * cellPx + cellPx / 2, y * cellPx + cellPx / 2);
+          ctx.fillStyle = luminance > 145 ? '#111111' : '#ffffff';
+          const [ox, oy] = cellOrigin(x, y);
+          ctx.fillText(String(number), ox + cellPx / 2, oy + cellPx / 2);
         }
       }
     }
@@ -728,12 +836,15 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       const realH = gridHeight * scaleToReal;
       const realCC = coarseCols * scaleToReal;
       const realCR = coarseRows * scaleToReal;
-      const regs = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid, splitXReal, splitYReal);
-      const cutYReal = divisionMode === '2' ? regs[0]?.y1 : regs[0]?.y1;
+      const regs = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid || separatePlacas, splitXReal, splitYReal);
+      const cutYReal = regs[0]?.y1;
       const cutXReal = divisionMode === '4' ? regs[0]?.x1 : null;
       ctx.save();
       if (cutYReal != null && cutYReal > 0 && cutYReal < realH) {
-        const py = Math.round((cutYReal / scaleToReal) * cellPx) + 0.5;
+        const cutRow = cutYReal / scaleToReal;
+        const py = spacedActive
+          ? Math.round(padPx + cutRow * cellPx + Math.floor(cutRow / spacedStepRows) * gapPx - gapPx / 2) + 0.5
+          : Math.round(cutRow * cellPx) + 0.5;
         ctx.setLineDash([8, 5]);
         ctx.lineWidth = 4;
         ctx.strokeStyle = 'rgba(0,0,0,0.7)';
@@ -749,7 +860,10 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
         ctx.stroke();
       }
       if (cutXReal != null && cutXReal > 0 && cutXReal < realW) {
-        const px = Math.round((cutXReal / scaleToReal) * cellPx) + 0.5;
+        const cutCol = cutXReal / scaleToReal;
+        const px = spacedActive
+          ? Math.round(padPx + cutCol * cellPx + Math.floor(cutCol / spacedStepCols) * gapPx - gapPx / 2) + 0.5
+          : Math.round(cutCol * cellPx) + 0.5;
         ctx.setLineDash([8, 5]);
         ctx.lineWidth = 4;
         ctx.strokeStyle = 'rgba(0,0,0,0.7)';
@@ -778,6 +892,12 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
     coarseCols,
     coarseRows,
     coarseGridColor,
+    separatePlacas,
+    spacedActive,
+    spacedStepCols,
+    spacedStepRows,
+    placaBorderColor,
+    placaGapColor,
     showNumbers,
     colorNumberMap,
     sidebarTab,
@@ -820,6 +940,8 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       return;
     }
     const cellPx = cellBasePx * (zoom / 100);
+    const gapPx = getSpacedGapPx(cellPx);
+    const padPx = getSpacedPadPx(cellPx);
     const scrollLeft = stage.scrollLeft;
     const scrollTop = stage.scrollTop;
 
@@ -830,10 +952,12 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
     topCtx.font = '10px sans-serif';
     topCtx.textBaseline = 'top';
-    const firstCol = Math.max(0, Math.floor((scrollLeft - STAGE_PADDING_PX) / cellPx));
-    const lastCol = Math.min(gridWidth, Math.ceil((scrollLeft - STAGE_PADDING_PX + viewWidth) / cellPx));
-    for (let col = firstCol; col <= lastCol; col += 1) {
-      const x = Math.round(col * cellPx - scrollLeft + STAGE_PADDING_PX);
+    for (let col = 0; col <= gridWidth; col += 1) {
+      const colPx = spacedActive
+        ? padPx + col * cellPx + Math.floor(Math.max(0, col - 1) / spacedStepCols) * gapPx
+        : col * cellPx;
+      const x = Math.round(colPx - scrollLeft + STAGE_PADDING_PX);
+      if (x < -30 || x > viewWidth + 30) continue;
       const major = col % step === 0;
       topCtx.strokeStyle = major ? '#8fa3bd' : '#3a4d6b';
       topCtx.beginPath();
@@ -848,10 +972,12 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
     leftCtx.font = '10px sans-serif';
     leftCtx.textBaseline = 'top';
-    const firstRow = Math.max(0, Math.floor((scrollTop - STAGE_PADDING_PX) / cellPx));
-    const lastRow = Math.min(gridHeight, Math.ceil((scrollTop - STAGE_PADDING_PX + viewHeight) / cellPx));
-    for (let row = firstRow; row <= lastRow; row += 1) {
-      const y = Math.round(row * cellPx - scrollTop + STAGE_PADDING_PX);
+    for (let row = 0; row <= gridHeight; row += 1) {
+      const rowPx = spacedActive
+        ? padPx + row * cellPx + Math.floor(Math.max(0, row - 1) / spacedStepRows) * gapPx
+        : row * cellPx;
+      const y = Math.round(rowPx - scrollTop + STAGE_PADDING_PX);
+      if (y < -30 || y > viewHeight + 30) continue;
       const major = row % step === 0;
       leftCtx.strokeStyle = major ? '#8fa3bd' : '#3a4d6b';
       leftCtx.beginPath();
@@ -866,7 +992,7 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
         leftCtx.restore();
       }
     }
-  }, [gridWidth, gridHeight, zoom, cellBasePx]);
+  }, [gridWidth, gridHeight, zoom, cellBasePx, spacedActive, spacedStepCols, spacedStepRows]);
 
   useEffect(() => {
     drawRulers();
@@ -959,7 +1085,7 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       divisionMode,
       showFineGrid: pdfShowFineGrid,
       fineGridColor,
-      showCoarseGrid: pdfShowGrid,
+      showCoarseGrid: pdfShowGrid || separatePlacas,
       coarseGridColor,
       coarseCols: realCoarseCols,
       coarseRows: realCoarseRows,
@@ -967,6 +1093,9 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
       showNumbers,
       splitX: splitXReal,
       splitY: splitYReal,
+      separatePlacas,
+      placaBorderColor,
+      placaGapColor,
     });
   }
 
@@ -992,20 +1121,23 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
 
   function handleDownloadPng() {
     if (!colors || gridWidth === 0 || gridHeight === 0) return;
-    const hasOverlay = showFineGrid || showCoarseGrid || showNumbers;
+    const hasOverlay = showFineGrid || showCoarseGrid || showNumbers || separatePlacas;
     const canvas = hasOverlay
       ? renderGridToAnnotatedCanvas(colors, gridWidth, gridHeight, {
-          showFineGrid,
+          showFineGrid: showFineGrid || separatePlacas,
           fineGridColor,
           showCoarseGrid,
           coarseCols,
           coarseRows,
           coarseGridColor,
+          separatePlacas,
+          placaBorderColor,
+          placaGapColor,
           showNumbers,
           colorNumberMap,
         })
       : renderGridToCleanCanvas(colors, gridWidth, gridHeight);
-    const filename = `${slugifyFilename(nome || 'bandeira')}.png`;
+    const filename = `${slugifyFilename(nome || 'bandeira')}${separatePlacas ? '-placas' : ''}.png`;
     downloadCanvasAsPng(canvas, filename, 'bandeira');
   }
 
@@ -1558,44 +1690,114 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 <input type="color" value={fineGridColor} onChange={(e) => setFineGridColor(e.target.value)} />
               </label>
 
-              <h3>Grade de folhas/tacos</h3>
+              <h3>Grade de folhas/tacos (Placas)</h3>
               <label className="bandeira-toolbar-check">
                 <input type="checkbox" checked={showCoarseGrid} onChange={(e) => setShowCoarseGrid(e.target.checked)} />
                 <Grid3x3 size={14} />
                 Mostrar divisao em folhas/tacos
               </label>
-              {showCoarseGrid ? (
-                <div className="bandeira-border-row">
-                  <input
-                    type="number"
-                    min={1}
-                    {...numericFieldProps(coarseCols, setCoarseCols, 1)}
-                    title={isRealScale ? 'Colunas (cm) por folha/taco' : 'Colunas (tacos) por folha/taco'}
-                  />
-                  <span>x</span>
-                  <input
-                    type="number"
-                    min={1}
-                    {...numericFieldProps(coarseRows, setCoarseRows, 1)}
-                    title={isRealScale ? 'Linhas (cm) por folha/taco' : 'Linhas (tacos) por folha/taco'}
-                  />
-                </div>
+
+              <label
+                className="bandeira-toolbar-check"
+                style={{
+                  background: separatePlacas ? 'rgba(192, 38, 211, 0.16)' : 'rgba(15, 23, 42, 0.55)',
+                  border: separatePlacas ? '1px solid rgba(217, 70, 239, 0.55)' : '1px solid #263349',
+                  borderRadius: 8,
+                  padding: '8px 10px',
+                  marginTop: 6,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={separatePlacas}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setSeparatePlacas(checked);
+                    if (checked) {
+                      setShowFineGrid(true);
+                      setPdfShowGrid(true);
+                    }
+                  }}
+                />
+                <span>
+                  <strong>Separar placas</strong> (espaço branco + contorno colorido)
+                </span>
+              </label>
+
+              {showCoarseGrid || separatePlacas ? (
+                <>
+                  <div className="bandeira-border-row" style={{ marginTop: 6 }}>
+                    <input
+                      type="number"
+                      min={1}
+                      {...numericFieldProps(coarseCols, setCoarseCols, 1)}
+                      title={isRealScale ? 'Colunas (cm) por placa' : 'Colunas (tacos) por placa'}
+                    />
+                    <span>x</span>
+                    <input
+                      type="number"
+                      min={1}
+                      {...numericFieldProps(coarseRows, setCoarseRows, 1)}
+                      title={isRealScale ? 'Linhas (cm) por placa' : 'Linhas (tacos) por placa'}
+                    />
+                  </div>
+                  {!isRealScale && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                      {[
+                        { c: 7, r: 5, label: '7×5 (70×50)' },
+                        { c: 10, r: 7, label: '10×7' },
+                        { c: 10, r: 10, label: '10×10' },
+                      ].map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          className="mold-secondary-button"
+                          style={{
+                            padding: '4px 9px',
+                            fontSize: 11.5,
+                            borderColor: coarseCols === p.c && coarseRows === p.r ? '#d946ef' : undefined,
+                            color: coarseCols === p.c && coarseRows === p.r ? '#f5d0fe' : undefined,
+                          }}
+                          onClick={() => {
+                            setCoarseCols(p.c);
+                            setCoarseRows(p.r);
+                          }}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
               ) : null}
               <p className="bandeira-hint">
-                Linha grossa a cada <strong>{coarseCols} colunas</strong> e <strong>{coarseRows} linhas</strong>{' '}
+                Cada placa tem <strong>{coarseCols} colunas</strong> por <strong>{coarseRows} linhas</strong>{' '}
                 {isRealScale ? (
-                  'de pixel (1px = 1cm) — mostra onde cada folha/taco fisico comeca e termina.'
+                  'de pixel (1px = 1cm) — mostra onde cada placa fisica comeca e termina.'
                 ) : (
                   <>
                     de taco — equivale a <strong>{coarseCols * CM_POR_PIXEL} x {coarseRows * CM_POR_PIXEL} cm</strong>{' '}
-                    por folha/taco fisico.
+                    por placa.
                   </>
                 )}
               </p>
-              <label className="auth-field bandeira-grid-color-field">
-                <span>Cor da grade de folhas/tacos</span>
-                <input type="color" value={coarseGridColor} onChange={(e) => setCoarseGridColor(e.target.value)} />
-              </label>
+              {separatePlacas ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <label className="auth-field bandeira-grid-color-field" style={{ margin: 0 }}>
+                    <span>Contorno da placa</span>
+                    <input type="color" value={placaBorderColor} onChange={(e) => setPlacaBorderColor(e.target.value)} />
+                  </label>
+                  <label className="auth-field bandeira-grid-color-field" style={{ margin: 0 }}>
+                    <span>Cor do espaço</span>
+                    <input type="color" value={placaGapColor} onChange={(e) => setPlacaGapColor(e.target.value)} />
+                  </label>
+                </div>
+              ) : (
+                <label className="auth-field bandeira-grid-color-field">
+                  <span>Cor da grade de folhas/tacos</span>
+                  <input type="color" value={coarseGridColor} onChange={(e) => setCoarseGridColor(e.target.value)} />
+                </label>
+              )}
             </>
           ) : null}
 
@@ -1688,14 +1890,77 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 </label>
               </div>
               <label className="bandeira-toolbar-check">
+                <input type="checkbox" checked={showNumbers} onChange={(e) => setShowNumbers(e.target.checked)} />
+                Mostrar número de cada cor nos tacos (branco no preto)
+              </label>
+              <label className="bandeira-toolbar-check">
                 <input type="checkbox" checked={pdfShowFineGrid} onChange={(e) => setPdfShowFineGrid(e.target.checked)} />
                 Mostrar contorno de cada taco no PDF
               </label>
               <label className="bandeira-toolbar-check">
                 <input type="checkbox" checked={pdfShowGrid} onChange={(e) => setPdfShowGrid(e.target.checked)} />
                 <Grid3x3 size={14} />
-                Mostrar grade de folhas/tacos no PDF ({coarseCols}x{coarseRows} tacos por folha)
+                Mostrar grade de placas no PDF ({coarseCols}×{coarseRows} tacos por placa)
               </label>
+              <div
+                style={{
+                  background: separatePlacas ? 'rgba(192, 38, 211, 0.14)' : 'rgba(15, 23, 42, 0.55)',
+                  border: separatePlacas ? '1px solid rgba(217, 70, 239, 0.55)' : '1px solid #263349',
+                  borderRadius: 9,
+                  padding: '9px 11px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <label className="bandeira-toolbar-check" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={separatePlacas}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSeparatePlacas(checked);
+                      if (checked) {
+                        setShowFineGrid(true);
+                        setPdfShowGrid(true);
+                      }
+                    }}
+                  />
+                  <span>
+                    <strong>Separar placas</strong> (espaçamento + contorno colorido no PDF, PNG e E-mail)
+                  </span>
+                </label>
+                {separatePlacas && (
+                  <>
+                    <div className="bandeira-border-row" style={{ margin: 0 }}>
+                      <input
+                        type="number"
+                        min={1}
+                        {...numericFieldProps(coarseCols, setCoarseCols, 1)}
+                        title="Colunas por placa"
+                      />
+                      <span>x</span>
+                      <input
+                        type="number"
+                        min={1}
+                        {...numericFieldProps(coarseRows, setCoarseRows, 1)}
+                        title="Linhas por placa"
+                      />
+                      <span style={{ fontSize: 11.5, color: '#cbd5e1' }}>tacos/placa</span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <label className="auth-field bandeira-grid-color-field" style={{ margin: 0 }}>
+                        <span>Contorno</span>
+                        <input type="color" value={placaBorderColor} onChange={(e) => setPlacaBorderColor(e.target.value)} />
+                      </label>
+                      <label className="auth-field bandeira-grid-color-field" style={{ margin: 0 }}>
+                        <span>Espaço</span>
+                        <input type="color" value={placaGapColor} onChange={(e) => setPlacaGapColor(e.target.value)} />
+                      </label>
+                    </div>
+                  </>
+                )}
+              </div>
 
               {colors && gridWidth > 0 && gridHeight > 0 && (() => {
                 const scaleToReal = isRealScale ? 1 : CM_POR_PIXEL;
@@ -1703,9 +1968,9 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                 const realH = gridHeight * scaleToReal;
                 const realCC = coarseCols * scaleToReal;
                 const realCR = coarseRows * scaleToReal;
-                const stepXReal = getBandeiraSplitStep(realW, realCC, pdfShowGrid);
-                const stepYReal = getBandeiraSplitStep(realH, realCR, pdfShowGrid);
-                const regsReal = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid, splitXReal, splitYReal);
+                const stepXReal = getBandeiraSplitStep(realW, realCC, pdfShowGrid || separatePlacas);
+                const stepYReal = getBandeiraSplitStep(realH, realCR, pdfShowGrid || separatePlacas);
+                const regsReal = computeBandeiraRegions(realW, realH, divisionMode, realCC, realCR, pdfShowGrid || separatePlacas, splitXReal, splitYReal);
                 const workRegs = regsReal.map((r) => ({
                   ...r,
                   x0: Math.round(r.x0 / scaleToReal),
@@ -1728,6 +1993,9 @@ export function BandeiraWorkspace({ initialFile, onInitialFileConsumed }: Bandei
                     showFineGrid={pdfShowFineGrid}
                     showCoarseGrid={pdfShowGrid}
                     coarseGridColor={coarseGridColor}
+                    separatePlacas={separatePlacas}
+                    placaBorderColor={placaBorderColor}
+                    placaGapColor={placaGapColor}
                     showNumbers={showNumbers}
                     colorNumberMap={colorNumberMap}
                     cmPerCell={scaleToReal}

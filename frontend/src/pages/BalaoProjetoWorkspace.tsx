@@ -482,6 +482,7 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
     const map = new Map<string, number>();
     countableColorSummary.forEach((entry, idx) => {
       map.set(entry.hex, idx + 1);
+      map.set(entry.hex.toLowerCase(), idx + 1);
     });
     return map;
   }, [countableColorSummary]);
@@ -835,11 +836,12 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
       ctx.textBaseline = 'middle';
       for (let y = 0; y < gridHeight; y += 1) {
         for (let x = 0; x < gridWidth; x += 1) {
-          const num = colorNumberMap.get(colors[y * gridWidth + x]);
+          const hex = colors[y * gridWidth + x];
+          const num = colorNumberMap.get(hex) ?? colorNumberMap.get((hex || '').toLowerCase());
           if (num == null) continue;
-          const { r, g, b } = hexToRgb(colors[y * gridWidth + x]);
+          const { r, g, b } = hexToRgb(hex);
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          ctx.fillStyle = lum > 140 ? '#0f172a' : '#f8fafc';
+          ctx.fillStyle = lum > 145 ? '#0f172a' : '#ffffff';
           const [ox, oy] = cellOrigin(x, y);
           ctx.fillText(String(num), ox + cellPx / 2, oy + cellPx / 2);
         }
@@ -1041,11 +1043,12 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
       ctx.textBaseline = 'middle';
       for (let y = 0; y < gridHeight; y += 1) {
         for (let x = 0; x < gridWidth; x += 1) {
-          const num = colorNumberMap.get(colors[y * gridWidth + x]);
+          const hex = colors[y * gridWidth + x];
+          const num = colorNumberMap.get(hex) ?? colorNumberMap.get((hex || '').toLowerCase());
           if (num == null) continue;
-          const { r, g, b } = hexToRgb(colors[y * gridWidth + x]);
+          const { r, g, b } = hexToRgb(hex);
           const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          ctx.fillStyle = lum > 140 ? '#0f172a' : '#f8fafc';
+          ctx.fillStyle = lum > 145 ? '#0f172a' : '#ffffff';
           const [ox, oy] = originAt(x, y);
           ctx.fillText(String(num), ox + cellPx / 2, oy + cellPx / 2);
         }
@@ -1742,8 +1745,129 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
 
   function handleDownloadPng(withOverlays: boolean) {
     if (!colors) return;
-    if (withOverlays && canvasRef.current) {
-      downloadCanvasAsPng(canvasRef.current, `${slugifyFilename(nome || 'projeto-balao')}-grade.png`, 'balao');
+    if (withOverlays) {
+      const stepCols = spacedEnabled ? Math.max(1, spacedCols || 1) : gridWidth;
+      const stepRows = spacedEnabled && spacedRows > 0 ? spacedRows : gridHeight;
+      const numBX = spacedEnabled ? Math.ceil(gridWidth / stepCols) : 1;
+      const numBY = spacedEnabled ? Math.ceil(gridHeight / stepRows) : 1;
+      const maxCanvasDim = 12000;
+      const effX = spacedEnabled ? gridWidth + Math.max(0, numBX - 1) * 0.6 + 1 : gridWidth;
+      const effY = spacedEnabled ? gridHeight + Math.max(0, numBY - 1) * 0.6 + 1 : gridHeight;
+      const cellPx = Math.max(4, Math.min(24, Math.floor(maxCanvasDim / Math.max(effX, effY, 1))));
+      const gapPx = spacedEnabled ? Math.max(6, Math.round(cellPx * 0.55)) : 0;
+      const padPx = spacedEnabled ? Math.max(6, Math.round(cellPx * 0.4)) : 0;
+      const wPx = spacedEnabled
+        ? Math.max(1, Math.round(padPx * 2 + gridWidth * cellPx + Math.max(0, numBX - 1) * gapPx))
+        : Math.max(1, Math.round(gridWidth * cellPx));
+      const hPx = spacedEnabled
+        ? Math.max(1, Math.round(padPx * 2 + gridHeight * cellPx + Math.max(0, numBY - 1) * gapPx))
+        : Math.max(1, Math.round(gridHeight * cellPx));
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = wPx;
+      exportCanvas.height = hPx;
+      const ctx = exportCanvas.getContext('2d');
+      if (!ctx) return;
+
+      const originAt = (cx: number, cy: number): [number, number] => {
+        if (!spacedEnabled) return [cx * cellPx, cy * cellPx];
+        return [
+          padPx + cx * cellPx + Math.floor(cx / stepCols) * gapPx,
+          padPx + cy * cellPx + Math.floor(cy / stepRows) * gapPx,
+        ];
+      };
+
+      if (spacedEnabled) {
+        ctx.fillStyle = spacedGapColor || '#ffffff';
+        ctx.fillRect(0, 0, wPx, hPx);
+      }
+
+      for (let y = 0; y < gridHeight; y += 1) {
+        for (let x = 0; x < gridWidth; x += 1) {
+          const [ox, oy] = originAt(x, y);
+          ctx.fillStyle = colors[y * gridWidth + x];
+          ctx.fillRect(ox, oy, cellPx + 0.4, cellPx + 0.4);
+        }
+      }
+
+      if (showFineGrid && cellPx >= 3) {
+        const { r, g, b } = hexToRgb(fineGridColor);
+        const fineLum = 0.299 * r + 0.587 * g + 0.114 * b;
+        ctx.strokeStyle = fineLum < 40 ? 'rgba(148, 163, 184, 0.48)' : `rgba(${r}, ${g}, ${b}, 0.48)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let by = 0; by < numBY; by += 1) {
+          const y0 = by * stepRows;
+          const bRows = Math.min(stepRows, gridHeight - y0);
+          const [, bTop] = originAt(0, y0);
+          for (let bx = 0; bx < numBX; bx += 1) {
+            const x0 = bx * stepCols;
+            const bCols = Math.min(stepCols, gridWidth - x0);
+            const [bLeft] = originAt(x0, y0);
+            for (let lx = 0; lx <= bCols; lx += 1) {
+              const px = Math.round(bLeft + lx * cellPx) + 0.5;
+              ctx.moveTo(px, bTop);
+              ctx.lineTo(px, bTop + bRows * cellPx);
+            }
+            for (let ly = 0; ly <= bRows; ly += 1) {
+              const py = Math.round(bTop + ly * cellPx) + 0.5;
+              ctx.moveTo(bLeft, py);
+              ctx.lineTo(bLeft + bCols * cellPx, py);
+            }
+          }
+        }
+        ctx.stroke();
+      }
+
+      if (spacedEnabled) {
+        ctx.strokeStyle = spacedBorderColor || '#ef4444';
+        ctx.lineWidth = Math.max(2, Math.round(cellPx * 0.12));
+        for (let by = 0; by < numBY; by += 1) {
+          const y0 = by * stepRows;
+          const bRows = Math.min(stepRows, gridHeight - y0);
+          const [, bTop] = originAt(0, y0);
+          for (let bx = 0; bx < numBX; bx += 1) {
+            const x0 = bx * stepCols;
+            const bCols = Math.min(stepCols, gridWidth - x0);
+            const [bLeft] = originAt(x0, y0);
+            ctx.strokeRect(bLeft, bTop, bCols * cellPx, bRows * cellPx);
+          }
+        }
+      } else if (customGridEnabled && customGridCols > 0 && customGridRows > 0) {
+        ctx.strokeStyle = customGridColor;
+        ctx.lineWidth = Math.max(2, customGridThickness);
+        ctx.beginPath();
+        for (let x = 0; x <= gridWidth; x += customGridCols) {
+          const px = Math.min(wPx - 0.5, Math.max(0.5, Math.round(x * cellPx)));
+          ctx.moveTo(px, 0);
+          ctx.lineTo(px, hPx);
+        }
+        for (let y = 0; y <= gridHeight; y += customGridRows) {
+          const py = Math.min(hPx - 0.5, Math.max(0.5, Math.round(y * cellPx)));
+          ctx.moveTo(0, py);
+          ctx.lineTo(wPx, py);
+        }
+        ctx.stroke();
+      }
+
+      if (showNumbers && cellPx >= 10) {
+        ctx.font = `700 ${Math.max(8, Math.floor(cellPx * 0.46))}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let y = 0; y < gridHeight; y += 1) {
+          for (let x = 0; x < gridWidth; x += 1) {
+            const hex = colors[y * gridWidth + x];
+            const num = colorNumberMap.get(hex) ?? colorNumberMap.get((hex || '').toLowerCase());
+            if (num == null) continue;
+            const { r, g, b } = hexToRgb(hex);
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            ctx.fillStyle = lum > 145 ? '#0f172a' : '#ffffff';
+            const [ox, oy] = originAt(x, y);
+            ctx.fillText(String(num), ox + cellPx / 2, oy + cellPx / 2);
+          }
+        }
+      }
+
+      downloadCanvasAsPng(exportCanvas, `${slugifyFilename(nome || 'projeto-balao')}-${spacedEnabled ? 'placas' : 'grade'}.png`, 'balao');
       return;
     }
     const clean = document.createElement('canvas');
@@ -3042,15 +3166,46 @@ export function BalaoProjetoWorkspace({ onCreateMold }: BalaoProjetoWorkspacePro
                     </label>
                   </div>
                   {customGridEnabled ? (
-                    <p className="bandeira-hint" style={{ margin: 0 }}>
-                      Cada placa = <strong>{customGridCols}×{customGridRows} tacos</strong> (
-                      <strong>{customGridCols * tacoSizeCm} × {customGridRows * tacoSizeCm} cm</strong>). Total:{' '}
-                      <strong>
-                        {Math.ceil(gridWidth / Math.max(1, customGridCols)) *
-                          Math.ceil(gridHeight / Math.max(1, customGridRows))}{' '}
-                        placas
-                      </strong>.
-                    </p>
+                    <>
+                      <p className="bandeira-hint" style={{ margin: 0 }}>
+                        Cada placa = <strong>{customGridCols}×{customGridRows} tacos</strong> (
+                        <strong>{customGridCols * tacoSizeCm} × {customGridRows * tacoSizeCm} cm</strong>). Total:{' '}
+                        <strong>
+                          {Math.ceil(gridWidth / Math.max(1, customGridCols)) *
+                            Math.ceil(gridHeight / Math.max(1, customGridRows))}{' '}
+                          placas
+                        </strong>.
+                      </p>
+                      <label
+                        className="bandeira-toolbar-check"
+                        style={{
+                          margin: '4px 0 0',
+                          background: spacedEnabled && spacedCols === customGridCols && spacedRows === customGridRows ? 'rgba(192, 38, 211, 0.16)' : 'rgba(15, 23, 42, 0.55)',
+                          border: spacedEnabled && spacedCols === customGridCols && spacedRows === customGridRows ? '1px solid rgba(217, 70, 239, 0.55)' : '1px solid #263349',
+                          borderRadius: 8,
+                          padding: '7px 9px',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={spacedEnabled && spacedCols === customGridCols && spacedRows === customGridRows}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSpacedCols(Math.max(1, customGridCols));
+                              setSpacedRows(Math.max(1, customGridRows));
+                              setSpacedBorderColor(customGridColor || '#c026d3');
+                              setSpacedEnabled(true);
+                              setShowNumbers(true);
+                            } else {
+                              setSpacedEnabled(false);
+                            }
+                          }}
+                        />
+                        <span>
+                          <strong>Separar placas</strong> (espaço branco + contorno colorido)
+                        </span>
+                      </label>
+                    </>
                   ) : null}
                 </div>
 
