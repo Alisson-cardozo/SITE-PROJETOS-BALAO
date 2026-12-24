@@ -484,7 +484,7 @@ final class ComunicadoController
         $u = $userRow->fetch() ?: ['name' => '', 'access_expires_at' => null, 'created_at' => null];
 
         $stmt = $pdo->prepare("
-            SELECT c.*, (cv.user_id IS NOT NULL) AS is_read, cv.viewed_at AS read_at
+            SELECT c.*, (cv.user_id IS NOT NULL) AS is_read, cv.created_at AS read_at
             FROM comunicados c
             LEFT JOIN comunicado_views cv
               ON cv.comunicado_id = c.id AND cv.user_id = :uid_v
