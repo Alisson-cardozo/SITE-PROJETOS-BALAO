@@ -68,9 +68,6 @@ final class PagamentoController
             return $cupom;
         }
         [$valorFinal, $cupomId] = $cupom;
-        if ((float) $valorFinal < 5.0) {
-            return Response::json(['error' => 'Pagamento por cartao liberado apenas para valores a partir de R$ 5,00. Utilize o Pix.'], 422);
-        }
 
         $notificationUrl = $this->notificationUrl($request);
 

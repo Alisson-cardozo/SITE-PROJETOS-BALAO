@@ -19,6 +19,7 @@ import {
   MonitorSmartphone,
   Palette,
   PenTool,
+  PlayCircle,
   Printer,
   Settings,
   Shapes,
@@ -150,6 +151,12 @@ export const mainNavItems: NavItem[] = [
     label: 'Notificações',
     icon: Bell,
     description: 'Veja todos os comunicados, novidades e cupons enviados para você.',
+  },
+  {
+    id: 'tutoriais',
+    label: 'Tutoriais',
+    icon: PlayCircle,
+    description: 'Vídeos tutoriais passo a passo mostrando como usar cada aba do sistema.',
   },
   {
     id: 'suporte',

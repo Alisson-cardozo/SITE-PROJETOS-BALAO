@@ -48,6 +48,7 @@ const ReduzirImagemPage = lazy(() => import('./ReduzirImagemPage').then((m) => (
 const SejaAfiliadoPage = lazy(() => import('./SejaAfiliadoPage').then((m) => ({ default: m.SejaAfiliadoPage })));
 const ClientNotificacoesPage = lazy(() => import('./ClientNotificacoesPage').then((m) => ({ default: m.ClientNotificacoesPage })));
 const SuportePage = lazy(() => import('./SuportePage').then((m) => ({ default: m.SuportePage })));
+const TutoriaisPage = lazy(() => import('./TutoriaisPage').then((m) => ({ default: m.TutoriaisPage })));
 const AvaliarSistemaPage = lazy(() => import('./AvaliarSistemaPage').then((m) => ({ default: m.AvaliarSistemaPage })));
 const UserSettingsPage = lazy(() => import('./UserSettingsPage').then((m) => ({ default: m.UserSettingsPage })));
 
@@ -277,6 +278,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
             item.id === 'prestador-servico' ||
             item.id === 'seja-afiliado' ||
             item.id === 'notificacoes' ||
+            item.id === 'tutoriais' ||
             item.id === 'suporte' ||
             item.id === 'avaliar-sistema'
         );
@@ -304,6 +306,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     [locked, visibleMainNavItems, visibleAccountNavItems, extraNavGroups, user]
   );
   const selectableItems = useMemo(() => navGroups.flatMap((group) => flattenNavItems(group)), [navGroups]);
+  const selectableTabIdSet = useMemo(() => new Set(selectableItems.map((item) => item.id)), [selectableItems]);
 
   /** Uma aba escondida some do menu E de qualquer atalho que pule direto pra
    * ela (ex: "Plotar Risco" na galeria) — vale pra todo mundo, admin incluso. */
@@ -606,6 +609,11 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
             setInitialCupomCode(codigo.trim().toUpperCase());
             setActiveId('solicitar-acesso');
           }}
+        />
+      ) : activeId === 'tutoriais' ? (
+        <TutoriaisPage
+          availableTabIds={selectableTabIdSet}
+          onOpenTab={(tabId) => handleSelect(tabId)}
         />
       ) : activeId === 'suporte' ? (
         <SuportePage />
