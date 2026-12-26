@@ -552,7 +552,14 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
           onInitialCupomConsumed={() => setInitialCupomCode(null)}
         />
       ) : activeId === 'moldes-galeria' || activeId === 'projetos-moldes-taqueados' ? (
-        <MoldGallery />
+        <MoldGallery
+          canUseTacos={canUse('plotter-tacos') && !isBlockedByPlano('plotter-tacos')}
+          canUseRiscado={canUse('plotter-riscado') && !isBlockedByPlano('plotter-riscado')}
+          onOpenInWizard={(config, targetTab) => {
+            setGomoWizardConfig(config);
+            setActiveId(targetTab);
+          }}
+        />
       ) : activeId === 'bandeiras' ? (
         <BandeiraWorkspace initialFile={imageHandoff} onInitialFileConsumed={() => setImageHandoff(null)} />
       ) : activeId === 'projetos-balao' ? (

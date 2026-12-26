@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, FileDown, Loader2, Mail, Search, Shapes, Trash2, UserRound, Users, X } from 'lucide-react';
+import { Eye, FileDown, Loader2, Mail, PenTool, Printer, Search, Shapes, Trash2, UserRound, Users, X, Zap } from 'lucide-react';
+import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
 import { PlotterSheetPreview } from '../components/PlotterSheetPreview';
 import { SeparatedPiecesModal } from '../components/SeparatedPiecesModal';
@@ -143,11 +144,37 @@ function buildWizardArtifactsFromMold(mold: MoldSummary) {
   return { geom, taq, taqSettings, plotLayout };
 }
 
+function projectToBaseCatalogMold(project: MoldProjectSummary): BaseCatalogMold {
+  const profile = reconstructInflatedProfile(
+    project.pontos,
+    project.quantidade_gomos,
+    project.bainha_cm
+  );
+  return {
+    key: `saved-proj-${project.id}`,
+    name: project.display_nome || project.nome,
+    category: project.modelo || 'Modelado',
+    perimeter: profile.perimeter,
+    heightAcum: profile.heightAcum,
+    dist: profile.dist,
+  };
+}
+
 type MailTarget =
   | { kind: 'mold'; mold: MoldSummary }
   | { kind: 'project'; project: MoldProjectSummary };
 
-export function MoldGallery() {
+interface MoldGalleryProps {
+  canUseTacos?: boolean;
+  canUseRiscado?: boolean;
+  onOpenInWizard?: (config: GomoWizardInitialConfig, targetTab: 'plotter-tacos' | 'plotter-riscado') => void;
+}
+
+export function MoldGallery({
+  canUseTacos = true,
+  canUseRiscado = true,
+  onOpenInWizard,
+}: MoldGalleryProps = {}) {
   const { token, user } = useAuth();
   const wm = useLogoWatermark('logo_molde_tacos');
   const [molds, setMolds] = useState<MoldSummary[]>([]);
@@ -163,6 +190,58 @@ export function MoldGallery() {
   // Viewer modal state ("Ver molde")
   const [viewingMold, setViewingMold] = useState<MoldSummary | null>(null);
   const [viewingLegacyProject, setViewingLegacyProject] = useState<MoldProjectSummary | null>(null);
+  const [useTarget, setUseTarget] = useState<MailTarget | null>(null);
+  const canPrepareMold = Boolean(onOpenInWizard) && (canUseTacos || canUseRiscado);
+
+  function launchMoldInWizard(target: MailTarget, choice: 'tacos' | 'leque-riscado' | 'leque-taqueado') {
+    if (!onOpenInWizard) return;
+    const isMold = target.kind === 'mold';
+    const baseMold = isMold ? moldToBaseCatalogMold(target.mold) : projectToBaseCatalogMold(target.project);
+    const projectName = isMold ? target.mold.nome : (target.project.display_nome || target.project.nome);
+    const comprimentoRealCm = isMold
+      ? Math.max(50, Number(target.mold.altura_total_cm) || 1000)
+      : Math.max(50, Number(target.project.altura_total_cm) || 1000);
+    const gomos = isMold
+      ? Math.max(4, Number(target.mold.quantidade_gomos) || 40)
+      : Math.max(4, Number(target.project.quantidade_gomos) || 40);
+    const bainhaLateralCm = isMold
+      ? Math.max(0, Number(target.mold.bainha_cm ?? 1))
+      : Math.max(0, Number(target.project.bainha_cm ?? 1));
+    const savedTaq = isMold ? target.mold.wizard_config?.taqSettings : undefined;
+
+    setUseTarget(null);
+
+    if (choice === 'tacos') {
+      onOpenInWizard(
+        {
+          mold: baseMold,
+          projectName,
+          comprimentoRealCm,
+          gomos,
+          bainhaLateralCm,
+          mode: 'gomo',
+          initialSmooth: false,
+          initialTaqSettings: savedTaq ? { ...savedTaq, smooth: false } : undefined,
+        },
+        'plotter-tacos'
+      );
+      return;
+    }
+
+    onOpenInWizard(
+      {
+        mold: baseMold,
+        projectName,
+        comprimentoRealCm,
+        gomos,
+        bainhaLateralCm,
+        mode: 'leque',
+        initialSmooth: choice === 'leque-riscado',
+        initialTaqSettings: choice === 'leque-taqueado' && savedTaq ? { ...savedTaq, smooth: false } : undefined,
+      },
+      'plotter-riscado'
+    );
+  }
 
   const viewingArtifacts = useMemo(
     () => (viewingMold ? buildWizardArtifactsFromMold(viewingMold) : null),
@@ -650,8 +729,27 @@ export function MoldGallery() {
                 )}
               </div>
 
-              {/* Actions: Ver molde + Baixar em PDF + Enviar para cliente ou gráfica */}
+              {/* Actions: Preparar / Utilizar + Ver molde + Baixar em PDF + Enviar para cliente ou gráfica */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 'auto' }}>
+                {canPrepareMold && (
+                  <button
+                    type="button"
+                    className="mold-card-btn"
+                    style={{
+                      width: '100%',
+                      justifyContent: 'center',
+                      padding: '10px 12px',
+                      background: 'linear-gradient(135deg, #ff9924, #ea580c)',
+                      borderColor: '#fb923c',
+                      color: '#111827',
+                      fontWeight: 800,
+                    }}
+                    onClick={() => setUseTarget({ kind: 'mold', mold })}
+                  >
+                    <Zap size={15} />
+                    Preparar / Utilizar molde
+                  </button>
+                )}
                 <button
                   type="button"
                   className="mold-card-btn edit"
@@ -802,6 +900,25 @@ export function MoldGallery() {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 'auto' }}>
+                {canPrepareMold && (
+                  <button
+                    type="button"
+                    className="mold-card-btn"
+                    style={{
+                      width: '100%',
+                      justifyContent: 'center',
+                      padding: '10px 12px',
+                      background: 'linear-gradient(135deg, #ff9924, #ea580c)',
+                      borderColor: '#fb923c',
+                      color: '#111827',
+                      fontWeight: 800,
+                    }}
+                    onClick={() => setUseTarget({ kind: 'project', project })}
+                  >
+                    <Zap size={15} />
+                    Preparar / Utilizar molde
+                  </button>
+                )}
                 <button
                   type="button"
                   className="mold-card-btn edit"
@@ -1081,6 +1198,145 @@ export function MoldGallery() {
               >
                 {sendingMail ? <Loader2 size={15} className="mold-import-spinner" /> : <Mail size={15} />}
                 {sendingMail ? 'Enviando...' : 'Enviar via e-mail'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Preparar / Utilizar molde no Taqueado ou Riscado */}
+      {useTarget && (
+        <div
+          className="mold-use-modal-backdrop"
+          onClick={() => setUseTarget(null)}
+        >
+          <div
+            className="mold-use-modal"
+            style={{ maxWidth: 460, width: '92vw', textAlign: 'left' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <h3 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <Zap size={18} style={{ color: '#fb923c' }} />
+                Preparar / Utilizar molde
+              </h3>
+              <button
+                type="button"
+                className="mold-card-btn"
+                style={{ padding: '6px 8px' }}
+                onClick={() => setUseTarget(null)}
+                aria-label="Fechar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p className="mold-use-modal-name" style={{ marginTop: 8 }}>
+              {useTarget.kind === 'mold'
+                ? useTarget.mold.nome
+                : useTarget.project.display_nome || useTarget.project.nome}
+            </p>
+            <p style={{ margin: '0 0 12px', fontSize: '0.8rem', color: '#94a3b8' }}>
+              {useTarget.kind === 'mold'
+                ? `${formatCm(useTarget.mold.altura_total_cm)} · ${useTarget.mold.quantidade_gomos} gomos · bainha ${formatCm(useTarget.mold.bainha_cm)}`
+                : `${formatCm(useTarget.project.altura_total_cm)} · ${useTarget.project.quantidade_gomos} gomos · bainha ${formatCm(useTarget.project.bainha_cm)}`}
+            </p>
+            <p className="mold-use-modal-question" style={{ marginBottom: 14 }}>
+              Onde deseja abrir e modelar este molde agora?
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {canUseTacos && (
+                <button
+                  type="button"
+                  onClick={() => launchMoldInWizard(useTarget, 'tacos')}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '12px 14px',
+                    borderRadius: 11,
+                    border: '1px solid rgba(45, 212, 191, 0.5)',
+                    background: 'linear-gradient(135deg, rgba(13, 148, 136, 0.28), rgba(15, 23, 42, 0.92))',
+                    color: '#f8fafc',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <Printer size={20} style={{ color: '#2dd4bf', flexShrink: 0 }} />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <strong style={{ fontSize: '0.94rem' }}>Plotar Taqueado (Moldes Tacos)</strong>
+                    <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                      Configurar tacos, módulos M1–M20, cones, conferência 3D e PDF 1:1.
+                    </span>
+                  </div>
+                </button>
+              )}
+
+              {canUseRiscado && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => launchMoldInWizard(useTarget, 'leque-riscado')}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '12px 14px',
+                      borderRadius: 11,
+                      border: '1px solid rgba(251, 146, 60, 0.55)',
+                      background: 'linear-gradient(135deg, rgba(234, 88, 12, 0.28), rgba(15, 23, 42, 0.92))',
+                      color: '#f8fafc',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
+                  >
+                    <PenTool size={20} style={{ color: '#fb923c', flexShrink: 0 }} />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <strong style={{ fontSize: '0.94rem' }}>Plotar Leque Riscado (Molde Liso)</strong>
+                      <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                        Abrir direto no riscado liso: cones, vetorização do leque, 3D e PDF 1:1.
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => launchMoldInWizard(useTarget, 'leque-taqueado')}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '12px 14px',
+                      borderRadius: 11,
+                      border: '1px solid rgba(250, 204, 21, 0.45)',
+                      background: 'linear-gradient(135deg, rgba(202, 138, 4, 0.22), rgba(15, 23, 42, 0.92))',
+                      color: '#f8fafc',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                    }}
+                  >
+                    <PenTool size={20} style={{ color: '#facc15', flexShrink: 0 }} />
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <strong style={{ fontSize: '0.94rem' }}>Plotar Leque Taqueado</strong>
+                      <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>
+                        Gerar leque real ou reto com taqueamento por cone e impressão 1:1.
+                      </span>
+                    </div>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="mold-use-btn"
+                style={{ marginTop: 4 }}
+                onClick={() => setUseTarget(null)}
+              >
+                Cancelar
               </button>
             </div>
           </div>
