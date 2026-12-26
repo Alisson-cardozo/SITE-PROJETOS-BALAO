@@ -76,7 +76,7 @@ final class SystemReviewController
     /** PUT /api/admin/avaliacoes/{id}/landing — ADM escolhe se aparece no carrossel da Landing Page. */
     public function adminToggleLanding(Request $request): Response
     {
-        $id = (int) $request->routeParam('id', '0');
+        $id = (int) ($request->param('id') ?? 0);
         if ($id <= 0) {
             return Response::json(['error' => 'Avaliacao invalida.'], 400);
         }
@@ -93,7 +93,7 @@ final class SystemReviewController
     /** DELETE /api/admin/avaliacoes/{id} — ADM remove uma avaliacao. */
     public function adminDestroy(Request $request): Response
     {
-        $id = (int) $request->routeParam('id', '0');
+        $id = (int) ($request->param('id') ?? 0);
         if ($id <= 0) {
             return Response::json(['error' => 'Avaliacao invalida.'], 400);
         }
