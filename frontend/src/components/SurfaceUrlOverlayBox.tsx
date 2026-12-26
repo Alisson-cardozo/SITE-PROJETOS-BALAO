@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -11,12 +11,14 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import {
   createDefaultSurfaceUrlOverlay,
   ensureSurfaceOverlayProcessed,
   getCachedSurfaceOverlayEntry,
+  readImageFileAsDataUrl,
   type OverlaySurfaceKey,
 } from '../lib/surfaceUrlOverlay';
 import type { GaiolaPratoState, SurfaceUrlOverlayConfig } from '../types';
@@ -41,7 +43,7 @@ export function SurfaceUrlOverlayBox({
   surface,
   state,
   onChangeOverlay,
-  title = 'Colocar Imagem Pronta (Link / URL)',
+  title = 'Colocar Imagem Pronta (Arquivo ou Link)',
   canvasEditMode = 'transform',
   onChangeCanvasEditMode,
   isMoveToolActive = false,
@@ -50,19 +52,35 @@ export function SurfaceUrlOverlayBox({
   onToggleBiscoitoPopout,
 }: SurfaceUrlOverlayBoxProps) {
   const { token } = useAuth();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const currentOv = state.surfaceOverlays?.[surface];
-  const [urlInput, setUrlInput] = useState(currentOv?.sourceUrl ?? '');
+  const isLocalUpload = Boolean(currentOv?.sourceUrl?.startsWith('data:image/'));
+  const [urlInput, setUrlInput] = useState(isLocalUpload ? '' : (currentOv?.sourceUrl ?? ''));
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setUrlInput(currentOv?.sourceUrl ?? '');
+    const local = Boolean(currentOv?.sourceUrl?.startsWith('data:image/'));
+    setUrlInput(local ? '' : (currentOv?.sourceUrl ?? ''));
     setErrorMsg(null);
   }, [surface, currentOv?.sourceUrl]);
 
   const activeCfg: SurfaceUrlOverlayConfig = currentOv ?? createDefaultSurfaceUrlOverlay('');
   const hasUrl = Boolean(currentOv?.sourceUrl?.trim());
   const layerOrder = activeCfg.layerOrder === 'back' ? 'back' : 'front';
+
+  const handleUploadLocalFile = async (file: File | null) => {
+    if (!file) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const dataUrl = await readImageFileAsDataUrl(file);
+      await runLoadAndProcess({ ...activeCfg, sourceUrl: dataUrl }, true);
+    } catch (err) {
+      setLoading(false);
+      setErrorMsg(err instanceof Error ? err.message : 'Não foi possível ler a imagem do dispositivo.');
+    }
+  };
 
   const runLoadAndProcess = async (cfgToRun: SurfaceUrlOverlayConfig, activateMove = false) => {
     const clean = cfgToRun.sourceUrl.trim();
@@ -126,9 +144,52 @@ export function SurfaceUrlOverlayBox({
           {title}
         </span>
         <span style={{ fontSize: '0.67rem', color: '#94a3b8' }}>
-          Cole o link da imagem e ajuste no quadro
+          Envie do celular/PC ou cole o link e ajuste no quadro
         </span>
       </div>
+
+      {/* Enviar imagem do dispositivo / computador */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0] ?? null;
+          e.target.value = '';
+          void handleUploadLocalFile(f);
+        }}
+      />
+      <button
+        type="button"
+        disabled={loading}
+        data-testid={`url-overlay-upload-${surface}`}
+        onClick={() => fileInputRef.current?.click()}
+        style={{
+          width: '100%',
+          padding: '8px 11px',
+          borderRadius: '8px',
+          border: '1px solid rgba(52, 211, 153, 0.55)',
+          background: 'rgba(16, 185, 129, 0.16)',
+          color: '#a7f3d0',
+          fontSize: '0.76rem',
+          fontWeight: 700,
+          cursor: loading ? 'wait' : 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '7px',
+        }}
+      >
+        {loading ? <Loader2 size={14} className="mold-import-spinner" /> : <Upload size={14} />}
+        {isLocalUpload ? 'Trocar imagem do dispositivo / PC' : 'Importar imagem do dispositivo / PC'}
+      </button>
+
+      {isLocalUpload ? (
+        <div style={{ fontSize: '0.71rem', color: '#86efac', background: 'rgba(34, 197, 94, 0.12)', border: '1px solid rgba(34, 197, 94, 0.3)', padding: '5px 8px', borderRadius: '6px' }}>
+          ✓ Imagem carregada do dispositivo — ou cole um link abaixo para substituir.
+        </div>
+      ) : null}
 
       {/* Campo URL + Carregar */}
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -136,7 +197,7 @@ export function SurfaceUrlOverlayBox({
           type="url"
           value={urlInput}
           onChange={(e) => setUrlInput(e.target.value)}
-          placeholder="https://i.pinimg.com/.../desenho.jpg"
+          placeholder="Ou cole o link: https://.../desenho.jpg"
           data-testid={`url-overlay-input-${surface}`}
           style={{
             flex: '1 1 160px',
@@ -158,7 +219,7 @@ export function SurfaceUrlOverlayBox({
           style={{ padding: '7px 11px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
         >
           {loading ? <Loader2 size={13} className="mold-import-spinner" /> : <Sparkles size={13} />}
-          {loading ? 'Carregando...' : hasUrl ? 'Atualizar URL' : 'Carregar URL'}
+          {loading ? 'Carregando...' : hasUrl && !isLocalUpload ? 'Atualizar URL' : 'Carregar URL'}
         </button>
       </div>
 

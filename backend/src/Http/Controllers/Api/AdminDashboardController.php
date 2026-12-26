@@ -160,51 +160,7 @@ final class AdminDashboardController
             // mantém zeros se tabela não existir
         }
 
-        // 4. Vendas da Loja (tabela loja_pagamentos)
-        $lojaMes = 0.0;
-        $lojaTotal = 0.0;
-        $lojaQtdTotal = 0;
-        $lojaByEmail = [];
-
-        try {
-            $row = $pdo->query("
-                SELECT
-                    COALESCE(SUM(CASE WHEN status = 'aprovado' THEN valor ELSE 0 END), 0) AS total_val,
-                    COALESCE(SUM(CASE WHEN status = 'aprovado' AND MONTH(COALESCE(paid_at, created_at)) = MONTH(CURRENT_DATE()) AND YEAR(COALESCE(paid_at, created_at)) = YEAR(CURRENT_DATE()) THEN valor ELSE 0 END), 0) AS mes_val,
-                    SUM(CASE WHEN status = 'aprovado' THEN 1 ELSE 0 END) AS total_qtd
-                FROM loja_pagamentos
-            ")->fetch();
-            if ($row) {
-                $lojaTotal = (float) ($row['total_val'] ?? 0);
-                $lojaMes = (float) ($row['mes_val'] ?? 0);
-                $lojaQtdTotal = (int) ($row['total_qtd'] ?? 0);
-            }
-
-            $rows = $pdo->query("
-                SELECT LOWER(TRIM(email)) AS email_key,
-                       COALESCE(SUM(valor), 0) AS valor,
-                       COUNT(*) AS qtd,
-                       MAX(COALESCE(paid_at, created_at)) AS last_at
-                FROM loja_pagamentos
-                WHERE status = 'aprovado'
-                GROUP BY LOWER(TRIM(email))
-            ")->fetchAll();
-            foreach ($rows as $r) {
-                $ek = (string) ($r['email_key'] ?? '');
-                if ($ek === '') {
-                    continue;
-                }
-                $lojaByEmail[$ek] = [
-                    'valor' => (float) $r['valor'],
-                    'qtd' => (int) $r['qtd'],
-                    'last_at' => $r['last_at'],
-                ];
-            }
-        } catch (\Throwable) {
-            // mantém zeros se tabela não existir
-        }
-
-        // 4b. Assinaturas mensais de Prestadores de Serviço (tabela service_provider_payments)
+        // 4. Assinaturas mensais de Prestadores de Serviço (tabela service_provider_payments)
         $prestadoresMes = 0.0;
         $prestadoresTotal = 0.0;
         $prestadoresQtdTotal = 0;
@@ -283,20 +239,18 @@ final class AdminDashboardController
             $pInfo = $planosByUser[$uid] ?? ['valor' => 0.0, 'qtd' => 0, 'last_at' => null];
             $cInfo = $creditosByUser[$uid] ?? ['valor' => 0.0, 'qtd' => 0, 'last_at' => null];
             $mInfo = $moldesByEmail[$emailLower] ?? ['valor' => 0.0, 'qtd' => 0, 'last_at' => null];
-            $lInfo = $lojaByEmail[$emailLower] ?? ['valor' => 0.0, 'qtd' => 0, 'last_at' => null];
             $spInfo = $prestadoresByUser[$uid] ?? ['valor' => 0.0, 'qtd' => 0, 'last_at' => null];
 
-            $totalCompras = $pInfo['qtd'] + $cInfo['qtd'] + $mInfo['qtd'] + $lInfo['qtd'] + $spInfo['qtd'];
-            $totalGasto = $pInfo['valor'] + $cInfo['valor'] + $mInfo['valor'] + $lInfo['valor'] + $spInfo['valor'];
+            $totalCompras = $pInfo['qtd'] + $cInfo['qtd'] + $mInfo['qtd'] + $spInfo['qtd'];
+            $totalGasto = $pInfo['valor'] + $cInfo['valor'] + $mInfo['valor'] + $spInfo['valor'];
 
             if ($totalCompras > 0) {
-                $dates = array_filter([$pInfo['last_at'], $cInfo['last_at'], $mInfo['last_at'], $lInfo['last_at'], $spInfo['last_at']]);
+                $dates = array_filter([$pInfo['last_at'], $cInfo['last_at'], $mInfo['last_at'], $spInfo['last_at']]);
                 rsort($dates);
                 $tipos = [];
                 if ($pInfo['qtd'] > 0) $tipos[] = 'Plano';
                 if ($cInfo['qtd'] > 0) $tipos[] = 'Créditos';
                 if ($mInfo['qtd'] > 0) $tipos[] = 'Molde Avulso';
-                if ($lInfo['qtd'] > 0) $tipos[] = 'Loja';
                 if ($spInfo['qtd'] > 0) $tipos[] = 'Prestador';
 
                 $comprando[] = [
@@ -310,7 +264,7 @@ final class AdminDashboardController
                     'planos_valor' => $pInfo['valor'],
                     'creditos_valor' => $cInfo['valor'],
                     'moldes_valor' => $mInfo['valor'],
-                    'loja_valor' => $lInfo['valor'],
+                    'loja_valor' => 0.0,
                     'prestadores_valor' => $spInfo['valor'],
                     'total_gasto' => $totalGasto,
                     'total_compras' => $totalCompras,
@@ -338,24 +292,19 @@ final class AdminDashboardController
             }
         }
 
-        // Compradores avulsos (fizeram molde avulso ou compra na loja sem cadastro no sistema)
-        $guestEmails = array_unique(array_merge(array_keys($moldesByEmail), array_keys($lojaByEmail)));
+        // Compradores avulsos (fizeram molde avulso sem cadastro no sistema)
+        $guestEmails = array_keys($moldesByEmail);
         foreach ($guestEmails as $ek) {
             if (isset($matchedEmails[$ek])) {
                 continue;
             }
             $mInfo = $moldesByEmail[$ek] ?? ['valor' => 0.0, 'qtd' => 0, 'last_at' => null];
-            $lInfo = $lojaByEmail[$ek] ?? ['valor' => 0.0, 'qtd' => 0, 'last_at' => null];
-            $totalCompras = $mInfo['qtd'] + $lInfo['qtd'];
-            $totalGasto = $mInfo['valor'] + $lInfo['valor'];
+            $totalCompras = $mInfo['qtd'];
+            $totalGasto = $mInfo['valor'];
             if ($totalCompras <= 0) {
                 continue;
             }
-            $dates = array_filter([$mInfo['last_at'], $lInfo['last_at']]);
-            rsort($dates);
-            $tipos = [];
-            if ($mInfo['qtd'] > 0) $tipos[] = 'Molde Avulso';
-            if ($lInfo['qtd'] > 0) $tipos[] = 'Loja';
+            $tipos = ['Molde Avulso'];
 
             $comprando[] = [
                 'user_id' => null,
@@ -368,10 +317,10 @@ final class AdminDashboardController
                 'planos_valor' => 0.0,
                 'creditos_valor' => 0.0,
                 'moldes_valor' => $mInfo['valor'],
-                'loja_valor' => $lInfo['valor'],
+                'loja_valor' => 0.0,
                 'total_gasto' => $totalGasto,
                 'total_compras' => $totalCompras,
-                'ultima_compra_at' => $dates[0] ?? null,
+                'ultima_compra_at' => $mInfo['last_at'] ?? null,
                 'tipos' => $tipos,
             ];
         }
@@ -400,14 +349,14 @@ final class AdminDashboardController
                     'moldes_total' => $moldesTotal,
                     'moldes_qtd_mes' => $moldesQtdMes,
                     'moldes_qtd_total' => $moldesQtdTotal,
-                    'loja_mes' => $lojaMes,
-                    'loja_total' => $lojaTotal,
-                    'loja_qtd_total' => $lojaQtdTotal,
+                    'loja_mes' => 0.0,
+                    'loja_total' => 0.0,
+                    'loja_qtd_total' => 0,
                     'prestadores_mes' => $prestadoresMes,
                     'prestadores_total' => $prestadoresTotal,
                     'prestadores_qtd_total' => $prestadoresQtdTotal,
-                    'faturamento_mes' => $planosMes + $creditosMes + $moldesMes + $lojaMes + $prestadoresMes,
-                    'faturamento_total' => $planosTotal + $creditosTotal + $moldesTotal + $lojaTotal + $prestadoresTotal,
+                    'faturamento_mes' => $planosMes + $creditosMes + $moldesMes + $prestadoresMes,
+                    'faturamento_total' => $planosTotal + $creditosTotal + $moldesTotal + $prestadoresTotal,
                     'clientes_total' => count($usersRows),
                     'clientes_ativos' => $clientesAtivos,
                     'clientes_comprando' => count($comprando),

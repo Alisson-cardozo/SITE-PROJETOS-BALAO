@@ -7,7 +7,6 @@ import {
   Loader2,
   RefreshCw,
   Search,
-  ShoppingBag,
   TrendingUp,
   UserCheck,
   UserX,
@@ -330,7 +329,7 @@ export function AdminDashboardPage() {
               Dashboard Financeiro e de Clientes
             </h2>
             <p style={{ color: '#94a3b8', margin: '4px 0 0 0', fontSize: '14px' }}>
-              Acompanhe faturamento de planos, créditos, moldes avulsos, loja e quem está comprando ou não.
+              Acompanhe faturamento de planos, créditos, moldes avulsos, prestadores e quem está comprando ou não.
             </p>
           </div>
           <button
@@ -415,17 +414,6 @@ export function AdminDashboardPage() {
                 <div className="admin-stat-icon"><Hammer size={22} color="#e9d5ff" /></div>
               </div>
 
-              <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)', border: '1px solid #334155' }}>
-                <div className="admin-stat-info">
-                  <span className="admin-stat-label" style={{ color: '#bae6fd' }}>Loja / Produtos Avulsos</span>
-                  <h3 className="admin-stat-value">{formatCurrency(r.loja_mes)}</h3>
-                  <span className="admin-stat-sub" style={{ color: '#7dd3fc' }}>
-                    Total: {formatCurrency(r.loja_total)} · {r.loja_qtd_total} venda(s)
-                  </span>
-                </div>
-                <div className="admin-stat-icon"><ShoppingBag size={22} color="#38bdf8" /></div>
-              </div>
-
               <div className="admin-stat-card" style={{ background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 100%)', border: 'none' }}>
                 <div className="admin-stat-info">
                   <span className="admin-stat-label" style={{ color: '#e0e7ff' }}>Prestadores (Taxa Mensal)</span>
@@ -450,7 +438,7 @@ export function AdminDashboardPage() {
                       Clientes que estão comprando ({buyersFiltered.length})
                     </h3>
                     <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#94a3b8' }}>
-                      Compradores com pagamento aprovado em planos, pacotes de créditos, moldes avulsos ou loja.
+                      Compradores com pagamento aprovado em planos, pacotes de créditos, moldes avulsos ou prestadores.
                     </p>
                   </div>
                 </div>
@@ -475,7 +463,7 @@ export function AdminDashboardPage() {
                     <option value="Plano">Planos</option>
                     <option value="Créditos">Créditos</option>
                     <option value="Molde Avulso">Moldes Avulsos</option>
-                    <option value="Loja">Loja</option>
+                    <option value="Prestador">Prestadores</option>
                   </select>
                 </div>
               </div>

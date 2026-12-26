@@ -145,52 +145,6 @@ final class UserService
         return true;
     }
 
-    // ===== Validacao de telefone por codigo no WhatsApp =====
-
-    /**
-     * Gera um codigo de 6 digitos, guarda com o telefone pendente (prazo 15 min)
-     * e envia pelo WhatsApp. Lanca RuntimeException se o WhatsApp nao mandar.
-     */
-    public function requestPhoneVerification(int $userId, string $phone): void
-    {
-        $digits = preg_replace('/\D/', '', $phone) ?? '';
-        if (mb_strlen($digits) < 10) {
-            throw new \RuntimeException('Informe um número de telefone válido com DDD.');
-        }
-        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        $deadline = date('Y-m-d H:i:s', time() + 15 * 60);
-
-        Db::connection()->prepare(
-            'UPDATE users SET phone = :p, phone_verification_code = :c, phone_verification_deadline = :d WHERE id = :id'
-        )->execute(['p' => $digits, 'c' => $code, 'd' => $deadline, 'id' => $userId]);
-
-        $mensagem = "Alisson Projetos\n\nSeu codigo de verificacao e: {$code}\n\nDigite esse codigo na tela do sistema para validar o seu telefone. O codigo vale por 15 minutos.";
-        $r = (new WhatsAppService())->send($digits, $mensagem);
-        if (!$r['ok']) {
-            $err = (string) ($r['data']['error'] ?? 'Não foi possível enviar pelo WhatsApp.');
-            throw new \RuntimeException($err);
-        }
-    }
-
-    /** Confere o codigo do telefone. Marca verificado se bater e dentro do prazo. */
-    public function confirmPhoneVerification(int $userId, string $code): bool
-    {
-        $user = $this->findById($userId);
-        if ($user === null || empty($user['phone_verification_code'])) {
-            return false;
-        }
-        if (!empty($user['phone_verification_deadline']) && strtotime((string) $user['phone_verification_deadline']) < time()) {
-            return false;
-        }
-        if (!hash_equals((string) $user['phone_verification_code'], trim($code))) {
-            return false;
-        }
-        Db::connection()->prepare(
-            'UPDATE users SET phone_verified_at = NOW(), phone_verification_code = NULL, phone_verification_deadline = NULL WHERE id = :id'
-        )->execute(['id' => $userId]);
-        return true;
-    }
-
     /** Guarda o IP (rede/wifi) do cliente — chamado no login. */
     public function updateLastIp(int $userId, string $ip): void
     {
@@ -757,24 +711,8 @@ final class UserService
             'current_view' => $user['current_view'] ?? null,
             'phone' => $user['phone'] ?? null,
             'phone_verified' => !empty($user['phone_verified_at']),
-            'phone_validation_required' => self::phoneValidationRequired(),
+            'phone_validation_required' => false,
         ];
-    }
-
-    /** Le a config "exigir validacao de telefone" uma vez so (memoizado). */
-    private static ?bool $phoneReqCache = null;
-    public static function phoneValidationRequired(): bool
-    {
-        if (self::$phoneReqCache !== null) {
-            return self::$phoneReqCache;
-        }
-        try {
-            $v = Db::connection()->query('SELECT phone_validation_required FROM system_settings WHERE id = 1')->fetchColumn();
-            self::$phoneReqCache = ((int) $v) === 1;
-        } catch (\Throwable $e) {
-            self::$phoneReqCache = false;
-        }
-        return self::$phoneReqCache;
     }
 
     /** Guarda a aba/ferramenta que o cliente esta usando agora. */

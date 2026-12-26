@@ -561,40 +561,6 @@ final class AuthController
         return Response::json(['ok' => true]);
     }
 
-    /** Cliente pede o codigo de validacao de telefone (enviado pelo WhatsApp). */
-    public function sendPhoneCode(Request $request): Response
-    {
-        $userId = (int) $request->attribute('user_id');
-        if ($this->users->findById($userId) === null) {
-            return Response::json(['error' => 'Usuario nao encontrado.'], 404);
-        }
-        $phone = trim((string) $request->input('phone', ''));
-        try {
-            $this->users->requestPhoneVerification($userId, $phone);
-        } catch (\Throwable $e) {
-            return Response::json(['errors' => ['phone' => $e->getMessage()], 'error' => $e->getMessage()], 422);
-        }
-        return Response::json(['ok' => true]);
-    }
-
-    /** Confirma o telefone com o codigo recebido no WhatsApp. */
-    public function confirmPhoneCode(Request $request): Response
-    {
-        $userId = (int) $request->attribute('user_id');
-        $user = $this->users->findById($userId);
-        if ($user === null) {
-            return Response::json(['error' => 'Usuario nao encontrado.'], 404);
-        }
-        $code = trim((string) $request->input('code', ''));
-        if (!preg_match('/^\d{6}$/', $code)) {
-            return Response::json(['errors' => ['code' => 'Digite o código de 6 dígitos.'], 'error' => 'Código inválido.'], 422);
-        }
-        if (!$this->users->confirmPhoneVerification($userId, $code)) {
-            return Response::json(['errors' => ['code' => 'Código incorreto ou expirado.'], 'error' => 'Não foi possível confirmar.'], 422);
-        }
-        return Response::json(['user' => $this->users->toPublicArray($this->users->findById($userId))]);
-    }
-
     /** Confirma a troca de e-mail com o codigo enviado pro e-mail novo. */
     public function confirmEmailChange(Request $request): Response
     {

@@ -44,10 +44,6 @@ import type {
   LanternaProjectPayload,
   GaiolaPratoProject,
   GaiolaPratoProjectPayload,
-  LojaPagamento,
-  LojaProdutoAdmin,
-  LojaProdutoPayload,
-  LojaProdutoPublic,
   Modelo3D,
   Modelo3DPayload,
   MoldDetail,
@@ -70,11 +66,6 @@ import type {
   TutorialConfig,
   User,
   UserStatus,
-  WhatsAppConversation,
-  WhatsAppMessage,
-  ChatbotFlowSummary,
-  ChatbotFlowDetail,
-  ChatbotFlowGraph,
 } from '../types';
 
 const API_BASE = '/api';
@@ -147,10 +138,6 @@ export const api = {
     request<{ user: User }>('/auth/email/confirm', { method: 'POST', body: { code }, token }),
   reportActivity: (view: string, token: string) =>
     request<{ ok: boolean }>('/auth/activity', { method: 'POST', body: { view }, token }),
-  sendPhoneCode: (phone: string, token: string) =>
-    request<{ ok: boolean }>('/auth/phone/send', { method: 'POST', body: { phone }, token }),
-  confirmPhoneCode: (code: string, token: string) =>
-    request<{ user: User }>('/auth/phone/confirm', { method: 'POST', body: { code }, token }),
   deleteAccount: (password: string, token: string) =>
     request<{ ok: boolean }>('/auth/account', { method: 'DELETE', body: { password }, token }),
   logout: (token: string) => request<{ ok: boolean }>('/auth/logout', { method: 'POST', token }),
@@ -253,39 +240,6 @@ export const api = {
     }>('/admin/users', { token }),
   adminUpdateUserStatus: (id: number, status: 'active' | 'blocked', token: string) =>
     request<{ data: User }>(`/admin/users/${id}/status`, { method: 'PUT', body: { status }, token }),
-  adminWhatsappStatus: (token: string) =>
-    request<{ data: { connected: boolean; qr: string | null; pairingCode?: string | null; initializing?: boolean; service_online: boolean; error?: string | null } }>('/admin/whatsapp/status', { token }),
-  adminWhatsappConnect: (token: string) =>
-    request<{ data: unknown }>('/admin/whatsapp/connect', { method: 'POST', token }),
-  adminWhatsappConnectWithCode: (phone: string, token: string) =>
-    request<{ data: { pairingCode?: string } }>('/admin/whatsapp/connect-with-code', { method: 'POST', body: { phone }, token }),
-  adminWhatsappDisconnect: (token: string) =>
-    request<{ data: unknown }>('/admin/whatsapp/disconnect', { method: 'POST', token }),
-  adminWhatsappConversations: (token: string) =>
-    request<{ data: WhatsAppConversation[] }>('/admin/whatsapp/conversations', { token }),
-  adminWhatsappMessages: (conversationId: number, token: string, before?: number) =>
-    request<{ data: WhatsAppMessage[] }>(`/admin/whatsapp/conversations/${conversationId}/messages${before ? `?before=${before}` : ''}`, { token }),
-  adminWhatsappSendMessage: (conversationId: number, body: string, token: string) =>
-    request<{ data: { message: WhatsAppMessage } }>(`/admin/whatsapp/conversations/${conversationId}/messages`, { method: 'POST', body: { body }, token }),
-  adminWhatsappMarkRead: (conversationId: number, token: string) =>
-    request<{ ok: boolean }>(`/admin/whatsapp/conversations/${conversationId}/read`, { method: 'POST', token }),
-  adminWhatsappSetBotPaused: (conversationId: number, paused: boolean, token: string) =>
-    request<{ ok: boolean }>(`/admin/whatsapp/conversations/${conversationId}/bot-paused`, { method: 'POST', body: { paused }, token }),
-  adminWhatsappWsTicket: (token: string) =>
-    request<{ data: { ticket: string } }>('/admin/whatsapp/ws-ticket', { token }),
-  adminChatbotFlows: (token: string) =>
-    request<{ data: ChatbotFlowSummary[] }>('/admin/chatbot/flows', { token }),
-  adminChatbotFlow: (id: number, token: string) =>
-    request<{ data: ChatbotFlowDetail }>(`/admin/chatbot/flows/${id}`, { token }),
-  adminChatbotCreateFlow: (name: string, token: string) =>
-    request<{ data: ChatbotFlowDetail }>('/admin/chatbot/flows', { method: 'POST', body: { name }, token }),
-  adminChatbotUpdateFlow: (
-    id: number,
-    payload: { name?: string; trigger_keyword?: string; is_active?: boolean; flow?: ChatbotFlowGraph },
-    token: string,
-  ) => request<{ data: ChatbotFlowDetail }>(`/admin/chatbot/flows/${id}`, { method: 'PUT', body: payload, token }),
-  adminChatbotDeleteFlow: (id: number, token: string) =>
-    request<{ ok: boolean }>(`/admin/chatbot/flows/${id}`, { method: 'DELETE', token }),
   adminListBlockedEmails: (token: string) =>
     request<{ data: Array<{ id: number; email: string; motivo: string | null; created_at: string }> }>('/admin/blocklist', { token }),
   adminBlockEmail: (email: string, token: string, motivo?: string) =>
@@ -532,22 +486,6 @@ export const api = {
   getMeusNumeros: (slug: string, whatsapp: string) =>
     request<{ data: { numeros: number[] } }>(`/public/rifas/${slug}/meus-numeros?whatsapp=${encodeURIComponent(whatsapp)}`),
 
-  // Loja — admin (aba "Loja").
-  adminListLojaProdutos: (token: string) => request<{ data: LojaProdutoAdmin[] }>('/admin/loja/produtos', { token }),
-  adminGetLojaProduto: (id: number, token: string) =>
-    request<{ data: LojaProdutoAdmin }>(`/admin/loja/produtos/${id}`, { token }),
-  adminUpdateLojaProduto: (id: number, payload: LojaProdutoPayload, token: string) =>
-    request<{ data: LojaProdutoAdmin }>(`/admin/loja/produtos/${id}`, { method: 'PUT', body: payload, token }),
-  adminDeleteLojaProduto: (id: number, token: string) =>
-    request<{ ok: boolean }>(`/admin/loja/produtos/${id}`, { method: 'DELETE', token }),
-
-  // Loja — vitrine publica (/loja), sem token, o comprador nunca faz login.
-  listLojaProdutosPublic: () => request<{ data: LojaProdutoPublic[] }>('/public/loja/produtos'),
-  getLojaProdutoPublic: (id: number) => request<{ data: LojaProdutoPublic }>(`/public/loja/produtos/${id}`),
-  comprarLojaProduto: (id: number, email: string) =>
-    request<{ data: LojaPagamento }>(`/public/loja/produtos/${id}/comprar`, { method: 'POST', body: { email } }),
-  getLojaPagamentoStatus: (id: number) => request<{ data: LojaPagamento }>(`/public/loja/pagamentos/${id}/status`),
-
   // Comunicados / Comunicação
   adminListComunicados: (token: string) =>
     request<{ data: Comunicado[] }>('/admin/comunicados', { token }),
@@ -740,6 +678,34 @@ export const api = {
     request<{ data: { deleted_count: number; freed_bytes: number } }>('/admin/storage/cleanup', {
       method: 'POST',
       body: payload,
+      token,
+    }),
+
+  // Avaliações dos usuários sobre o sistema (público p/ Landing + cliente + curadoria ADM)
+  listPublicSystemReviews: () =>
+    request<{ data: import('../types').PublicSystemReviewsData }>('/public/avaliacoes'),
+  getMySystemReview: (token: string) =>
+    request<{ data: import('../types').UserSystemReview | null }>('/avaliacoes/minha', { token }),
+  saveMySystemReview: (
+    payload: { rating: number; display_name: string; cidade_uf?: string | null; comment: string },
+    token: string
+  ) =>
+    request<{ data: import('../types').UserSystemReview; message?: string }>('/avaliacoes/minha', {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+  adminListSystemReviews: (token: string) =>
+    request<{ data: import('../types').AdminSystemReviewsData }>('/admin/avaliacoes', { token }),
+  adminSetReviewLanding: (id: number, showOnLanding: boolean, token: string) =>
+    request<{ data: import('../types').AdminSystemReview }>(`/admin/avaliacoes/${id}/landing`, {
+      method: 'PUT',
+      body: { show_on_landing: showOnLanding },
+      token,
+    }),
+  adminDeleteSystemReview: (id: number, token: string) =>
+    request<{ ok: boolean }>(`/admin/avaliacoes/${id}`, {
+      method: 'DELETE',
       token,
     }),
 
@@ -1019,30 +985,6 @@ export async function createRifa(formData: FormData, token: string): Promise<Rif
   }
 
   return (data as { data: Rifa }).data;
-}
-
-/** Criacao de produto da Loja manda texto + as 4 imagens juntos (multipart)
- * -- mesmo padrao de createRifa. */
-export async function createLojaProduto(formData: FormData, token: string): Promise<LojaProdutoAdmin> {
-  const response = await fetch(`${API_BASE}/admin/loja/produtos`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
-  });
-
-  let data: unknown = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  if (!response.ok) {
-    const payload = (data ?? {}) as { error?: string; errors?: Record<string, string> };
-    throw new ApiError(payload.error ?? 'Nao foi possivel criar o produto.', response.status, payload.errors);
-  }
-
-  return (data as { data: LojaProdutoAdmin }).data;
 }
 
 export async function importMoldPdf(file: File, token: string): Promise<ImportedMoldData> {

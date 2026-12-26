@@ -1243,11 +1243,6 @@ export function AdminUsersPage() {
                       ) : (
                         <span className="admin-badge" style={{ background: 'rgba(229,62,62,0.12)', color: '#f56565' }}><Clock size={12} /> E-mail ✗</span>
                       )}
-                      {u.phone_verified ? (
-                        <span className="admin-badge" style={{ background: 'rgba(37,211,102,0.14)', color: '#25d366' }}>📱 Tel. validado</span>
-                      ) : u.phone ? (
-                        <span className="admin-badge" style={{ background: 'rgba(229,62,62,0.12)', color: '#f56565' }}>📱 Tel. ✗</span>
-                      ) : null}
                       {u.has_pending_payment && (
                         <span className="admin-badge" style={{ background: 'rgba(237,137,54,0.12)', color: '#ed8936' }} title="Gerou o pagamento (Pix) mas nunca efetuou">Gerou, não pagou</span>
                       )}
@@ -1298,7 +1293,6 @@ export function AdminUsersPage() {
 
                   {/* Meio: dados em grade rotulada */}
                   <div className="admin-user-meta">
-                    <div className="admin-meta-item"><span>Telefone</span><strong style={{ color: u.phone ? '#e2e8f0' : '#718096' }}>{u.phone || '—'}</strong></div>
                     <div className="admin-meta-item"><span>Rede (IP)</span><strong style={{ color: u.last_ip ? '#e2e8f0' : '#718096', fontFamily: 'monospace' }}>{u.last_ip || '—'}</strong></div>
                     <div className="admin-meta-item"><span>Papel</span><strong style={{ color: u.role === 'admin' ? '#ecc94b' : '#e2e8f0' }}>{u.role === 'admin' ? 'Administrador' : 'Usuário'}</strong></div>
                     <div className="admin-meta-item"><span>Plano atual</span><strong>{u.plano_nome || 'Nenhum'}</strong></div>

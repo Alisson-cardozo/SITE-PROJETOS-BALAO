@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ArrowUpRight,
   Bot,
   Box,
   Briefcase,
@@ -26,13 +27,20 @@ import {
   Printer,
   Shapes,
   Sparkles,
+  Star,
   Wind,
   X,
 } from 'lucide-react';
-import { PLANO_ABA_GROUPS } from '../config/userNavigation';
+import { PLANO_ABA_GROUPS, normalizePlanAbas } from '../config/userNavigation';
 import { SERVICE_TYPE_LABELS } from './ServiceProvidersList';
-import type { AffiliateConfig, PlanoPublic, ServiceProviderProfile } from '../types';
+import type {
+  AffiliateConfig,
+  PlanoPublic,
+  PublicSystemReviewsData,
+  ServiceProviderProfile,
+} from '../types';
 import { EcoCommitmentBanner, SocialLinksRow, type PublicSocialLinksData } from './EcoCommitmentFooter';
+import { AiHologramSpotlight } from './AiHologramSpotlight';
 
 interface ShotItem {
   src: string;
@@ -74,15 +82,15 @@ const LANDING_MODULES: LandingModule[] = [
       { title: '2 - Conferência', detail: 'Conferência da silhueta e medidas do balão (largura máxima, altura, diâmetro/arame da boca, m² e m³).' },
       { title: '3 - Taqueamento & Geométricos', detail: 'Distribuição Progressiva, Variável, Geométricos (com círculo, meio círculo, lua, coração, prévia do gomo e 3D com zoom) ou Livre (M1..M20) + Assistente IA Carla.' },
       { title: '4 - Cones', detail: 'Divida os cortes em cones com trava por cone e ajuste fino acompanhando a silhueta e bainha.' },
-      { title: '5 - Conferência 3D', detail: 'Gire o balão 360°, confira os cortes dos cones em laranja e posicione a logo (sistema, minha logo ou sem logo).' },
+      { title: '5 - Conferência 3D (Cheio / Silhueta)', detail: 'Gire o balão 360°, alterne entre Cheio (Persp.) e Silhueta (Orto), confira os cortes dos cones em laranja e posicione a logo.' },
       { title: '6 - Impressão 1:1', detail: 'Configure a largura da bobina, Gomo inteiro ou Economizar papel, soma total de tacos por gomo, escolha Sem Logo / Minha Logo / Sistema, baixe o PDF 1:1 ou envie por e-mail.' },
     ],
     shots: [
+      { src: '/landing/plotter-tacos-zoom-novo.png', label: 'Zoom nos Tacos e Boca', caption: 'Etapa 3 — Detalhe da boca com módulos editáveis (M1, M2, M3), bainha lateral 1,0 cm, bainha dos tacos 0,5 cm e total de tacos.' },
+      { src: '/landing/plotter-tacos-modulos-completo.jpg', label: 'Módulos M1 ao M20', caption: 'Etapa 3 — Taqueamento Progressivo completo (M1 Boca ao M20 Bico) com ajuste individual de fileiras e Assistente IA Carla.' },
+      { src: '/landing/plotter-tacos-conferencia-3d.jpg', label: 'Conferência 3D + Cones', caption: 'Etapa 5 — Conferência 3D com projeção Cheio (Persp.) ou Silhueta (Orto), cortes dos cones em laranja e logo.' },
+      { src: '/landing/plotter-tacos-impressao-1x1.png', label: 'Impressão 1:1 Plotter', caption: 'Etapa 6 — Prévia em escala real 1:1 na bobina de 90 cm (10,06 m), marca d’água, PDF 1:1 e envio para gráfica ou cliente.' },
       { src: '/landing/catalogo-moldes.webp', label: '500 Modelos Reais', caption: 'Catálogo com 500 modelos disponíveis dentro da aba Plotar (Moldes Tacos).' },
-      { src: '/landing/plotter-tacos-modulos.webp', label: 'Taqueamento e Módulos', caption: 'Etapa 3 — Taqueamento Progressivo com módulos editáveis (M1 a M20) e contagem de tacos.' },
-      { src: '/landing/plotter-tacos-zoom.webp', label: 'Zoom nos Tacos e Bainha', caption: 'Detalhe da Boca ao Bico com largura do gomo, bainha lateral de 1,0 cm e total de tacos.' },
-      { src: '/landing/plotter-tacos-3d.webp', label: 'Conferência 3D', caption: 'Etapa 5 — Conferência 3D do molde taqueado com linhas laranjas dos cones e logo.' },
-      { src: '/landing/plotter-tacos-pdf.webp', label: 'Impressão 1:1 Plotter', caption: 'Etapa 6 — Prévia em escala 1:1, bobina 90 cm, marca d’água, PDF, e-mail e galeria.' },
     ],
   },
   {
@@ -98,9 +106,10 @@ const LANDING_MODULES: LandingModule[] = [
       { title: '2. Numerar', detail: 'Ative os números de cada cor sobre os blocos da grade com legenda pronta e contagem total.' },
       { title: '3. Grades', detail: 'Visualize grades finas de blocos e marcação das folhas na escala.' },
       { title: '4. Folhas e Soma Total', detail: 'Cálculo automático da quantidade de folhas (70×50 cm) por cor e soma total geral de todos os tacos da bandeira.' },
-      { title: '5. Dividir / Baixar PDF Limpo', detail: 'Baixe Inteira, Dividir em 2 ou em 4 com prévia cortada certinho na linha do taco (sem marca d’água indesejada no projeto), PNG ou E-mail.' },
+      { title: '5. Separar Placas & Dividir PDF (até 8+ pág.)', detail: 'Ative Separar Placas com contorno colorido e espaçamento entre placas, baixe Inteira ou dividida em 2, 4, 6, 8 ou mais páginas alinhadas na linha do taco, PNG ou E-mail.' },
     ],
     shots: [
+      { src: '/landing/bandeira-separar-placas.jpg', label: 'Separar Placas c/ Contorno', caption: 'Divisória de placas com contorno colorido, espaçamento limpo e números em alto contraste até no preto.' },
       { src: '/landing/bandeira-recorte.webp', label: 'Recorte de Imagem', caption: 'Modal inicial de recorte livre antes de gerar a grade de tacos da bandeira.' },
       { src: '/landing/bandeira-cores.webp', label: '1. Cores e Moldura', caption: 'Redução de paleta, cor personalizada no Lápis, moldura e ferramentas de desenho.' },
       { src: '/landing/bandeira-numeracao.webp', label: '2. Numerar e Legenda', caption: 'Pintura numerada diretamente nos blocos com legenda de cores numerada à direita.' },
@@ -118,10 +127,11 @@ const LANDING_MODULES: LandingModule[] = [
       { title: 'Quadrado ou Bolinha (LED)', detail: 'Alterne na barra superior entre blocos quadrados ou visualização luminosa estilo Bolinha (LED).' },
       { title: '2. Numerar', detail: 'Exiba os números de cada cor sobre os módulos da grade para montagem sem erros.' },
       { title: '3. Grades · 4. Contagem Total', detail: 'Confira a tabela de cores com nome, código, contagem por cor e soma total geral de módulos.' },
-      { title: '5. Exportar PDF Limpo / PNG', detail: 'Gere PDF inteiro ou dividido com prévia de corte alinhada na grade (projeto limpo sem nome no rodapé), PNG ou envie por e-mail.' },
+      { title: '5. Separar Placas & Exportar PDF (até 8+ pág.)', detail: 'Separe placas com contorno colorido e espaçamento, exporte PDF inteiro ou dividido (2, 4, 6, 8 ou personalizado) alinhado na grade, PNG ou envie por e-mail.' },
     ],
     shots: [
       { src: '/landing/painel-led.webp', label: 'Modo Bolinha (LED)', caption: 'Painel em Malha 20 cm no modo Bolinha (LED) com barra de ferramentas completa.' },
+      { src: '/landing/bandeira-separar-placas.jpg', label: 'Divisória de Placas', caption: 'Separação de placas com espaçamento e contorno colorido para imprimir ou enviar por e-mail.' },
       { src: '/landing/painel-cores.webp', label: 'Tabela de Cores', caption: 'Listagem completa das cores com contagem de módulos por cor.' },
     ],
   },
@@ -140,6 +150,8 @@ const LANDING_MODULES: LandingModule[] = [
       { title: 'Exportar PDF / PNG / E-mail', detail: 'Gere PDF de referência numerado com total de lanternas, baixe em PNG ou envie via e-mail.' },
     ],
     shots: [
+      { src: '/landing/3d-lanternagem-bojo-acesa-cesto.jpg', label: 'Bojo Aceso + Cesto 3D', caption: 'Lanternagem de bojo acesa em 3D com balão taqueado e Cesto de Golfier integrado.' },
+      { src: '/landing/3d-lanternagem-bojo-vista-baixo.jpg', label: 'Vista Inferior Noturna', caption: 'Conferência realista da lanternagem de bojo iluminada vista de baixo no estúdio 3D.' },
       { src: '/landing/lanterna-config.webp', label: 'Diagrama e Medidas', caption: 'Tela inicial da Lanternagem de Bojo explicando reta do bojo, fileiras e escala em cm.' },
       { src: '/landing/lanterna-grade.webp', label: 'Grade por Gomo', caption: 'Grade em branco (64×16) com linhas azuis e vermelhas separando cada gomo.' },
       { src: '/landing/lanterna-editor.webp', label: 'Editor e Contagem', caption: 'Pintura de lanternas com seleção, repetição lateral e contagem automática por cor.' },
@@ -155,17 +167,17 @@ const LANDING_MODULES: LandingModule[] = [
     steps: [
       { title: '1. Modelos · 2. Imagem · 3. Lek', detail: 'Navegue pelas categorias e troque o molde 3D na hora, aplique arte nítida em escala real no balão ou ajuste leques com grade.' },
       { title: '4. Lanternagem Acesa & Malha Fina', detail: 'Carregue sua lanternagem em escala real, ative malha fina de linha real e acenda as lanterninhas (estilo tradicional ou redondinha LED).' },
-      { title: '5. Bandeira · 6. Biscoito · 7. Cesto', detail: 'Adicione Bandeira, Biscoito de Golfier e a nova aba Cesto (use o Cesto de Golfier sozinho ou combinado com o Biscoito em 3D!).' },
+      { title: '5. Bandeira · 6. Biscoito & Fitas no Bojo · 7. Cesto', detail: 'Adicione Bandeira, Biscoito e Cesto de Golfier + Fitas no Bojo (presas na boca/biscoito em curva U ou soltas caindo para baixo, com quantidade, caída, cor e largura reguláveis).' },
       { title: '8. Fogos / Gaiolas e Pratos em Escala Real', detail: 'Use suas Gaiolas (com chapéu) e Pratos desenhados no sistema em escala real ou simule fogos espaçados abaixo do balão.' },
-      { title: '9. Cenário, Foto HD e Vídeo 3D', detail: 'Alterne entre Dia (Sol), Tarde, Noite (Lua e Estrelas), Cidade + Céu, Nuvens ou Cor Sólida — baixe Foto HD ou grave Vídeo 10s.' },
+      { title: '9. Câmera Cheio/Silhueta, Cenário, Foto HD e Vídeo', detail: 'Alterne câmera Cheio (Persp.) / Silhueta (Orto), cenários Dia/Tarde/Noite/Cidade/Nuvens ou Cor Sólida — baixe Foto HD ou grave Vídeo 10s.' },
     ],
     shots: [
-      { src: '/landing/3d-cesto-lanterna-acesa.png', label: 'Lanternagem Acesa + Cesto 3D', caption: 'Novo 3D com malha fina, lanternas acesas luminosas, arte aplicada e Cesto de Golfier ativo.' },
-      { src: '/landing/3d-modelos.webp', label: '1. Modelos 3D', caption: 'Seleção de modelos no cenário noturno com controle 360° e zoom.' },
-      { src: '/landing/3d-lanterna-wire.webp', label: '4. Lanternagem + Fios', caption: 'Lanternagem de bojo em escala real com arte ativa e malha fina dos fios.' },
-      { src: '/landing/3d-cenarios.webp', label: 'Cenário Noite e Cidade', caption: 'Cenário Noite (Lua e Estrelas) com Cidade + Céu e opções de baixar foto ou gravar vídeo de 10s.' },
-      { src: '/landing/3d-fogos.webp', label: 'Fogos (Gaiolas/Pratos)', caption: 'Simulação animada de fogos abaixo do balão durante o cenário noturno.' },
-      { src: '/landing/3d-arte.webp', label: 'Cor Sólida no Fundo', caption: 'Escolha qualquer cor de fundo personalizada para destacar a arte e capturar fotos limpas.' },
+      { src: '/landing/3d-fitas-soltas-bojo.jpg', label: 'Fitas Soltas no Bojo', caption: 'Fitas caídas do bojo (Soltas p/ Baixo ou Presas na Boca em U) com espessura regulável e modo Cheio/Silhueta.' },
+      { src: '/landing/3d-golfier-taqueado-biscoito-cesto.jpg', label: 'Golfier + Biscoito + Fitas U', caption: 'Modelo Golfier taqueado em 3D com Biscoito, Cesto e 26 linhas caídas em U no bojo.' },
+      { src: '/landing/3d-lanternagem-bojo-acesa-cesto.jpg', label: 'Lanternagem de Bojo Acesa', caption: 'Lanternagem de bojo toda acesa com malha fina, balão taqueado e Cesto de Golfier.' },
+      { src: '/landing/3d-golfier-biscoito-cesto-linhas.jpg', label: 'Golfier Biscoito & Cesto', caption: 'Modelo de Golfier em 3D com Biscoito acoplado, Cesto e linhas caídas do bojo.' },
+      { src: '/landing/3d-lanternagem-bojo-vista-baixo.jpg', label: 'Bojo Aceso — Vista Inferior', caption: 'Visualização noturna por baixo conferindo todas as cores da lanternagem e o cesto.' },
+      { src: '/landing/3d-cenarios.webp', label: 'Cenário Noite e Vídeo 10s', caption: 'Cenário Noite (Lua e Estrelas) com Cidade + Céu e opções de baixar foto HD ou gravar vídeo 10s.' },
     ],
   },
   {
@@ -223,7 +235,10 @@ const LANDING_MODULES: LandingModule[] = [
       { title: 'Projeto A4/A3 & Molde 1:1 c/ Bainha', detail: 'Baixe projeto em folha comum (A4/A3) ou molde taqueado/geométrico em Tamanho Real 1:1 já pronto com bainha.' },
     ],
     shots: [
-      { src: '/landing/biscoito-cesto-3d.png', label: 'Cesto + Biscoito 3D ao Vivo', caption: 'Estúdio Biscoito & Cesto de Golfier no modo Taqueado com prévia 3D ao vivo e molde 1:1 c/ bainha.' },
+      { src: '/landing/3d-golfier-taqueado-biscoito-cesto.jpg', label: 'Golfier + Biscoito + Cesto', caption: 'Modelo de Golfier em 3D com Biscoito, Cesto e linhas caídas do bojo em escala real.' },
+      { src: '/landing/biscoito-cesto-pontas-agudas.jpg', label: 'Cesto Pontas Agudas 3D', caption: 'Cesto de Golfier com 8 pontas agudas, paleta baloeira e molde taqueado 1:1 com bainha.' },
+      { src: '/landing/3d-golfier-biscoito-cesto-linhas.jpg', label: 'Biscoito + Cesto + Linhas', caption: 'Conjunto completo de Biscoito e Cesto de Golfier acoplados com linhas em curva U no bojo.' },
+      { src: '/landing/biscoito-cesto-3d.png', label: 'Estúdio 3D ao Vivo', caption: 'Estúdio Biscoito & Cesto de Golfier no modo Taqueado com prévia 3D ao vivo e molde 1:1 c/ bainha.' },
     ],
   },
   {
@@ -320,8 +335,8 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
       '4 - Cones · 5 - Conferência 3D com corte dos cones · IA Carla na conversa',
       '6 - Impressão 1:1 (bobina, total de tacos por gomo, Sem Logo / Minha Logo / Sistema)',
     ],
-    shot: '/landing/plotter-tacos-3d.webp',
-    shotTitle: 'Plotar Tacos — Conferência 3D com cortes dos cones',
+    shot: '/landing/plotter-tacos-conferencia-3d.jpg',
+    shotTitle: 'Plotar Tacos — Conferência 3D com projeção Cheio/Silhueta e cortes dos cones',
   },
   {
     id: 'plotter-leque',
@@ -348,25 +363,25 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
   {
     id: 'bandeiras',
     title: 'Bandeiras (Tacos)',
-    tag: 'Recorte + Soma Total Tacos',
+    tag: 'Divisória de Placas + Até 8+ Pág.',
     icon: Flag,
     steps: [
       'Upload e Recorte livre · 1. Cores, Lápis, Conta-gotas e Moldura',
-      '2. Numerar na grade · 3. Grades · 4. Folhas (70×50) + soma total de tacos',
-      '5. Dividir PDF limpo sem logo (1, 2 ou 4 partes na linha do taco) ou E-mail',
+      '2. Numerar na grade (alto contraste até no preto) · 4. Folhas (70×50) + soma de tacos',
+      '5. Separar placas c/ contorno colorido e espaçamento + dividir PDF em até 8+ páginas',
     ],
-    shot: '/landing/bandeira-numeracao.webp',
-    shotTitle: 'Bandeiras — Pintura numerada na grade e legenda de cores',
+    shot: '/landing/bandeira-separar-placas.jpg',
+    shotTitle: 'Bandeiras & Painel — Separação de placas com contorno colorido e espaçamento',
   },
   {
     id: 'painel',
     title: 'Painel e Letreiros',
-    tag: 'Quadrado ou Bolinha LED',
+    tag: 'LED + Divisória de Placas',
     icon: MonitorSmartphone,
     steps: [
       '1. Cores e malha (10–50 cm) com modo Quadrado ou Bolinha (LED)',
       '2. Numerar · 3. Grades · 4. Contagem e soma total exata de módulos por cor',
-      '5. Exportar PDF limpo (sem logo), PNG ou enviar direto por E-mail',
+      '5. Separar placas c/ contorno e dividir PDF em 2, 4, 6, 8 ou personalizado',
     ],
     shot: '/landing/painel-led.webp',
     shotTitle: 'Painel e Letreiros — Modo Bolinha (LED)',
@@ -374,28 +389,28 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
   {
     id: 'lanternagem',
     title: 'Lanternagem de Bojo',
-    tag: 'Grade + Soma Lanternas + LED 3D',
+    tag: 'Bojo Aceso + Cesto 3D',
     icon: Hammer,
     steps: [
       'Configuração por gomos, lanternas/gomo, fileiras e distância (cm)',
       'Importar projeto pronto 1:1 ou pintar com Seleção, Copiar e Repetir',
-      'Contagem por cor + soma total de lanternas no PDF + efeito aceso no 3D',
+      'Contagem por cor + soma de lanternas + visualização acesa em 3D com Cesto',
     ],
-    shot: '/landing/lanterna-editor.webp',
-    shotTitle: 'Lanternagem de Bojo — Editor ativo e contagem por cor',
+    shot: '/landing/3d-lanternagem-bojo-acesa-cesto.jpg',
+    shotTitle: 'Lanternagem de Bojo Acesa em 3D com balão taqueado e Cesto de Golfier',
   },
   {
     id: 'biscoito',
     title: 'Biscoito & Cesto de Golfier',
-    tag: 'Tampo + Lateral + Cesto 3D',
+    tag: 'Golfier 3D + Pontas Agudas',
     icon: Cookie,
     steps: [
-      'Edite Biscoito (Tampo), Lateral e Cesto de Golfier (redondo, pontas ou formato desenhado)',
+      'Modelos de Golfier: Biscoito (Tampo + Lateral 100%) e Cesto (redondo, poligonal ou pontas agudas)',
       'Desenho Geométrico + Balde de Tinta ou Taqueado Montado c/ prévia 3D ao vivo',
-      'Exporte Projeto A4/A3, Molde 1:1 c/ Bainha e aplique no Balão em 3D',
+      'Exporte Projeto A4/A3, Molde 1:1 c/ Bainha e acople no Balão 3D com fitas',
     ],
-    shot: '/landing/biscoito-cesto-3d.png',
-    shotTitle: 'Biscoito & Cesto de Golfier — Estúdio Taqueado com 3D ao vivo',
+    shot: '/landing/3d-golfier-taqueado-biscoito-cesto.jpg',
+    shotTitle: 'Golfier 3D com Biscoito, Cesto e Fitas caídas em U no bojo',
   },
   {
     id: 'gaiolas-pratos',
@@ -426,15 +441,15 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
   {
     id: '3d',
     title: '3D e Fotos (9 Abas)',
-    tag: 'Cesto + Lanternas Acesas + Vídeo 10s',
+    tag: 'Fitas no Bojo + Cheio/Silhueta',
     icon: Box,
     steps: [
-      'Modelos · Imagem HD · Lek · Lanternagem (malha fina + lanternas acesas LED)',
-      'Bandeira · Biscoito · nova aba Cesto (c/ ou s/ Biscoito) · Gaiolas/Pratos reais',
-      'Cenário Dia/Tarde/Noite/Cidade/Nuvens + Baixar Foto HD e Vídeo 10s',
+      'Modelos · Imagem HD · Lek · Lanternagem de bojo acesa c/ malha fina',
+      'Bandeira · Biscoito & Cesto de Golfier · Fitas no Bojo (presas em U ou soltas p/ baixo)',
+      'Câmera Cheio (Persp.) / Silhueta (Orto) + Cenários Dia/Noite + Foto HD e Vídeo 10s',
     ],
-    shot: '/landing/3d-cesto-lanterna-acesa.png',
-    shotTitle: '3D e Fotos — Malha fina, Lanternas acesas e Cesto de Golfier ativo',
+    shot: '/landing/3d-fitas-soltas-bojo.jpg',
+    shotTitle: '3D e Fotos — Fitas soltas no bojo com espessura regulável e câmera Cheio/Silhueta',
   },
   {
     id: 'reduzir',
@@ -454,65 +469,299 @@ const ALL_TABS_BLUEPRINT: BlueprintCardData[] = [
 interface LandingShowcaseProps {
   publicPlanos: PlanoPublic[];
   publicProviders?: ServiceProviderProfile[];
+  publicReviewsData?: PublicSystemReviewsData | null;
   affiliateConfig?: AffiliateConfig | null;
   socialLinks?: PublicSocialLinksData | null;
   onGoRegister: () => void;
 }
 
-const PLANO_ABA_RICH_COPY: Record<string, { badge: string; accent: string; detail: string }> = {
-  moldes: {
-    badge: '+500 MODELOS',
-    accent: '#38bdf8',
-    detail:
-      'Acesso liberado a mais de 500 moldes disponíveis no nosso banco de dados oficial (Pião, Modelado, Lapidado, Truff, Careca e Gotinha) + cadastro ilimitado da sua própria tabela.',
+type FeatureCategory = 'all' | 'moldes' | 'bandeiras' | '3d' | 'extras';
+
+interface StandardizedFeatureCard {
+  id: string;
+  category: Exclude<FeatureCategory, 'all'>;
+  categoryLabel: string;
+  title: string;
+  summary: string;
+  icon: typeof Shapes;
+}
+
+const STANDARDIZED_SYSTEM_FEATURES: StandardizedFeatureCard[] = [
+  {
+    id: 'moldes',
+    category: 'moldes',
+    categoryLabel: 'Catálogo',
+    title: '+500 Moldes Oficiais',
+    summary: 'Pião, Modelado, Lapidado, Truff, Careca e Gotinha prontos, além de cadastrar sua própria tabela.',
+    icon: Shapes,
   },
-  'plotter-tacos': {
-    badge: 'CRIAÇÃO ILIMITADA',
-    accent: '#2dd4bf',
-    detail:
-      'Crie e imprima moldes taqueados sem limite mensal: 6 etapas reais, módulos editáveis (M1..M20), cones, conferência 3D, Assistente IA Carla e PDF em escala real 1:1 para plotter.',
+  {
+    id: 'plotter-tacos',
+    category: 'moldes',
+    categoryLabel: 'Moldes Tacos',
+    title: 'Plotar Moldes Taqueados',
+    summary: 'Fluxo em 6 etapas com módulos editáveis, IA Carla, conferência 3D e PDF 1:1 para plotter.',
+    icon: Printer,
   },
-  'plotter-riscado': {
-    badge: 'ESCALA REAL 1:1',
-    accent: '#a78bfa',
-    detail:
-      'Gere leque real ou leque reto (taqueado ou liso), encaixe leques prontos com grade curva livre, vetorize em Apenas Traços e exporte gomos separados 1:1 sem limites.',
+  {
+    id: 'plotter-riscado',
+    category: 'moldes',
+    categoryLabel: 'Leque 1:1',
+    title: 'Plotar Leque Riscado',
+    summary: 'Leque Real ou Reto com vetorização lado a lado, conferência de cones e gomos em escala real.',
+    icon: PenTool,
   },
-  bandeiras: {
-    badge: 'IMPRESSÃO ILIMITADA',
-    accent: '#f59e0b',
-    detail:
-      'Transforme qualquer foto ou escudo em bandeira taqueada pixelada com pintura numerada, cálculo exato de folhas (70×50 cm) por cor e PDF dividido certinho na linha do taco.',
+  {
+    id: 'projetos-balao',
+    category: 'moldes',
+    categoryLabel: 'Estúdio',
+    title: 'Projetos de Balão do Zero',
+    summary: 'Desenhe por gomos e placas customizadas, veja no 3D HD e gere o molde taqueado pronto.',
+    icon: Palette,
   },
-  'painel-letreiros': {
-    badge: 'MODO LED + MALHA',
-    accent: '#fb7185',
-    detail:
-      'Vetorize letreiros e painéis na malha ideal (10 a 50 cm), visualize em bloco Quadrado ou Bolinha (LED) e exporte contagem de módulos + PDF/PNG inteiro ou dividido.',
+  {
+    id: 'bandeiras',
+    category: 'bandeiras',
+    categoryLabel: 'Placas & Tacos',
+    title: 'Bandeiras + Divisória de Placas',
+    summary: 'Separe placas com contorno colorido e espaçamento, numere até no preto e divida em até 8+ páginas.',
+    icon: Flag,
   },
-  '3d-fotos': {
-    badge: '9 ABAS + VÍDEO 10S',
-    accent: '#60a5fa',
-    detail:
-      'Estúdio 3D em 360° com Modelos, Imagem, Lek, Lanternagem acesa c/ malha fina, Bandeira, Biscoito, Cesto de Golfier, Gaiolas/Pratos reais e cenários Dia/Noite + Foto HD e Vídeo 10s.',
+  {
+    id: 'painel-letreiros',
+    category: 'bandeiras',
+    categoryLabel: 'LED & Placas',
+    title: 'Painel e Letreiros',
+    summary: 'Malha de 10 a 50 cm, modo Bolinha LED, divisória de placas e PDF dividido sem cortes errados.',
+    icon: MonitorSmartphone,
   },
-  'reduzir-imagem': {
-    badge: 'OTIMIZAÇÃO HD',
-    accent: '#34d399',
-    detail:
-      'Comprima fotos pesadas mantendo a nitidez para trabalhar mais rápido em Bandeiras, Painel ou 3D — comparação de peso em tempo real antes e depois.',
+  {
+    id: '3d-fotos',
+    category: '3d',
+    categoryLabel: '3D + Fitas',
+    title: 'Estúdio 3D + Fitas no Bojo',
+    summary: 'Fitas presas na boca (U) ou soltas p/ baixo c/ largura regulável, câmera Cheio/Silhueta e Vídeo 10s.',
+    icon: Box,
   },
-  acabamentos: {
-    badge: 'BOJO + GAIOLA + PIPA',
-    accent: '#fbbf24',
-    detail:
-      'Libera todas as ferramentas de acabamentos e pipa: Lanternagem de Bojo (soma total de lanternas), Biscoito & Cesto de Golfier 3D, Gaiolas & Pratos (3D/1:1) e Pipa e Art c/ Forma 1:1.',
+  {
+    id: 'lanternagem',
+    category: '3d',
+    categoryLabel: 'Bojo Aceso',
+    title: 'Lanternagem de Bojo 3D',
+    summary: 'Grade guiada por gomo com contagem total de lanternas e visualização acesa realista no 3D.',
+    icon: Hammer,
   },
-};
+  {
+    id: 'biscoito-cesto',
+    category: '3d',
+    categoryLabel: 'Golfier 3D',
+    title: 'Golfier: Biscoito & Cesto',
+    summary: 'Modelos de Golfier com Biscoito, Cesto (redondo ou pontas agudas), 3D ao vivo e molde 1:1.',
+    icon: Cookie,
+  },
+  {
+    id: 'gaiolas-pipa',
+    category: '3d',
+    categoryLabel: 'Escala Real',
+    title: 'Gaiolas, Pratos & Pipa e Art',
+    summary: 'Crie pratos, gaiolas com chapéu e pipas/raias com vetorização por URL e molde 1:1 p/ MDF.',
+    icon: Hexagon,
+  },
+  {
+    id: 'reduzir-app',
+    category: 'extras',
+    categoryLabel: 'Produtividade',
+    title: 'Reduzir HD + App Celular',
+    summary: 'Otimize fotos pesadas em 1 clique e instale o App oficial no Android, iOS ou computador.',
+    icon: ImageDown,
+  },
+  {
+    id: 'servicos-afiliado',
+    category: 'extras',
+    categoryLabel: 'Renda Extra',
+    title: 'Prestadores & Afiliados',
+    summary: 'Divulgue seu serviço de projeto/impressão na vitrine e ganhe comissão no Pix por indicação.',
+    icon: Gift,
+  },
+];
+
+const FEATURE_CATEGORY_TABS: Array<{ id: FeatureCategory; label: string }> = [
+  { id: 'all', label: 'Todas (12)' },
+  { id: 'moldes', label: 'Moldes & Projetos' },
+  { id: 'bandeiras', label: 'Bandeiras & Painéis' },
+  { id: '3d', label: '3D & Acabamentos' },
+  { id: 'extras', label: 'App & Renda Extra' },
+];
+
+const FEATURED_VISUAL_GALLERY: Array<{
+  id: string;
+  badge: string;
+  title: string;
+  caption: string;
+  src: string;
+}> = [
+  {
+    id: 'placas',
+    badge: 'Bandeiras & Painel',
+    title: 'Divisória de Placas com Contorno',
+    caption: 'Separe cada placa com espaçamento limpo, cor de contorno e números visíveis até no preto — pronto para PDF em até 8+ páginas.',
+    src: '/landing/bandeira-separar-placas.jpg',
+  },
+  {
+    id: 'fitas-bojo',
+    badge: '3D · Novidade',
+    title: 'Fitas no Bojo (Soltas ou Presas na Boca)',
+    caption: 'Escolha fitas soltas caindo do bojo ou presas em curva U, regule largura, caída e cor — sem precisar ativar biscoito.',
+    src: '/landing/3d-fitas-soltas-bojo.jpg',
+  },
+  {
+    id: 'golfier-taqueado',
+    badge: 'Golfier 3D',
+    title: 'Modelos de Golfier com Biscoito, Cesto e Fitas',
+    caption: 'Acopla Biscoito de Golfier, Cesto e linhas caídas em U diretamente na boca do balão 3D em escala real.',
+    src: '/landing/3d-golfier-taqueado-biscoito-cesto.jpg',
+  },
+  {
+    id: 'bojo-aceso',
+    badge: 'Lanternagem 3D',
+    title: 'Lanternagem de Bojo Acesa + Cesto',
+    caption: 'Confira o efeito luminoso das lanterninhas no bojo junto do balão taqueado e do Cesto de Golfier em 360°.',
+    src: '/landing/3d-lanternagem-bojo-acesa-cesto.jpg',
+  },
+  {
+    id: 'golfier-biscoito',
+    badge: 'Biscoito & Cesto',
+    title: 'Estúdio de Cesto (Redondo e Pontas Agudas)',
+    caption: 'Crie Cestos de Golfier com pontas agudas, poligonais ou redondos em Taqueado e baixe o Molde 1:1 com bainha.',
+    src: '/landing/biscoito-cesto-pontas-agudas.jpg',
+  },
+  {
+    id: 'bojo-vista-baixo',
+    badge: 'Conferência Noturna',
+    title: 'Lanternagem de Bojo — Vista Inferior 3D',
+    caption: 'Gire livremente por baixo do balão para validar cada fileira de lanterna acesa e o acabamento do cesto.',
+    src: '/landing/3d-lanternagem-bojo-vista-baixo.jpg',
+  },
+  {
+    id: 'plotter-modulos',
+    badge: 'Plotar Tacos · Etapa 3',
+    title: 'Taqueamento por Módulos (M1 ao M20) + IA Carla',
+    caption: 'Controle individual de fileiras e tacos por módulo (Progressivo, Variável, Geométricos ou Livre) com bainha automática.',
+    src: '/landing/plotter-tacos-modulos-completo.jpg',
+  },
+  {
+    id: 'plotter-3d-cones',
+    badge: 'Conferência 3D · Etapa 5',
+    title: 'Conferência 3D — Cheio / Silhueta + Cones',
+    caption: 'Alterne entre câmera Cheio (Persp.) e Silhueta (Orto), confira os cortes dos cones em laranja e personalize a logo.',
+    src: '/landing/plotter-tacos-conferencia-3d.jpg',
+  },
+  {
+    id: 'plotter-impressao-1x1',
+    badge: 'Plotter 1:1 · Etapa 6',
+    title: 'Impressão 1:1 na Bobina + Envio p/ Gráfica',
+    caption: 'Configure largura da bobina (ex.: 90 cm), confira o comprimento real em metros, salve em PDF 1:1 ou envie direto para a gráfica.',
+    src: '/landing/plotter-tacos-impressao-1x1.png',
+  },
+];
+
+const MARQUEE_ITEMS = [
+  'MOLDES 1:1 PLOTTER',
+  'DIVISÓRIA DE PLACAS',
+  'GOLFIER 3D (BISCOITO + CESTO)',
+  'LANTERNAGEM ACESA',
+  'FITAS NO BOJO',
+  'LEQUE RISCADO',
+  'PIPA E ART',
+  'IA CARLA',
+];
+
+const KONTOUR_STEPS: Array<{
+  num: string;
+  title: string;
+  headline: string;
+  detail: string;
+  ctaLabel: string;
+}> = [
+  {
+    num: '[01]',
+    title: 'CRIE SUA CONTA GRÁTIS',
+    headline: 'Acesso imediato no celular, tablet ou PC',
+    detail:
+      'Cadastre-se em menos de 1 minuto com confirmação por e-mail. Nada para instalar, sem precisar de computador potente nem conhecimento em CAD.',
+    ctaLabel: 'Criar minha conta agora',
+  },
+  {
+    num: '[02]',
+    title: 'ESCOLHA SEU PLANO OU MOLDE AVULSO',
+    headline: 'Flexível do jeito que você trabalha',
+    detail:
+      'Ative planos a partir de 1 dia (diária, semanal ou mensal) com liberação instantânea via Pix ou Cartão — ou converse com nossa IA para comprar só 1 molde separado.',
+    ctaLabel: 'Ver planos disponíveis',
+  },
+  {
+    num: '[03]',
+    title: 'CRIE, VEJA EM 3D E BAIXE EM 1:1',
+    headline: 'Do desenho ao corte real sem erro',
+    detail:
+      'Monte moldes taqueados, leques riscados, bandeiras c/ divisória de placas, Golfier 3D, lanternagem acesa e fitas no bojo — e exporte tudo em PDF escala real.',
+    ctaLabel: 'Começar a criar',
+  },
+];
+
+const FLOATING_CTA_PILLS: Array<{ label: string; accent: boolean; tilt: number }> = [
+  { label: 'Moldes 1:1', accent: false, tilt: -5 },
+  { label: 'Divisória de Placas', accent: true, tilt: 4 },
+  { label: 'Golfier 3D', accent: false, tilt: -3 },
+  { label: 'Fitas no Bojo', accent: true, tilt: -7 },
+  { label: 'Lanternagem Acesa', accent: false, tilt: 3 },
+  { label: 'Leque Riscado', accent: true, tilt: -4 },
+  { label: 'Biscoito & Cesto', accent: false, tilt: 6 },
+  { label: 'IA Carla', accent: true, tilt: -3 },
+  { label: 'Pipa e Art', accent: false, tilt: 4 },
+  { label: 'App PWA', accent: true, tilt: -5 },
+];
+
+function MarqueeRibbon() {
+  return (
+    <div className="lp-marquee" aria-hidden="true">
+      <div className="lp-marquee-track">
+        {[0, 1].map((dup) => (
+          <div key={dup} className="lp-marquee-group">
+            {MARQUEE_ITEMS.map((text) => (
+              <span key={`${dup}-${text}`} className="lp-marquee-item">
+                {text}
+                <i className="lp-marquee-star">✳</i>
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function formatBrl(value: number): string {
+  return Number(value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function formatPlanDuration(days: number): string {
+  if (days === 1) return '1 dia de acesso';
+  return `${days} dias de acesso`;
+}
+
+function getPlanTag(plano: PlanoPublic, isFeatured: boolean, totalPlans: number): { label: string; tone: 'emerald' | 'cyan' | 'amber' } {
+  if (isFeatured && totalPlans > 1) return { label: 'Mais vantajoso', tone: 'emerald' };
+  if (plano.dias_acesso === 1) return { label: 'Diária · Teste rápido', tone: 'cyan' };
+  if (plano.dias_acesso <= 7) return { label: 'Curta duração', tone: 'cyan' };
+  if (plano.dias_acesso >= 90) return { label: 'Maior economia', tone: 'amber' };
+  return { label: 'Acesso completo', tone: 'emerald' };
+}
 
 export function LandingShowcase({
   publicPlanos,
   publicProviders = [],
+  publicReviewsData = null,
   affiliateConfig = null,
   socialLinks,
   onGoRegister,
@@ -520,12 +769,61 @@ export function LandingShowcase({
   const [activeModId, setActiveModId] = useState<string>(LANDING_MODULES[0].id);
   const [shotIdx, setShotIdx] = useState(0);
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
+  const [featureCat, setFeatureCat] = useState<FeatureCategory>('all');
+  const [activeKontourIdx, setActiveKontourIdx] = useState<number>(1);
   const providersTrackRef = useRef<HTMLDivElement | null>(null);
+  const reviewsTrackRef = useRef<HTMLDivElement | null>(null);
+
+  const approvedReviews = publicReviewsData?.reviews ?? [];
+
+  useEffect(() => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-lp-reveal]:not(.is-revealed)'));
+    if (nodes.length === 0) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      nodes.forEach((n) => n.classList.add('is-revealed'));
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-revealed');
+            io.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.05, rootMargin: '0px 0px -20px 0px' }
+    );
+    nodes.forEach((n) => io.observe(n));
+    return () => io.disconnect();
+  }, [publicPlanos.length, approvedReviews.length]);
+
+  const sortedPublicPlanos = [...publicPlanos].sort(
+    (a, b) => a.dias_acesso - b.dias_acesso || a.valor - b.valor
+  );
+  const featuredPlanoId = (() => {
+    if (sortedPublicPlanos.length === 0) return null;
+    const monthly = sortedPublicPlanos.find((p) => p.dias_acesso === 30);
+    if (monthly) return monthly.id;
+    const withCarla = [...sortedPublicPlanos].reverse().find((p) => p.carla_ia);
+    return (withCarla ?? sortedPublicPlanos[sortedPublicPlanos.length - 1]).id;
+  })();
+
+  const visibleSystemFeatures =
+    featureCat === 'all'
+      ? STANDARDIZED_SYSTEM_FEATURES
+      : STANDARDIZED_SYSTEM_FEATURES.filter((f) => f.category === featureCat);
 
   const scrollProviders = (dir: -1 | 1) => {
     const el = providersTrackRef.current;
     if (!el) return;
     el.scrollBy({ left: dir * 340, behavior: 'smooth' });
+  };
+
+  const scrollReviews = (dir: -1 | 1) => {
+    const el = reviewsTrackRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 360, behavior: 'smooth' });
   };
 
   const activeMod = LANDING_MODULES.find((m) => m.id === activeModId) ?? LANDING_MODULES[0];
@@ -538,17 +836,95 @@ export function LandingShowcase({
 
   return (
     <>
-      {/* SEÇÃO 1: EXPLORADOR INTERATIVO POR MÓDULO E ETAPAS */}
-      <section id="ferramentas" className="lp-section">
+      {/* FAIXA MARQUEE NEON ANIMADA (REFERÊNCIA OLIVER) */}
+      <MarqueeRibbon />
+
+      {/* SEÇÃO 0: COMO FUNCIONA — LISTA EDITORIAL INTERATIVA [01][02][03] (REFERÊNCIA KONTOUR) */}
+      <section id="como-funciona" className="lp-section lp-how-section" data-lp-reveal>
         <div className="lp-wrap">
-          <div className="lp-section-head">
-            <span className="lp-section-kicker">
-              <Sparkles size={13} /> Sistema Completo por Dentro
+          <div className="lp-section-head lp-head-editorial">
+            <span className="lp-watermark" aria-hidden="true">PROCESSO</span>
+            <span className="lp-kicker-frame">
+              <i className="lp-dot-tl" /><i className="lp-dot-tr" /><i className="lp-dot-bl" /><i className="lp-dot-br" />
+              Simples de Começar
             </span>
-            <h2>Explore cada aba e veja telas reais do sistema</h2>
+            <h2>
+              Clareza primeiro. <span>Resultado em 3 passos.</span>
+            </h2>
+            <p>
+              Clique em cada etapa para ver como funciona do zero até o arquivo pronto para plotagem.
+            </p>
+          </div>
+
+          <div className="lp-kontour-list">
+            {KONTOUR_STEPS.map((st, idx) => {
+              const isOpen = activeKontourIdx === idx;
+              return (
+                <div
+                  key={st.num}
+                  className={`lp-kontour-row${isOpen ? ' is-open' : ''}`}
+                  onClick={() => setActiveKontourIdx(idx)}
+                >
+                  <span className="lp-kontour-num">{st.num}</span>
+                  <div className="lp-kontour-main">
+                    <h3>{st.title}</h3>
+                    {isOpen && (
+                      <div className="lp-kontour-cta-row">
+                        <span className="lp-kontour-sub">{st.headline}</span>
+                        <button
+                          type="button"
+                          className="lp-kontour-pill-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (idx === 1 && sortedPublicPlanos.length > 0) {
+                              document.getElementById('planos')?.scrollIntoView({ behavior: 'smooth' });
+                            } else {
+                              onGoRegister();
+                            }
+                          }}
+                        >
+                          <span>{st.ctaLabel}</span>
+                          <span className="lp-circle-arrow" aria-hidden="true">
+                            <ArrowUpRight size={14} />
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <p className="lp-kontour-desc">{st.detail}</p>
+                  <button
+                    type="button"
+                    className={`lp-kontour-orb${isOpen ? ' is-active' : ''}`}
+                    aria-label={st.title}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveKontourIdx(idx);
+                    }}
+                  >
+                    <ArrowUpRight size={18} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* SEÇÃO 1: EXPLORADOR INTERATIVO POR MÓDULO E ETAPAS */}
+      <section id="ferramentas" className="lp-section" data-lp-reveal>
+        <div className="lp-wrap">
+          <div className="lp-section-head lp-head-editorial">
+            <span className="lp-watermark" aria-hidden="true">SISTEMA</span>
+            <span className="lp-kicker-frame">
+              <i className="lp-dot-tl" /><i className="lp-dot-tr" /><i className="lp-dot-bl" /><i className="lp-dot-br" />
+              Sistema Completo por Dentro
+            </span>
+            <h2>
+              Explore cada aba e veja <span>telas reais</span>
+            </h2>
             <p>
               Selecione uma ferramenta abaixo para ver todas as etapas reais de trabalho — do cálculo das medidas até a
-              impressão 1:1 para plotter, bandeiras numeradas, lanternagem de bojo e estúdio 3D.
+              impressão 1:1 para plotter, bandeiras c/ divisória de placas, lanternagem acesa e estúdio 3D.
             </p>
           </div>
 
@@ -668,6 +1044,49 @@ export function LandingShowcase({
         </div>
       </section>
 
+      {/* SEÇÃO 1B: GALERIA VISUAL DE DESTAQUES REAIS — ESTILO NEXUS COLLECTION */}
+      <section id="destaques" className="lp-section lp-highlights-section" data-lp-reveal>
+        <div className="lp-wrap">
+          <div className="lp-section-head lp-head-editorial">
+            <span className="lp-watermark" aria-hidden="true">DESTAQUES</span>
+            <span className="lp-kicker-frame">
+              <i className="lp-dot-tl" /><i className="lp-dot-tr" /><i className="lp-dot-bl" /><i className="lp-dot-br" />
+              Recursos Exclusivos na Prática
+            </span>
+            <h2>
+              Divisória de placas, <span>Golfier 3D</span>, bojo aceso e <span>fitas no bojo</span>
+            </h2>
+            <p>
+              Capturas reais geradas dentro do Alisson Projetos. Clique em qualquer card para ampliar em alta resolução.
+            </p>
+          </div>
+
+          <div className="lp-visual-gallery-grid">
+            {FEATURED_VISUAL_GALLERY.map((item, idx) => (
+              <article
+                key={item.id}
+                className="lp-visual-gallery-card"
+                onClick={() => setLightbox({ src: item.src, title: `${item.title} — ${item.caption}` })}
+              >
+                <div className="lp-visual-gallery-media">
+                  <img src={item.src} alt={item.title} loading="lazy" />
+                  <div className="lp-visual-gallery-scrim" aria-hidden="true" />
+                  <span className="lp-visual-gallery-badge">{item.badge}</span>
+                  <span className="lp-visual-gallery-index">0{idx + 1}</span>
+                  <span className="lp-visual-gallery-orb" aria-hidden="true">
+                    <ArrowUpRight size={17} />
+                  </span>
+                </div>
+                <div className="lp-visual-gallery-body">
+                  <h3>{item.title}</h3>
+                  <p>{item.caption}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* SEÇÃO 2: TODAS AS ABAS E ETAPAS EM VISÃO RÁPIDA */}
       <section id="etapas" className="lp-section">
         <div className="lp-wrap">
@@ -732,39 +1151,11 @@ export function LandingShowcase({
                 <Bot size={14} /> Inteligência Artificial Exclusiva
               </span>
 
-              <div className="lp-ai-speech-wrap">
-                <div className="lp-ai-avatar-ring" aria-hidden="true">
-                  <Bot size={24} />
-                </div>
-                <div className="lp-ai-speech-bubble">
-                  <strong>IA do Alisson Projetos falando:</strong> “Olá! Não quer assinar o sistema agora? Sem problema!
-                  Clique no botão abaixo para conversar comigo — eu calculo as medidas, gero o <strong>laudo técnico</strong>{' '}
-                  e você pode <strong>comprar apenas o seu molde separadamente</strong> na hora!”
-                </div>
-              </div>
-
               <h2 style={{ margin: 0, fontSize: 'clamp(1.45rem, 2.5vw, 2.05rem)', fontWeight: 900, color: '#fff' }}>
                 Compre seu molde avulso e gere seu laudo com nossa IA
               </h2>
 
-              <a href="/solicitar-molde" className="lp-ai-spotlight-btn">
-                <span className="lp-ai-btn-left">
-                  <span className="lp-ai-icon-orb">
-                    <Bot size={24} />
-                  </span>
-                  <span className="lp-ai-btn-copy">
-                    <span className="lp-ai-tag-row">
-                      <span className="lp-ai-dot" />
-                      Botão para Acessar a IA · Não precisa assinar plano
-                    </span>
-                    <strong>Acessar Inteligência Artificial e Gerar Laudo</strong>
-                    <small>Clique aqui para calcular medidas, gerar laudo e comprar seu molde separado</small>
-                  </span>
-                </span>
-                <span className="lp-ai-action-pill">
-                  Abrir IA <ArrowRight size={15} />
-                </span>
-              </a>
+              <AiHologramSpotlight compact />
             </div>
 
             <div className="lp-ai-steps-grid">
@@ -789,391 +1180,276 @@ export function LandingShowcase({
         </div>
       </section>
 
-      {/* SEÇÃO 4: PLANO E TODAS AS ABAS INCLUSAS */}
-      {publicPlanos.length > 0 && (
-        <section id="planos" className="lp-section lp-plans-section-glow">
+      {/* SEÇÃO 4: PLANOS FLEXÍVEIS + VITRINE PADRONIZADA DE FERRAMENTAS */}
+      {sortedPublicPlanos.length > 0 && (
+        <section id="planos" className="lp-section lp-plans-section-glow" data-lp-reveal>
           <div className="lp-wrap">
-            <div className="lp-section-head">
-              <span className="lp-section-kicker lp-kicker-vibrant">
-                <Sparkles size={13} /> Plano Completo · Liberação Imediata
+            <div className="lp-section-head lp-head-editorial">
+              <span className="lp-watermark" aria-hidden="true">PLANOS</span>
+              <span className="lp-kicker-frame">
+                <i className="lp-dot-tl" /><i className="lp-dot-tr" /><i className="lp-dot-bl" /><i className="lp-dot-br" />
+                Planos Flexíveis · Liberação na Hora
               </span>
-              <h2>Criação e impressão de moldes ilimitadas em um único plano</h2>
+              <h2>
+                {sortedPublicPlanos.length > 1 ? (
+                  <>
+                    Escolha o plano ideal para o <span>seu tempo de uso</span>
+                  </>
+                ) : (
+                  <>
+                    Criação e impressão <span>ilimitadas</span> no sistema
+                  </>
+                )}
+              </h2>
               <p>
-                Assine uma única vez por período e libere todo o sistema profissional: mais de 500 moldes disponíveis no banco de dados,
-                Inteligência Artificial, Estúdio 3D e exportação em escala real 1:1 no computador, tablet e celular.
+                Pague apenas pelo período que precisar — ativação automática na hora via Pix ou Cartão de Crédito, sem renovação automática surpresa.
               </p>
             </div>
 
-            <div className="lp-plans-grid">
-              {publicPlanos.map((plano) => {
-                const includedAbas = PLANO_ABA_GROUPS.filter(
-                  (g) => plano.abas.length === 0 || plano.abas.includes(g.id)
-                );
+            {/* Cards comparativos dos planos ativos criados pelo ADM */}
+            <div
+              className={`lp-pricing-grid ${
+                sortedPublicPlanos.length === 1
+                  ? 'is-single'
+                  : sortedPublicPlanos.length === 2
+                    ? 'is-two'
+                    : 'is-multi'
+              }`}
+            >
+              {sortedPublicPlanos.map((plano) => {
+                const isFeatured = plano.id === featuredPlanoId;
+                const tag = getPlanTag(plano, isFeatured, sortedPublicPlanos.length);
+                const normAbas = normalizePlanAbas(plano.abas);
+                const includedAbas = PLANO_ABA_GROUPS.filter((g) => normAbas.includes(g.id));
+                const isAllAbas = includedAbas.length >= PLANO_ABA_GROUPS.length;
+                const pricePerDay = plano.dias_acesso > 1 ? plano.valor / plano.dias_acesso : null;
+
                 return (
-                  <div key={plano.id} className="lp-plan-card lp-plan-card-detailed">
-                    <div className="lp-plan-top-row">
-                      <div>
-                        <span className="lp-plan-eyebrow">
-                          <Sparkles size={12} /> Acesso Oficial Completo · Todos os Recursos Liberados
-                        </span>
-                        <h3>{plano.nome}</h3>
-                        <p className="lp-plan-subheadline">
-                          Ideal para projetistas, equipes e gráficas: produza sem travas, salve na nuvem e exporte arquivos prontos para plotagem.
-                        </p>
-                      </div>
-                      <div className="lp-plan-price-box">
-                        <span className="lp-plan-price-badge">Tudo incluso</span>
-                        <div className="lp-plan-price">
-                          R$ {Number(plano.valor).toFixed(2).replace('.', ',')}
-                        </div>
-                        <span className="lp-plan-days">
-                          por {plano.dias_acesso} dias de acesso total
-                        </span>
-                      </div>
+                  <article
+                    key={plano.id}
+                    className={`lp-pricing-card${isFeatured ? ' is-featured' : ''}`}
+                  >
+                    <div className="lp-pricing-card-head">
+                      <span className={`lp-pricing-pill is-${tag.tone}`}>{tag.label}</span>
+                      <h3>{plano.nome}</h3>
+                      <span className="lp-pricing-duration">{formatPlanDuration(plano.dias_acesso)}</span>
                     </div>
 
-                    <div className="lp-plan-super-grid">
-                      <div className="lp-plan-super-card is-cyan">
-                        <InfinityIcon size={20} color="#38bdf8" />
-                        <div>
-                          <strong>Impressão de Moldes Ilimitada</strong>
-                          <span>Gere e baixe quantos PDFs 1:1 em bobina ou economizando papel quiser.</span>
-                        </div>
-                      </div>
-                      <div className="lp-plan-super-card is-emerald">
-                        <Layers size={20} color="#34d399" />
-                        <div>
-                          <strong>Criação de Moldes &amp; Projetos Ilimitada</strong>
-                          <span>Monte projetos taqueados, riscados, projetos de balão do zero, bandeiras e letreiros sem limites.</span>
-                        </div>
-                      </div>
-                      <div className="lp-plan-super-card is-amber">
-                        <Shapes size={20} color="#fbbf24" />
-                        <div>
-                          <strong>+500 Moldes no Banco de Dados</strong>
-                          <span>Biblioteca oficial pronta + espaço para cadastrar suas próprias tabelas.</span>
-                        </div>
-                      </div>
-                      <div className="lp-plan-super-card is-violet">
-                        <Bot size={20} color="#c084fc" />
-                        <div>
-                          <strong>
-                            {plano.carla_ia ? 'IA Carla + Estúdio 3D + App PWA' : 'Estúdio 3D + App PWA no Celular'}
-                          </strong>
-                          <span>
-                            {plano.carla_ia
-                              ? 'Assistente IA para montar tacos na conversa, 3D 360° e aplicativo mobile.'
-                              : 'Conferência 3D 360° com corte de cones, fotos HD e aplicativo mobile.'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="lp-plan-highlights">
-                      <span>
-                        <CheckCircle2 size={14} color="#34d399" /> Acesso no computador, tablet e App no celular
-                      </span>
-                      <span>
-                        <CheckCircle2 size={14} color="#34d399" /> {includedAbas.length} ferramentas oficiais inclusas abaixo
-                      </span>
-                      <span>
-                        <CheckCircle2 size={14} color="#34d399" /> Ativação na hora via Pix ou Cartão de Crédito
-                      </span>
-                      {plano.carla_ia && (
-                        <span style={{ color: '#e9d5ff' }}>
-                          <Bot size={14} color="#c084fc" /> Assistente IA Carla liberada sem custo extra
-                        </span>
+                    <div className="lp-pricing-price-row">
+                      <strong className="lp-pricing-value">{formatBrl(plano.valor)}</strong>
+                      {pricePerDay !== null ? (
+                        <span className="lp-pricing-perday">equivale a {formatBrl(pricePerDay)}/dia</span>
+                      ) : (
+                        <span className="lp-pricing-perday">acesso completo por 24 horas</span>
                       )}
                     </div>
 
-                    <div className="lp-plan-abas-section">
-                      <div className="lp-plan-abas-heading">
-                        <Sparkles size={15} color="#38bdf8" /> Veja tudo o que cada aba do sistema libera para você:
-                      </div>
-                      <div className="lp-plan-abas-grid">
-                        {includedAbas.map((aba) => {
-                          const Icon = aba.icon;
-                          const rich = PLANO_ABA_RICH_COPY[aba.id];
-                          const accent = rich?.accent ?? '#38bdf8';
-                          return (
-                            <div
-                              key={aba.id}
-                              className="lp-plan-aba-item"
-                              style={{ ['--aba-accent' as string]: accent }}
-                            >
-                              <span
-                                className="lp-plan-aba-icon"
-                                style={{
-                                  background: `${accent}1f`,
-                                  borderColor: `${accent}55`,
-                                  color: accent,
-                                }}
-                              >
-                                <Icon size={18} />
-                              </span>
-                              <div className="lp-plan-aba-body">
-                                <div className="lp-plan-aba-title-row">
-                                  <strong>{aba.label}</strong>
-                                  {rich?.badge && (
-                                    <span
-                                      className="lp-plan-aba-badge"
-                                      style={{
-                                        color: accent,
-                                        background: `${accent}1a`,
-                                        borderColor: `${accent}44`,
-                                      }}
-                                    >
-                                      {rich.badge}
-                                    </span>
-                                  )}
-                                </div>
-                                <p>{rich?.detail ?? aba.description}</p>
-                              </div>
-                            </div>
-                          );
-                        })}
-                        <div
-                          className="lp-plan-aba-item"
-                          style={{ ['--aba-accent' as string]: '#c084fc' }}
-                        >
-                          <span
-                            className="lp-plan-aba-icon"
-                            style={{
-                              background: '#c084fc1f',
-                              borderColor: '#c084fc55',
-                              color: '#c084fc',
-                            }}
-                          >
-                            <Palette size={18} />
-                          </span>
-                          <div className="lp-plan-aba-body">
-                            <div className="lp-plan-aba-title-row">
-                              <strong>Projetos de Balão (Estúdio + Molde + 3D)</strong>
-                              <span
-                                className="lp-plan-aba-badge"
-                                style={{
-                                  color: '#c084fc',
-                                  background: '#c084fc1a',
-                                  borderColor: '#c084fc44',
-                                }}
-                              >
-                                ESTÚDIO + MOLDE + 3D
-                              </span>
-                            </div>
-                            <p>
-                              Crie projetos de balão do zero por tamanho (5m+), gomos, tacos por gomo, tamanho do taco (3 cm), placas customizadas (20×10), Dividido e Espaçado, Prévia 3D HD, Criar Molde pronto e envio por e-mail.
-                            </p>
-                          </div>
-                        </div>
-                        <div
-                          className="lp-plan-aba-item"
-                          style={{ ['--aba-accent' as string]: '#f59e0b' }}
-                        >
-                          <span
-                            className="lp-plan-aba-icon"
-                            style={{
-                              background: '#f59e0b1f',
-                              borderColor: '#f59e0b55',
-                              color: '#f59e0b',
-                            }}
-                          >
-                            <Cookie size={18} />
-                          </span>
-                          <div className="lp-plan-aba-body">
-                            <div className="lp-plan-aba-title-row">
-                              <strong>Biscoito &amp; Cesto de Golfier</strong>
-                              <span
-                                className="lp-plan-aba-badge"
-                                style={{
-                                  color: '#f59e0b',
-                                  background: '#f59e0b1a',
-                                  borderColor: '#f59e0b44',
-                                }}
-                              >
-                                3D AO VIVO + 1:1
-                              </span>
-                            </div>
-                            <p>
-                              Crie Tampo, Lateral e Cesto de Golfier (redondo, pontas agudas ou formato desenhado) em Geométrico ou Taqueado Montado, visualize em 3D, use no Balão 3D e baixe Projeto A4/A3 ou Molde 1:1 c/ bainha.
-                            </p>
-                          </div>
-                        </div>
-                        <div
-                          className="lp-plan-aba-item"
-                          style={{ ['--aba-accent' as string]: '#2dd4bf' }}
-                        >
-                          <span
-                            className="lp-plan-aba-icon"
-                            style={{
-                              background: '#2dd4bf1f',
-                              borderColor: '#2dd4bf55',
-                              color: '#2dd4bf',
-                            }}
-                          >
-                            <Hexagon size={18} />
-                          </span>
-                          <div className="lp-plan-aba-body">
-                            <div className="lp-plan-aba-title-row">
-                              <strong>Gaiolas e Pratos (Escala Real)</strong>
-                              <span
-                                className="lp-plan-aba-badge"
-                                style={{
-                                  color: '#2dd4bf',
-                                  background: '#2dd4bf1a',
-                                  borderColor: '#2dd4bf44',
-                                }}
-                              >
-                                NOVO · 3D + 1:1
-                              </span>
-                            </div>
-                            <p>
-                              Desenhe Pratos (por dentro e em volta) e Gaiolas + Chapéu em Geométrico (c/ balde e modelos prontos) ou Taqueado Montado, veja em 3D espaçado, aplique em escala real no 3D e baixe o Molde 1:1 c/ bainha.
-                            </p>
-                          </div>
-                        </div>
-                        <div
-                          className="lp-plan-aba-item"
-                          style={{ ['--aba-accent' as string]: '#38bdf8' }}
-                        >
-                          <span
-                            className="lp-plan-aba-icon"
-                            style={{
-                              background: '#38bdf81f',
-                              borderColor: '#38bdf855',
-                              color: '#38bdf8',
-                            }}
-                          >
-                            <Wind size={18} />
-                          </span>
-                          <div className="lp-plan-aba-body">
-                            <div className="lp-plan-aba-title-row">
-                              <strong>Pipa e Art (Armação + URL + Forma 1:1)</strong>
-                              <span
-                                className="lp-plan-aba-badge"
-                                style={{
-                                  color: '#38bdf8',
-                                  background: '#38bdf81a',
-                                  borderColor: '#38bdf844',
-                                }}
-                              >
-                                NOVO · FORMA + MOLDE
-                              </span>
-                            </div>
-                            <p>
-                              Monte Pipas, Raias e Peixinhos regulando varetas de Bambu/Fibra em mm, 12 taqueados, 20 geométricos, Imagem por URL vetorizada (Colorido ou Linear Só Risco), Projeto A4/A3, Molde 1:1 c/ bainha externa + entre tacos e Molde da Forma p/ MDF!
-                            </p>
-                          </div>
-                        </div>
-                        <div
-                          className="lp-plan-aba-item"
-                          style={{ ['--aba-accent' as string]: '#34d399' }}
-                        >
-                          <span
-                            className="lp-plan-aba-icon"
-                            style={{
-                              background: '#34d3991f',
-                              borderColor: '#34d39955',
-                              color: '#34d399',
-                            }}
-                          >
-                            <Briefcase size={18} />
-                          </span>
-                          <div className="lp-plan-aba-body">
-                            <div className="lp-plan-aba-title-row">
-                              <strong>Seja um prestador de serviço</strong>
-                              <span
-                                className="lp-plan-aba-badge"
-                                style={{
-                                  color: '#34d399',
-                                  background: '#34d3991a',
-                                  borderColor: '#34d39944',
-                                }}
-                              >
-                                VITRINE & RENDA
-                              </span>
-                            </div>
-                            <p>
-                              Divulgue seus serviços de projetos ou impressão com WhatsApp direto no carrossel inicial, na aba do usuário e para clientes de Moldes Avulsos.
-                            </p>
-                          </div>
-                        </div>
-                        <div
-                          className="lp-plan-aba-item"
-                          style={{ ['--aba-accent' as string]: '#fbbf24' }}
-                        >
-                          <span
-                            className="lp-plan-aba-icon"
-                            style={{
-                              background: '#fbbf241f',
-                              borderColor: '#fbbf2455',
-                              color: '#fbbf24',
-                            }}
-                          >
-                            <Gift size={18} />
-                          </span>
-                          <div className="lp-plan-aba-body">
-                            <div className="lp-plan-aba-title-row">
-                              <strong>Seja Afiliado</strong>
-                              <span
-                                className="lp-plan-aba-badge"
-                                style={{
-                                  color: '#fbbf24',
-                                  background: '#fbbf241a',
-                                  borderColor: '#fbbf2444',
-                                }}
-                              >
-                                GANHE NO PIX
-                              </span>
-                            </div>
-                            <p>
-                              Compartilhe seu link exclusivo e ganhe comissão na ativação do plano de cada indicado, com painel de saldo, dados Pix e saque direto.
-                            </p>
-                          </div>
-                        </div>
-                        <div
-                          className="lp-plan-aba-item"
-                          style={{ ['--aba-accent' as string]: '#38bdf8' }}
-                        >
-                          <span
-                            className="lp-plan-aba-icon"
-                            style={{
-                              background: '#38bdf81f',
-                              borderColor: '#38bdf855',
-                              color: '#38bdf8',
-                            }}
-                          >
-                            <MonitorSmartphone size={18} />
-                          </span>
-                          <div className="lp-plan-aba-body">
-                            <div className="lp-plan-aba-title-row">
-                              <strong>Baixar App &amp; Avisos Push</strong>
-                              <span
-                                className="lp-plan-aba-badge"
-                                style={{
-                                  color: '#38bdf8',
-                                  background: '#38bdf81a',
-                                  borderColor: '#38bdf844',
-                                }}
-                              >
-                                ANDROID / IOS / PC
-                              </span>
-                            </div>
-                            <p>
-                              Instale o aplicativo oficial na tela inicial do celular e receba notificações instantâneas de atualizações e avisos mesmo com o app fechado.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
+                    <ul className="lp-pricing-checklist">
+                      <li>
+                        <CheckCircle2 size={15} color="#34d399" />
+                        <span>
+                          {isAllAbas
+                            ? 'Todas as ferramentas do sistema liberadas'
+                            : `${includedAbas.length} módulos oficiais inclusos`}
+                        </span>
+                      </li>
+                      <li>
+                        <CheckCircle2 size={15} color="#34d399" />
+                        <span>Criação e impressão 1:1 ilimitadas no período</span>
+                      </li>
+                      <li>
+                        <CheckCircle2 size={15} color="#34d399" />
+                        <span>+500 moldes no catálogo + cadastro da sua tabela</span>
+                      </li>
+                      <li>
+                        <CheckCircle2 size={15} color={plano.carla_ia ? '#c084fc' : '#34d399'} />
+                        <span>
+                          {plano.carla_ia
+                            ? 'Assistente IA Carla + Estúdio 3D 360° inclusos'
+                            : 'Estúdio 3D 360° + fotos HD e vídeo inclusos'}
+                        </span>
+                      </li>
+                      <li>
+                        <CheckCircle2 size={15} color="#34d399" />
+                        <span>Computador, tablet e App no celular · Pix ou Cartão</span>
+                      </li>
+                    </ul>
 
                     <button
                       type="button"
-                      className="lp-btn-primary lp-plan-cta-btn"
+                      className={`lp-pricing-cta${isFeatured ? ' is-featured' : ''}`}
                       onClick={onGoRegister}
                     >
-                      Quero assinar agora por R$ {Number(plano.valor).toFixed(2).replace('.', ',')} · Acesso Ilimitado <ArrowRight size={17} />
+                      Assinar por {formatBrl(plano.valor)} <ArrowRight size={16} />
                     </button>
-                  </div>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Faixa de benefícios unificada */}
+            <div className="lp-plan-pillars-bar">
+              <div className="lp-plan-pillar">
+                <InfinityIcon size={18} color="#38bdf8" />
+                <div>
+                  <strong>Impressão 1:1 Ilimitada</strong>
+                  <span>Baixe quantos PDFs de bobina ou folha precisar</span>
+                </div>
+              </div>
+              <div className="lp-plan-pillar">
+                <Layers size={18} color="#34d399" />
+                <div>
+                  <strong>Projetos na Nuvem</strong>
+                  <span>Salve e abra do celular, tablet ou PC</span>
+                </div>
+              </div>
+              <div className="lp-plan-pillar">
+                <Shapes size={18} color="#fbbf24" />
+                <div>
+                  <strong>+500 Moldes Prontos</strong>
+                  <span>Catálogo oficial + suas próprias tabelas</span>
+                </div>
+              </div>
+              <div className="lp-plan-pillar">
+                <Bot size={18} color="#c084fc" />
+                <div>
+                  <strong>IA Carla + 3D + App</strong>
+                  <span>Assistente inteligente e prévia 360° real</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Vitrine Padronizada 3×4 (12 módulos organizados e filtráveis) */}
+            <div className="lp-included-box">
+              <div className="lp-included-head">
+                <div>
+                  <h3>O que você libera dentro do sistema</h3>
+                  <p>Todas as ferramentas organizadas por categoria — clique para filtrar:</p>
+                </div>
+                <div className="lp-included-filters" role="tablist" aria-label="Filtrar ferramentas por categoria">
+                  {FEATURE_CATEGORY_TABS.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={featureCat === tab.id}
+                      className={`lp-included-filter-btn${featureCat === tab.id ? ' active' : ''}`}
+                      onClick={() => setFeatureCat(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lp-included-grid">
+                {visibleSystemFeatures.map((feat) => {
+                  const Icon = feat.icon;
+                  return (
+                    <article key={feat.id} className="lp-included-card" onClick={onGoRegister}>
+                      <span className="lp-included-accent-bar" aria-hidden="true" />
+                      <div className="lp-included-card-top">
+                        <span className="lp-included-card-icon">
+                          <Icon size={18} />
+                        </span>
+                        <span className="lp-included-card-cat">{feat.categoryLabel}</span>
+                      </div>
+                      <h4>{feat.title}</h4>
+                      <p>{feat.summary}</p>
+                      <span className="lp-included-more">
+                        Usar no sistema <ArrowRight size={13} />
+                      </span>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* SEÇÃO 4B: CARROSSEL DE AVALIAÇÕES REAIS ESCOLHIDAS PELO ADM */}
+      {approvedReviews.length > 0 && (
+        <section id="avaliacoes" className="lp-section lp-reviews-section" data-lp-reveal>
+          <div className="lp-wrap">
+            <div className="lp-section-head lp-head-editorial">
+              <span className="lp-watermark" aria-hidden="true">AVALIAÇÕES</span>
+              <span className="lp-kicker-frame">
+                <i className="lp-dot-tl" /><i className="lp-dot-tr" /><i className="lp-dot-bl" /><i className="lp-dot-br" />
+                Opinião de Quem Usa
+              </span>
+              <h2>
+                Avaliações reais de quem cria no <span>Alisson Projetos</span>
+              </h2>
+              <p>
+                Feedback direto de clientes que usam o sistema todos os dias para moldes 1:1, bandeiras, painéis e 3D.
+              </p>
+            </div>
+
+            <div className="lp-reviews-bar">
+              <div className="lp-reviews-rating-pill">
+                <div className="lp-review-stars" aria-hidden="true">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Star key={s} size={15} color="#7cf51a" fill="#7cf51a" />
+                  ))}
+                </div>
+                <strong>{(publicReviewsData?.stats.average_rating ?? 5).toFixed(1)} / 5.0</strong>
+                <span>
+                  · {approvedReviews.length}{' '}
+                  {approvedReviews.length === 1 ? 'avaliação em destaque' : 'avaliações em destaque'}
+                </span>
+              </div>
+
+              {approvedReviews.length > 1 && (
+                <div className="lp-carousel-arrows">
+                  <button type="button" onClick={() => scrollReviews(-1)} aria-label="Avaliação anterior">
+                    <ChevronLeft size={18} />
+                  </button>
+                  <button type="button" onClick={() => scrollReviews(1)} aria-label="Próxima avaliação">
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div ref={reviewsTrackRef} className="lp-reviews-carousel">
+              {approvedReviews.map((rev) => {
+                const initial = (rev.display_name || 'C').trim().slice(0, 1).toUpperCase();
+                return (
+                  <article key={rev.id} className="lp-review-card">
+                    <span className="lp-review-accent" aria-hidden="true" />
+                    <div className="lp-review-card-top">
+                      <div className="lp-review-stars" aria-label={`Nota ${rev.rating} de 5`}>
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <Star
+                            key={s}
+                            size={15}
+                            color={s <= rev.rating ? '#7cf51a' : '#334155'}
+                            fill={s <= rev.rating ? '#7cf51a' : 'none'}
+                          />
+                        ))}
+                      </div>
+                      <span className="lp-review-score">{rev.rating}.0</span>
+                    </div>
+
+                    <p className="lp-review-quote">{rev.comment}</p>
+
+                    <div className="lp-review-author">
+                      <span className="lp-review-avatar" aria-hidden="true">{initial}</span>
+                      <div className="lp-review-author-info">
+                        <strong>{rev.display_name}</strong>
+                        <span>
+                          {rev.cidade_uf ? (
+                            <>
+                              <MapPin size={11} /> {rev.cidade_uf}
+                            </>
+                          ) : (
+                            'Cliente verificado'
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </article>
                 );
               })}
             </div>
@@ -1351,6 +1627,46 @@ export function LandingShowcase({
             </button>
           </div>
         </div>
+      </section>
+
+      {/* SEÇÃO 7: CTA FINAL EDITORIAL COM PÍLULAS FLUTUANTES + MARQUEE (REFERÊNCIA OLIVER) */}
+      <section className="lp-final-cta-section" data-lp-reveal>
+        <div className="lp-wrap lp-final-cta-inner">
+          <span className="lp-kicker-frame">
+            <i className="lp-dot-tl" /><i className="lp-dot-tr" /><i className="lp-dot-bl" /><i className="lp-dot-br" />
+            Comece Agora
+          </span>
+          <h2>
+            Vamos criar seu próximo <span>projeto incrível</span> juntos!
+          </h2>
+          <p>
+            Crie sua conta grátis agora, escolha seu plano a partir de 1 dia ou gere um laudo com nossa Inteligência Artificial.
+          </p>
+          <div className="lp-final-cta-actions">
+            <button type="button" className="lp-btn-neon" onClick={onGoRegister}>
+              <span>Criar minha conta grátis</span>
+              <span className="lp-circle-arrow" aria-hidden="true">
+                <ArrowUpRight size={15} />
+              </span>
+            </button>
+            <a href="/solicitar-molde" className="lp-btn-ghost">
+              <Bot size={15} /> Comprar só 1 molde com IA
+            </a>
+          </div>
+
+          <div className="lp-floating-pills" aria-hidden="true">
+            {FLOATING_CTA_PILLS.map((pill) => (
+              <span
+                key={pill.label}
+                className={`lp-float-pill${pill.accent ? ' is-accent' : ''}`}
+                style={{ ['--tilt' as string]: `${pill.tilt}deg` }}
+              >
+                {pill.label}
+              </span>
+            ))}
+          </div>
+        </div>
+        <MarqueeRibbon />
       </section>
 
       {/* Rodapé da Landing */}

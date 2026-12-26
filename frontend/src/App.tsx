@@ -2,7 +2,6 @@ import { useAuth } from './lib/auth';
 import { adminNavItems } from './config/userNavigation';
 import { LoginPage } from './pages/LoginPage';
 import { EmailVerificationGate } from './pages/EmailVerificationGate';
-import { PhoneVerificationGate } from './pages/PhoneVerificationGate';
 import { UserArea } from './pages/UserArea';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminAfiliadosPage } from './pages/AdminAfiliadosPage';
@@ -11,10 +10,10 @@ import { AdminSocialPage } from './pages/AdminSocialPage';
 import { AdminTabsPage } from './pages/AdminTabsPage';
 import { AdminPlanoPage } from './pages/AdminPlanoPage';
 import { AdminCuponsPage } from './pages/AdminCuponsPage';
-import { AdminLojaPage } from './pages/AdminLojaPage';
 import { AdminComunicadosPage } from './pages/AdminComunicadosPage';
 import { AdminNotificacoesPage } from './pages/AdminNotificacoesPage';
 import { AdminSuportePage } from './pages/AdminSuportePage';
+import { AdminAvaliacoesPage } from './pages/AdminAvaliacoesPage';
 import { AdminStoragePage } from './pages/AdminStoragePage';
 
 export function App() {
@@ -38,12 +37,6 @@ export function App() {
     return <EmailVerificationGate />;
   }
 
-  // Depois do e-mail, o telefone (WhatsApp) só vira portão obrigatório SE o
-  // admin ligou "exigir validação de telefone". Admin nunca passa por aqui.
-  if (user.role !== 'admin' && user.phone_validation_required === true && user.phone_verified === false) {
-    return <PhoneVerificationGate />;
-  }
-
   if (user.role === 'admin') {
     return (
       <UserArea
@@ -56,10 +49,10 @@ export function App() {
           if (activeId === 'admin-plano') return <AdminPlanoPage />;
           if (activeId === 'admin-afiliados') return <AdminAfiliadosPage />;
           if (activeId === 'admin-cupons') return <AdminCuponsPage />;
-          if (activeId === 'admin-loja') return <AdminLojaPage />;
           if (activeId === 'admin-notificacoes') return <AdminNotificacoesPage onOpenSupport={() => navigateTo('admin-suporte')} />;
           if (activeId === 'admin-comunicacao') return <AdminComunicadosPage />;
           if (activeId === 'admin-suporte') return <AdminSuportePage />;
+          if (activeId === 'admin-avaliacoes') return <AdminAvaliacoesPage />;
           if (activeId === 'admin-armazenamento') return <AdminStoragePage />;
           return null;
         }}

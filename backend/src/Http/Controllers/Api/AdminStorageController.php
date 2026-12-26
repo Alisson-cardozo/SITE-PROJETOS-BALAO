@@ -33,7 +33,7 @@ final class AdminStorageController
     }
 
     /**
-     * Mapeia cada caminho relativo em `public/uploads/...` para o dono (cliente) e origem (Rifa / Loja).
+     * Mapeia cada caminho relativo em `public/uploads/...` para o dono (cliente) e origem (Rifa).
      *
      * @return array<string, array{owner_id:?int, owner_name:string, owner_email:string, source_type:string, source_label:string, source_id:int}>
      */
@@ -73,31 +73,6 @@ final class AdminStorageController
         } catch (Throwable) {
         }
 
-        // Loja (imagem1_path .. imagem4_path)
-        try {
-            $rows = $pdo->query("
-                SELECT p.id, p.nome, p.imagem1_path, p.imagem2_path, p.imagem3_path, p.imagem4_path, p.created_by,
-                       u.name AS owner_name, u.email AS owner_email
-                FROM loja_produtos p
-                LEFT JOIN users u ON u.id = p.created_by
-            ")->fetchAll();
-            foreach ($rows as $r) {
-                $meta = [
-                    'owner_id' => isset($r['created_by']) ? (int) $r['created_by'] : null,
-                    'owner_name' => (string) ($r['owner_name'] ?? 'Admin'),
-                    'owner_email' => (string) ($r['owner_email'] ?? ''),
-                    'source_type' => 'loja',
-                    'source_label' => 'Loja: ' . (string) ($r['nome'] ?? ('#' . $r['id'])),
-                    'source_id' => (int) $r['id'],
-                ];
-                $add($r['imagem1_path'] ?? null, $meta);
-                $add($r['imagem2_path'] ?? null, $meta);
-                $add($r['imagem3_path'] ?? null, $meta);
-                $add($r['imagem4_path'] ?? null, $meta);
-            }
-        } catch (Throwable) {
-        }
-
         return $refs;
     }
 
@@ -110,13 +85,6 @@ final class AdminStorageController
         foreach (['foto1_path', 'foto2_path'] as $col) {
             try {
                 $stmt = $pdo->prepare("UPDATE rifas SET {$col} = NULL WHERE {$col} = :p1 OR {$col} = :p2");
-                $stmt->execute(['p1' => $clean, 'p2' => $withSlash]);
-            } catch (Throwable) {
-            }
-        }
-        foreach (['imagem1_path', 'imagem2_path', 'imagem3_path', 'imagem4_path'] as $col) {
-            try {
-                $stmt = $pdo->prepare("UPDATE loja_produtos SET {$col} = NULL WHERE {$col} = :p1 OR {$col} = :p2");
                 $stmt->execute(['p1' => $clean, 'p2' => $withSlash]);
             } catch (Throwable) {
             }
@@ -326,7 +294,7 @@ final class AdminStorageController
         }
 
         // QR Codes de Pix antigos (> 15 dias) acumulados no banco
-        foreach (['pagamentos', 'loja_pagamentos', 'solicitacoes_molde'] as $tbl) {
+        foreach (['pagamentos', 'solicitacoes_molde'] as $tbl) {
             try {
                 $row = $pdo->query("
                     SELECT COUNT(*) AS cnt, COALESCE(SUM(OCTET_LENGTH(qr_code_base64)), 0) AS bytes
@@ -661,7 +629,7 @@ final class AdminStorageController
         if ($action === 'clear_db_qr') {
             $cleared = 0;
             $freed = 0;
-            foreach (['pagamentos', 'loja_pagamentos', 'solicitacoes_molde'] as $tbl) {
+            foreach (['pagamentos', 'solicitacoes_molde'] as $tbl) {
                 try {
                     $row = $pdo->query("
                         SELECT COUNT(*) AS cnt, COALESCE(SUM(OCTET_LENGTH(qr_code_base64)), 0) AS bytes

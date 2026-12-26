@@ -22,10 +22,12 @@ import {
   Square,
   Trash2,
   Undo2,
+  Upload,
   Wind,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { readImageFileAsDataUrl } from '../lib/surfaceUrlOverlay';
 import { BALAO_COLOR_PALETTES, bresenhamLine, rectangleCells } from '../lib/balaoProjetoPalettes';
 import {
   buildColoredGeoPreset,
@@ -235,10 +237,54 @@ export function ArtePipaWorkspace() {
     [commitCfg]
   );
 
+  const pipaImageFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const applyOriginalDataUrlToPipa = async (sourceLabel: string, originalDataUrl: string) => {
+    const loadedOrig = await ensurePipaOverlayImageLoaded(originalDataUrl);
+    if (!loadedOrig) {
+      throw new Error('Não foi possível abrir esta imagem.');
+    }
+    const aspectRatio = loadedOrig.naturalHeight > 0 ? loadedOrig.naturalWidth / loadedOrig.naturalHeight : 1;
+    const prevStyle = cfg.artworkOverlay?.styleMode ?? 'vector_color';
+    const initialOverlay: PipaArtworkOverlay = {
+      sourceUrl: sourceLabel,
+      originalDataUrl,
+      displayDataUrl: originalDataUrl,
+      styleMode: prevStyle,
+      colorCount: cfg.artworkOverlay?.colorCount ?? 6,
+      showContours: cfg.artworkOverlay?.showContours ?? true,
+      outlineWidth: cfg.artworkOverlay?.outlineWidth ?? 2,
+      scale: cfg.artworkOverlay?.scale ?? 1.0,
+      offsetX: 0,
+      offsetY: 0,
+      rotationDeg: 0,
+      opacity: 1,
+      palette: [],
+      aspectRatio,
+      vectorPaths: [],
+    };
+    setGeoMoveImage(true);
+    await applyVectorizeToOverlay(initialOverlay);
+  };
+
+  const handleLoadImageFromFile = async (file: File | null) => {
+    if (!file) return;
+    setImgLoading(true);
+    setImgError(null);
+    try {
+      const dataUrl = await readImageFileAsDataUrl(file);
+      setImgUrlInput('');
+      await applyOriginalDataUrlToPipa(`arquivo:${file.name}`, dataUrl);
+    } catch (err) {
+      setImgError(err instanceof Error ? err.message : 'Não foi possível ler a imagem do dispositivo.');
+      setImgLoading(false);
+    }
+  };
+
   const handleLoadImageFromUrl = async () => {
     const cleanUrl = imgUrlInput.trim();
     if (!cleanUrl) {
-      setImgError('Cole a URL de uma imagem (PNG, JPG ou WEBP).');
+      setImgError('Cole a URL de uma imagem (PNG, JPG ou WEBP) ou envie do dispositivo.');
       return;
     }
     setImgLoading(true);
@@ -260,31 +306,7 @@ export function ArtePipaWorkspace() {
         }
       }
 
-      const loadedOrig = await ensurePipaOverlayImageLoaded(originalDataUrl);
-      if (!loadedOrig) {
-        throw new Error('Não foi possível abrir a imagem dessa URL.');
-      }
-      const aspectRatio = loadedOrig.naturalHeight > 0 ? loadedOrig.naturalWidth / loadedOrig.naturalHeight : 1;
-      const prevStyle = cfg.artworkOverlay?.styleMode ?? 'vector_color';
-      const initialOverlay: PipaArtworkOverlay = {
-        sourceUrl: cleanUrl,
-        originalDataUrl,
-        displayDataUrl: originalDataUrl,
-        styleMode: prevStyle,
-        colorCount: cfg.artworkOverlay?.colorCount ?? 6,
-        showContours: cfg.artworkOverlay?.showContours ?? true,
-        outlineWidth: cfg.artworkOverlay?.outlineWidth ?? 2,
-        scale: cfg.artworkOverlay?.scale ?? 1.0,
-        offsetX: 0,
-        offsetY: 0,
-        rotationDeg: 0,
-        opacity: 1,
-        palette: [],
-        aspectRatio,
-        vectorPaths: [],
-      };
-      setGeoMoveImage(true);
-      await applyVectorizeToOverlay(initialOverlay);
+      await applyOriginalDataUrlToPipa(cleanUrl, originalDataUrl);
     } catch (err) {
       setImgError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Falha ao carregar URL da imagem.');
     } finally {
@@ -1345,19 +1367,58 @@ export function ArtePipaWorkspace() {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {/* Imagem pela URL + Vetorizacao (Colorido ou Linear / So Risco) */}
+                {/* Imagem do Dispositivo ou URL + Vetorizacao (Colorido ou Linear / So Risco) */}
                 <div style={{ padding: 14, borderRadius: 12, background: 'rgba(15, 23, 42, 0.92)', border: '1px solid rgba(56, 189, 248, 0.4)', display: 'flex', flexDirection: 'column', gap: 9 }}>
                   <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#7dd3fc', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <ImageIcon size={15} /> Imagem pela URL &amp; Vetorização (Colorida ou Linear)
+                    <ImageIcon size={15} /> Importar Imagem (Dispositivo ou URL) &amp; Vetorização
                   </div>
                   <p style={{ margin: 0, fontSize: '0.73rem', color: '#94a3b8' }}>
-                    Cole a URL de qualquer imagem para encaixar dentro da pipa (da 1ª vareta p/ baixo) no estilo <strong>Colorido Vetorizado</strong>, <strong>Linear (Só Risco p/ Seda)</strong> ou <strong>Taqueado</strong>, já respeitando medidas e bainha.
+                    Envie uma imagem do seu <strong>celular/computador</strong> ou cole uma <strong>URL</strong> para encaixar dentro da pipa (da 1ª vareta p/ baixo) em <strong>Colorido Vetorizado</strong>, <strong>Linear (Só Risco)</strong> ou <strong>Taqueado</strong>.
                   </p>
+
+                  <input
+                    ref={pipaImageFileInputRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      e.target.value = '';
+                      void handleLoadImageFromFile(f);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid="pipa-upload-image-file"
+                    disabled={imgLoading}
+                    onClick={() => pipaImageFileInputRef.current?.click()}
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: '1px solid rgba(52, 211, 153, 0.55)',
+                      background: 'rgba(16, 185, 129, 0.16)',
+                      color: '#a7f3d0',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: imgLoading ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 7,
+                    }}
+                  >
+                    {imgLoading ? <Loader2 size={14} className="mold-import-spinner" /> : <Upload size={14} />}
+                    {cfg.artworkOverlay?.sourceUrl?.startsWith('arquivo:')
+                      ? 'Trocar imagem do dispositivo / PC'
+                      : 'Importar imagem do dispositivo / PC'}
+                  </button>
+
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <input
                       type="url"
                       data-testid="pipa-image-url-input"
-                      placeholder="https://... (link direto da imagem PNG/JPG)"
+                      placeholder="Ou cole o link: https://... (PNG/JPG)"
                       value={imgUrlInput}
                       onChange={(e) => setImgUrlInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -1377,7 +1438,7 @@ export function ArtePipaWorkspace() {
                       style={{ padding: '7px 11px', fontSize: '0.76rem' }}
                     >
                       {imgLoading ? <Loader2 size={13} className="mold-import-spinner" /> : <ImageIcon size={13} />}
-                      {imgLoading ? 'Processando...' : 'Carregar & Vetorizar'}
+                      {imgLoading ? 'Processando...' : 'Carregar URL'}
                     </button>
                   </div>
                   {imgError ? (

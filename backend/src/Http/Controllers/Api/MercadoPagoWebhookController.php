@@ -7,7 +7,6 @@ namespace App\Http\Controllers\Api;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\LogoCreditService;
-use App\Services\LojaPagamentoService;
 use App\Services\PagamentoService;
 use App\Services\ServiceProviderService;
 use Throwable;
@@ -23,14 +22,12 @@ use Throwable;
 final class MercadoPagoWebhookController
 {
     private PagamentoService $pagamentos;
-    private LojaPagamentoService $lojaPagamentos;
     private LogoCreditService $logoCredits;
     private ServiceProviderService $serviceProviders;
 
     public function __construct()
     {
         $this->pagamentos = new PagamentoService();
-        $this->lojaPagamentos = new LojaPagamentoService();
         $this->logoCredits = new LogoCreditService();
         $this->serviceProviders = new ServiceProviderService();
     }
@@ -49,11 +46,6 @@ final class MercadoPagoWebhookController
         } catch (Throwable) {
             // Nunca deixa o webhook estourar 500 -- o polling do frontend e a
             // proxima tentativa do proprio MP cobrem uma falha pontual aqui.
-        }
-
-        try {
-            $this->lojaPagamentos->reconcileByMpPaymentId($paymentId);
-        } catch (Throwable) {
         }
 
         try {

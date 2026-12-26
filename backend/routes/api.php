@@ -9,10 +9,6 @@ use App\Http\Controllers\Api\AdminStorageController;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AffiliateController;
 use App\Http\Controllers\Api\AuthController;
-use App\Http\Controllers\Api\ChatbotController;
-use App\Http\Controllers\Api\WhatsAppAdminController;
-use App\Http\Controllers\Api\WhatsAppChatController;
-use App\Http\Controllers\Api\WhatsAppWebhookController;
 use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\BandeiraController;
 use App\Http\Controllers\Api\MercadoPagoWebhookController;
@@ -29,8 +25,6 @@ use App\Http\Controllers\Api\PagamentoController;
 use App\Http\Controllers\Api\PainelController;
 use App\Http\Controllers\Api\PlanoController;
 use App\Http\Controllers\Api\PlanoPublicController;
-use App\Http\Controllers\Api\LojaProdutoController;
-use App\Http\Controllers\Api\LojaPublicController;
 use App\Http\Controllers\Api\RifaController;
 use App\Http\Controllers\Api\RifaPublicController;
 use App\Http\Controllers\Api\SystemSettingsController;
@@ -42,6 +36,7 @@ use App\Http\Controllers\Api\SolicitacaoPublicController;
 use App\Http\Controllers\Api\SolicitacaoAdminController;
 use App\Http\Controllers\Api\ServiceProviderController;
 use App\Http\Controllers\Api\SupportTicketController;
+use App\Http\Controllers\Api\SystemReviewController;
 use App\Http\Controllers\Api\UsageController;
 use App\Http\Controllers\Api\NotificacaoController;
 use App\Http\Controllers\Api\LineArtController;
@@ -85,8 +80,9 @@ $paidPlotterRiscado = paidAba($paid, 'plotter-riscado');
 $paidBandeiras = paidAba($paid, 'bandeiras');
 $paidPainel = paidAba($paid, 'painel-letreiros');
 $paidModelo3d = paidAba($paid, '3d-fotos');
-$paidRifas = paidAba($paid, 'profissionais');
-$paidAcabamentos = paidAba($paid, 'acabamentos');
+$paidRifas = $paid;
+$paidLanternagem = paidAba($paid, 'acabamento-lanternagem-bojo');
+$paidGaiolasPratos = paidAba($paid, 'gaiolas-pratos');
 
 $router->add('GET', '/api/health', static function () {
     return Response::json(['ok' => true, 'service' => 'sistema-novo-api']);
@@ -125,8 +121,6 @@ $router->add('PUT', '/api/auth/password', [AuthController::class, 'changePasswor
 $router->add('PUT', '/api/auth/email', [AuthController::class, 'changeEmail'], $auth);
 $router->add('POST', '/api/auth/email/confirm', [AuthController::class, 'confirmEmailChange'], $auth);
 $router->add('POST', '/api/auth/activity', [AuthController::class, 'reportActivity'], $auth);
-$router->add('POST', '/api/auth/phone/send', [AuthController::class, 'sendPhoneCode'], $auth);
-$router->add('POST', '/api/auth/phone/confirm', [AuthController::class, 'confirmPhoneCode'], $auth);
 $router->add('DELETE', '/api/auth/account', [AuthController::class, 'deleteAccount'], $auth);
 $router->add('POST', '/api/auth/logout', [AuthController::class, 'logout'], $auth);
 $router->add('POST', '/api/auth/heartbeat', [AuthController::class, 'heartbeat'], $auth);
@@ -150,28 +144,6 @@ $router->add('PUT', '/api/admin/users/{id}/revoke-access', [AdminUserController:
 $router->add('PUT', '/api/admin/users/{id}/password', [AdminUserController::class, 'updatePassword'], $adminOnly);
 $router->add('POST', '/api/admin/users/{id}/revoke-session', [AdminUserController::class, 'revokeSession'], $adminOnly);
 $router->add('DELETE', '/api/admin/users/{id}', [AdminUserController::class, 'destroy'], $adminOnly);
-$router->add('GET', '/api/admin/whatsapp/status', [WhatsAppAdminController::class, 'status'], $adminOnly);
-$router->add('POST', '/api/admin/whatsapp/connect', [WhatsAppAdminController::class, 'connect'], $adminOnly);
-$router->add('POST', '/api/admin/whatsapp/connect-with-code', [WhatsAppAdminController::class, 'connectWithCode'], $adminOnly);
-$router->add('POST', '/api/admin/whatsapp/disconnect', [WhatsAppAdminController::class, 'disconnect'], $adminOnly);
-// Webhook publico da Evolution API (container Docker) — QR/estado novo, sem
-// middleware de auth de proposito, protegido por segredo compartilhado.
-$router->add('POST', '/api/whatsapp/webhook', [WhatsAppWebhookController::class, 'handle']);
-
-// Chat do WhatsApp (aba "Mensagens" do admin).
-$router->add('GET', '/api/admin/whatsapp/conversations', [WhatsAppChatController::class, 'conversations'], $adminOnly);
-$router->add('GET', '/api/admin/whatsapp/conversations/{id}/messages', [WhatsAppChatController::class, 'messages'], $adminOnly);
-$router->add('POST', '/api/admin/whatsapp/conversations/{id}/messages', [WhatsAppChatController::class, 'send'], $adminOnly);
-$router->add('POST', '/api/admin/whatsapp/conversations/{id}/read', [WhatsAppChatController::class, 'markRead'], $adminOnly);
-$router->add('POST', '/api/admin/whatsapp/conversations/{id}/bot-paused', [WhatsAppChatController::class, 'setBotPaused'], $adminOnly);
-$router->add('GET', '/api/admin/whatsapp/ws-ticket', [WhatsAppChatController::class, 'wsTicket'], $adminOnly);
-
-// Chatbot com fluxo visual (aba "Chatbot" do admin).
-$router->add('GET', '/api/admin/chatbot/flows', [ChatbotController::class, 'index'], $adminOnly);
-$router->add('POST', '/api/admin/chatbot/flows', [ChatbotController::class, 'store'], $adminOnly);
-$router->add('GET', '/api/admin/chatbot/flows/{id}', [ChatbotController::class, 'show'], $adminOnly);
-$router->add('PUT', '/api/admin/chatbot/flows/{id}', [ChatbotController::class, 'update'], $adminOnly);
-$router->add('DELETE', '/api/admin/chatbot/flows/{id}', [ChatbotController::class, 'destroy'], $adminOnly);
 $router->add('GET', '/api/admin/blocklist', [AdminUserController::class, 'listBlockedEmails'], $adminOnly);
 $router->add('POST', '/api/admin/blocklist', [AdminUserController::class, 'blockEmail'], $adminOnly);
 $router->add('DELETE', '/api/admin/blocklist', [AdminUserController::class, 'unblockEmail'], $adminOnly);
@@ -214,19 +186,19 @@ $router->add('GET', '/api/riscado-projects/{id}', [RiscadoProjectController::cla
 $router->add('PUT', '/api/riscado-projects/{id}', [RiscadoProjectController::class, 'update'], $paidPlotterRiscado);
 $router->add('DELETE', '/api/riscado-projects/{id}', [RiscadoProjectController::class, 'destroy'], $paidPlotterRiscado);
 
-// Projetos de Lanternagem de Bojo (Acabamentos) — listados em Meus Projetos > Lanternagem de Bojo.
-$router->add('GET', '/api/lanterna-projects', [LanternaProjectController::class, 'index'], $paidAcabamentos);
-$router->add('POST', '/api/lanterna-projects', [LanternaProjectController::class, 'store'], $paidAcabamentos);
-$router->add('GET', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'show'], $paidAcabamentos);
-$router->add('PUT', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'update'], $paidAcabamentos);
-$router->add('DELETE', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'destroy'], $paidAcabamentos);
+// Projetos de Lanternagem de Bojo — listados em Meus Projetos > Lanternagem de Bojo.
+$router->add('GET', '/api/lanterna-projects', [LanternaProjectController::class, 'index'], $paidLanternagem);
+$router->add('POST', '/api/lanterna-projects', [LanternaProjectController::class, 'store'], $paidLanternagem);
+$router->add('GET', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'show'], $paidLanternagem);
+$router->add('PUT', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'update'], $paidLanternagem);
+$router->add('DELETE', '/api/lanterna-projects/{id}', [LanternaProjectController::class, 'destroy'], $paidLanternagem);
 
 // Gaiolas e Pratos (desenhos geométricos + escala real -> 3D e Fotos).
 $router->add('GET', '/api/gaiola-prato-projects', [GaiolaPratoController::class, 'index'], $paid);
-$router->add('POST', '/api/gaiola-prato-projects', [GaiolaPratoController::class, 'store'], $paidAcabamentos);
+$router->add('POST', '/api/gaiola-prato-projects', [GaiolaPratoController::class, 'store'], $paidGaiolasPratos);
 $router->add('GET', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'show'], $paid);
-$router->add('PUT', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'update'], $paidAcabamentos);
-$router->add('DELETE', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'destroy'], $paidAcabamentos);
+$router->add('PUT', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'update'], $paidGaiolasPratos);
+$router->add('DELETE', '/api/gaiola-prato-projects/{id}', [GaiolaPratoController::class, 'destroy'], $paidGaiolasPratos);
 
 // Bandeiras: imagem taqueada (pixelada) numa grade com tamanho real fisico.
 $router->add('GET', '/api/bandeiras', [BandeiraController::class, 'index'], $paidBandeiras);
@@ -335,20 +307,6 @@ $router->add('GET', '/api/public/rifas/{slug}/meus-numeros', [RifaPublicControll
 $router->add('POST', '/api/public/rifas/{slug}/reservar', [RifaPublicController::class, 'reservar']);
 $router->add('GET', '/api/public/rifas/compradores/{compradorId}/status', [RifaPublicController::class, 'statusComprador']);
 
-// Loja — vitrine admin-only (aba "Loja" no menu do admin) + vitrine publica
-// (pagina /loja, sem login) onde o cliente compra via Pix e recebe o link de
-// download por email so depois do pagamento aprovado.
-$router->add('GET', '/api/admin/loja/produtos', [LojaProdutoController::class, 'index'], $adminOnly);
-$router->add('POST', '/api/admin/loja/produtos', [LojaProdutoController::class, 'store'], $adminOnly);
-$router->add('GET', '/api/admin/loja/produtos/{id}', [LojaProdutoController::class, 'show'], $adminOnly);
-$router->add('PUT', '/api/admin/loja/produtos/{id}', [LojaProdutoController::class, 'update'], $adminOnly);
-$router->add('DELETE', '/api/admin/loja/produtos/{id}', [LojaProdutoController::class, 'destroy'], $adminOnly);
-
-$router->add('GET', '/api/public/loja/produtos', [LojaPublicController::class, 'index']);
-$router->add('GET', '/api/public/loja/produtos/{id}', [LojaPublicController::class, 'show']);
-$router->add('POST', '/api/public/loja/produtos/{id}/comprar', [LojaPublicController::class, 'comprar']);
-$router->add('GET', '/api/public/loja/pagamentos/{id}/status', [LojaPublicController::class, 'status']);
-
 // Comunicação
 $router->add('GET', '/api/admin/comunicados', [ComunicadoController::class, 'index'], $adminOnly);
 $router->add('GET', '/api/admin/comunicados/audience-counts', [ComunicadoController::class, 'audienceCounts'], $adminOnly);
@@ -402,6 +360,14 @@ $router->add('POST', '/api/public/push/unsubscribe', [NotificacaoController::cla
 $router->add('GET', '/api/push/vapid-public-key', [NotificacaoController::class, 'vapidPublicKey'], $auth);
 $router->add('POST', '/api/push/subscribe', [NotificacaoController::class, 'subscribe'], $auth);
 $router->add('POST', '/api/push/unsubscribe', [NotificacaoController::class, 'unsubscribe'], $auth);
+
+// Avaliacoes dos usuarios sobre o sistema (publico p/ Landing + envio do cliente + curadoria ADM)
+$router->add('GET', '/api/public/avaliacoes', [SystemReviewController::class, 'publicIndex']);
+$router->add('GET', '/api/avaliacoes/minha', [SystemReviewController::class, 'userShow'], $auth);
+$router->add('POST', '/api/avaliacoes/minha', [SystemReviewController::class, 'userUpsert'], $auth);
+$router->add('GET', '/api/admin/avaliacoes', [SystemReviewController::class, 'adminIndex'], $adminOnly);
+$router->add('PUT', '/api/admin/avaliacoes/{id}/landing', [SystemReviewController::class, 'adminToggleLanding'], $adminOnly);
+$router->add('DELETE', '/api/admin/avaliacoes/{id}', [SystemReviewController::class, 'adminDestroy'], $adminOnly);
 
 // Notificações do admin (histórico das vendas) + Web Push
 $router->add('GET', '/api/admin/notificacoes', [NotificacaoController::class, 'index'], $adminOnly);

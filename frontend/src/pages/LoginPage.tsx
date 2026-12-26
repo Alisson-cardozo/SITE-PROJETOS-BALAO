@@ -1,12 +1,19 @@
 import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import { useAuth, ApiError } from '../lib/auth';
-import { ArrowRight, Bot, Gift, Menu, Smartphone, Sparkles, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bot, Gift, Menu, Smartphone, Sparkles, X } from 'lucide-react';
 import { isStandaloneDisplay } from '../lib/pwaInstall';
 import { api } from '../lib/api';
-import type { AffiliateConfig, Comunicado, PlanoPublic, ServiceProviderProfile } from '../types';
+import type {
+  AffiliateConfig,
+  Comunicado,
+  PlanoPublic,
+  PublicSystemReviewsData,
+  ServiceProviderProfile,
+} from '../types';
 import { PushActivationCard } from '../components/PushActivationCard';
 import { ComunicadoPopupModal } from '../components/ComunicadoPopupModal';
 import { LandingShowcase } from '../components/LandingShowcase';
+import { AiHologramSpotlight } from '../components/AiHologramSpotlight';
 import type { PublicSocialLinksData } from '../components/EcoCommitmentFooter';
 import './LandingPage.css';
 
@@ -38,6 +45,7 @@ export function LoginPage() {
   const [publicComm, setPublicComm] = useState<Pick<Comunicado, 'id' | 'titulo' | 'conteudo'> | null>(null);
   const [publicPlanos, setPublicPlanos] = useState<PlanoPublic[]>([]);
   const [publicProviders, setPublicProviders] = useState<ServiceProviderProfile[]>([]);
+  const [publicReviewsData, setPublicReviewsData] = useState<PublicSystemReviewsData | null>(null);
   const [affiliateConfig, setAffiliateConfig] = useState<AffiliateConfig | null>(null);
   const [socialLinks, setSocialLinks] = useState<PublicSocialLinksData | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -89,6 +97,11 @@ export function LoginPage() {
     api.publicAffiliateConfig()
       .then((res) => {
         setAffiliateConfig(res.data);
+      })
+      .catch(() => {});
+    api.listPublicSystemReviews()
+      .then((res) => {
+        setPublicReviewsData(res.data);
       })
       .catch(() => {});
   }, []);
@@ -798,16 +811,20 @@ export function LoginPage() {
             <a href="#etapas">Todas as Etapas</a>
             <a href="#ia-laudo">IA &amp; Laudo</a>
             {publicPlanos.length > 0 && <a href="#planos">Planos</a>}
+            {publicReviewsData && publicReviewsData.reviews.length > 0 && <a href="#avaliacoes">Avaliações</a>}
             <a href="#prestadores">Serviços</a>
             <a href="#afiliados">Seja Afiliado</a>
           </nav>
 
           <div className="lp-nav-actions">
             <a href="/solicitar-molde" className="lp-nav-ai-pill">
-              <Bot size={15} /> IA · Gerar Laudo
+              <Bot size={15} /> IA · Laudo Avulso
             </a>
             <button type="button" className="lp-nav-login-btn" onClick={() => goToAuth('register')}>
-              Criar conta
+              <span>Criar conta</span>
+              <span className="lp-circle-arrow" aria-hidden="true">
+                <ArrowUpRight size={14} />
+              </span>
             </button>
           </div>
 
@@ -829,6 +846,9 @@ export function LoginPage() {
             {publicPlanos.length > 0 && (
               <a href="#planos" onClick={() => setMobileMenuOpen(false)}>Planos</a>
             )}
+            {publicReviewsData && publicReviewsData.reviews.length > 0 && (
+              <a href="#avaliacoes" onClick={() => setMobileMenuOpen(false)}>Avaliações</a>
+            )}
             <a href="#prestadores" onClick={() => setMobileMenuOpen(false)}>Prestação de Serviços</a>
             <a href="#afiliados" onClick={() => setMobileMenuOpen(false)}>Seja Afiliado</a>
             <a href="/solicitar-molde" className="lp-nav-ai-pill" style={{ justifyContent: 'center' }}>
@@ -848,78 +868,62 @@ export function LoginPage() {
             {/* Esquerda: Apresentação + Botão IA + Métricas */}
             <div className="lp-hero-copy">
               <span className="lp-hero-badge">
-                <Sparkles size={14} /> O 1º Sistema Mais Completo do Mercado · Pioneiro em Projetos 1:1
+                <Sparkles size={13} /> O 1º Sistema Mais Completo em Escala Real 1:1
               </span>
 
               <h1 className="lp-hero-title">
-                O primeiro e mais completo sistema para projetos de <span>balões ecológicos</span> em escala real 1:1
+                PROJETOS EM <span>ESCALA 1:1</span> E ESTÚDIO <span>3D</span> DE VERDADE.
               </h1>
 
               <p className="lp-hero-sub">
-                Somos o <strong>primeiro sistema lançado no mercado</strong> para facilitar o dia a dia de quem trabalha com
-                projetos — e também a opção perfeita para <strong>quem quer um projeto mais em conta</strong>, seja no
-                plano completo ilimitado ou comprando apenas um molde avulso. Catálogo com mais de{' '}
-                <strong>500 modelos reais</strong>, taqueamento, leque, projetos de balão do zero, bandeiras, painéis
-                LED, bojo aceso, <strong>Biscoito &amp; Cesto de Golfier</strong>, <strong>Gaiolas &amp; Pratos 3D</strong>,{' '}
-                <strong>Pipa e Art</strong> (com vetorização por URL e Forma 1:1), prestadores de serviço, afiliados e estúdio 3D com vídeo.
+                Mais de <strong>500 moldes prontos</strong>, taqueamento, leque riscado, divisória de placas,
+                <strong> Golfier (Biscoito &amp; Cesto)</strong>, <strong>lanternagem acesa</strong>, <strong>fitas no bojo</strong>,
+                Gaiolas, Pratos e Pipa e Art — com planos flexíveis a partir de 1 dia ou compra de molde avulso com IA.
               </p>
 
-              {/* Balão da IA falando + Botão Principal para acessar a IA e comprar molde separado / gerar Laudo */}
-              <div className="lp-ai-speech-wrap">
-                <div className="lp-ai-avatar-ring" aria-hidden="true">
-                  <Bot size={22} />
-                </div>
-                <div className="lp-ai-speech-bubble">
-                  <strong>IA do Alisson Projetos:</strong> “Não quer assinar o sistema agora? Clique no botão abaixo para
-                  falar comigo — eu calculo suas medidas, gero o <strong>laudo</strong> e você pode{' '}
-                  <strong>comprar apenas o seu molde separadamente</strong>!”
-                </div>
-              </div>
-
-              <a href="/solicitar-molde" className="lp-ai-spotlight-btn">
-                <span className="lp-ai-btn-left">
-                  <span className="lp-ai-icon-orb">
-                    <Bot size={24} />
-                  </span>
-                  <span className="lp-ai-btn-copy">
-                    <span className="lp-ai-tag-row">
-                      <span className="lp-ai-dot" />
-                      Botão da Inteligência Artificial · Clique aqui
-                    </span>
-                    <strong>Medida e Laudo com nossa Inteligência Artificial</strong>
-                    <small>Acesse a IA para gerar seu laudo e comprar um molde avulso sem assinar plano</small>
-                  </span>
-                </span>
-                <span className="lp-ai-action-pill">
-                  Acessar IA <ArrowRight size={15} />
-                </span>
-              </a>
+              {/* Holograma animado da IA + pop-ups saindo dela para criar molde sem conta */}
+              <AiHologramSpotlight />
 
               <div className="lp-hero-ctas">
-                <a href="#ferramentas" className="lp-btn-primary">
-                  Ver Ferramentas Reais <ArrowRight size={16} />
-                </a>
-                <a href="#etapas" className="lp-btn-ghost">
-                  Todas as Etapas do Sistema
+                {publicPlanos.length > 0 ? (
+                  <a href="#planos" className="lp-btn-neon">
+                    <span>Ver Planos de Acesso</span>
+                    <span className="lp-circle-arrow" aria-hidden="true">
+                      <ArrowUpRight size={15} />
+                    </span>
+                  </a>
+                ) : (
+                  <a href="#ferramentas" className="lp-btn-neon">
+                    <span>Explorar Ferramentas</span>
+                    <span className="lp-circle-arrow" aria-hidden="true">
+                      <ArrowUpRight size={15} />
+                    </span>
+                  </a>
+                )}
+                <a href="#destaques" className="lp-btn-ghost">
+                  Ver Resultados Reais <ArrowRight size={15} />
                 </a>
               </div>
 
-              <div className="lp-stats-grid">
-                <div className="lp-stat-box">
+              <div className="lp-nexus-pillars">
+                <div className="lp-nexus-pillar">
                   <strong>500+</strong>
-                  <span>Modelos oficiais no catálogo</span>
+                  <span>Moldes oficiais</span>
                 </div>
-                <div className="lp-stat-box">
-                  <strong>1:1 Real</strong>
-                  <span>Plotagem pronta p/ gráfica e corte</span>
+                <span className="lp-nexus-plus" aria-hidden="true">+</span>
+                <div className="lp-nexus-pillar">
+                  <strong>1:1 REAL</strong>
+                  <span>Pronto p/ plotter</span>
                 </div>
-                <div className="lp-stat-box">
-                  <strong>3D + Vídeo</strong>
-                  <span>Cenários Dia/Noite, Fogos e Bojo</span>
+                <span className="lp-nexus-plus" aria-hidden="true">+</span>
+                <div className="lp-nexus-pillar">
+                  <strong>3D 360°</strong>
+                  <span>Bojo, Fitas &amp; Vídeo</span>
                 </div>
-                <div className="lp-stat-box">
-                  <strong>PWA App</strong>
-                  <span>Instalável no Android, iOS e PC</span>
+                <span className="lp-nexus-plus" aria-hidden="true">+</span>
+                <div className="lp-nexus-pillar">
+                  <strong>APP PWA</strong>
+                  <span>Android, iOS &amp; PC</span>
                 </div>
               </div>
             </div>
@@ -936,6 +940,7 @@ export function LoginPage() {
       <LandingShowcase
         publicPlanos={publicPlanos}
         publicProviders={publicProviders}
+        publicReviewsData={publicReviewsData}
         affiliateConfig={affiliateConfig}
         socialLinks={socialLinks}
         onGoRegister={() => goToAuth('register')}

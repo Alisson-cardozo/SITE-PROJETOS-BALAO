@@ -4,12 +4,14 @@ import { AppShell } from '../components/AppShell';
 import { SectionPlaceholder } from '../components/SectionPlaceholder';
 import { PushActivationCard } from '../components/PushActivationCard';
 import { ComunicadoPopupModal } from '../components/ComunicadoPopupModal';
+import { ReviewPromptModal } from '../components/ReviewPromptModal';
 import {
   accountNavItems,
   filterHiddenNavItems,
   flattenNavItems,
   isNavItemHidden,
   mainNavItems,
+  normalizePlanAbas,
   PLANO_ABA_GROUP_BY_NAV_ID,
   solicitarAcessoNavItem,
   type NavItem,
@@ -46,6 +48,7 @@ const ReduzirImagemPage = lazy(() => import('./ReduzirImagemPage').then((m) => (
 const SejaAfiliadoPage = lazy(() => import('./SejaAfiliadoPage').then((m) => ({ default: m.SejaAfiliadoPage })));
 const ClientNotificacoesPage = lazy(() => import('./ClientNotificacoesPage').then((m) => ({ default: m.ClientNotificacoesPage })));
 const SuportePage = lazy(() => import('./SuportePage').then((m) => ({ default: m.SuportePage })));
+const AvaliarSistemaPage = lazy(() => import('./AvaliarSistemaPage').then((m) => ({ default: m.AvaliarSistemaPage })));
 const UserSettingsPage = lazy(() => import('./UserSettingsPage').then((m) => ({ default: m.UserSettingsPage })));
 
 /** Ultima aba visitada (ver useState de activeId) -- so a aba em si, nao o
@@ -67,6 +70,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
   const [pendingComm, setPendingComm] = useState<Comunicado | null>(null);
   const [clientUnreadComunicados, setClientUnreadComunicados] = useState<number>(0);
+  const [showReviewPrompt, setShowReviewPrompt] = useState(false);
   const [adminUnreadNotifs, setAdminUnreadNotifs] = useState<number>(0);
   const [adminUnreadSupport, setAdminUnreadSupport] = useState<number>(0);
   const [supportAlertNotif, setSupportAlertNotif] = useState<Notificacao | null>(null);
@@ -90,6 +94,52 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     setPushCardVisible(false);
     setCornerFullySatisfied(true);
   }, []);
+
+  // Pop-up diario de avaliacao: aparece 1x por dia ate o cliente avaliar (nunca para admin)
+  useEffect(() => {
+    if (!token || !user || user.role === 'admin') {
+      setShowReviewPrompt(false);
+      return;
+    }
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const storageKey = `alisson_review_popup_day_${user.id}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === todayKey) {
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+    api
+      .getMySystemReview(token)
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.data) {
+          setShowReviewPrompt(true);
+        }
+      })
+      .catch(() => {});
+
+    const onSubmitted = () => setShowReviewPrompt(false);
+    window.addEventListener('user-review-submitted', onSubmitted);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('user-review-submitted', onSubmitted);
+    };
+  }, [token, user]);
+
+  const dismissReviewPromptToday = useCallback(() => {
+    setShowReviewPrompt(false);
+    if (!user) return;
+    try {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      window.localStorage.setItem(`alisson_review_popup_day_${user.id}`, todayKey);
+    } catch {
+      // ignore storage errors
+    }
+  }, [user]);
 
   // Ao logar, vincula automaticamente qualquer subscription push ja ativa no navegador ao user_id atual
   useEffect(() => {
@@ -227,7 +277,8 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
             item.id === 'prestador-servico' ||
             item.id === 'seja-afiliado' ||
             item.id === 'notificacoes' ||
-            item.id === 'suporte'
+            item.id === 'suporte' ||
+            item.id === 'avaliar-sistema'
         );
         const unlockedGroup = [solicitarAcessoNavItem, ...freeTabs];
         return [unlockedGroup, visibleAccountNavItems];
@@ -235,11 +286,12 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       // Com plano: mostra SO as abas que o plano do usuario libera (allowed_abas).
       // As que o plano nao inclui somem do menu (nao aparecem mais com cadeado).
       // Admin (allowed_abas === null) ve tudo.
+      const normalizedAllowed = user?.allowed_abas ? normalizePlanAbas(user.allowed_abas) : null;
       const keepByPlano = (id: string): boolean => {
-        if (!user || user.role === 'admin' || !user.allowed_abas) return true;
+        if (!user || user.role === 'admin' || !normalizedAllowed) return true;
         const group = PLANO_ABA_GROUP_BY_NAV_ID[id];
         if (!group) return true; // configuracoes etc — sempre visivel
-        return user.allowed_abas.includes(group);
+        return normalizedAllowed.includes(group);
       };
       const planoMainNavItems = visibleMainNavItems
         .filter((item) => (item.children ? true : keepByPlano(item.id)))
@@ -268,7 +320,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     if (!user || user.role === 'admin' || !user.allowed_abas) return false;
     const group = PLANO_ABA_GROUP_BY_NAV_ID[id];
     if (!group) return false;
-    return !user.allowed_abas.includes(group);
+    return !normalizePlanAbas(user.allowed_abas).includes(group);
   };
 
   // Lembra a ultima aba visitada -- atualizar a pagina (F5) tem que manter o
@@ -557,6 +609,8 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         />
       ) : activeId === 'suporte' ? (
         <SuportePage />
+      ) : activeId === 'avaliar-sistema' ? (
+        <AvaliarSistemaPage />
       ) : activeId === 'baixar-app' ? (
         <BaixarAppPage />
       ) : activeId === 'configuracoes' ? (
@@ -766,6 +820,18 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
           void handleCloseComunicado();
           setInitialCupomCode(codigo.trim().toUpperCase());
           setActiveId('solicitar-acesso');
+        }}
+      />
+    )}
+
+    {/* Pop-up diário de Avaliação do Sistema (1x por dia até o cliente avaliar; não sobrepõe comunicado) */}
+    {!pendingComm && showReviewPrompt && token && user.role !== 'admin' && activeId !== 'avaliar-sistema' && (
+      <ReviewPromptModal
+        token={token}
+        userName={user.name}
+        onDismissToday={dismissReviewPromptToday}
+        onSubmitted={() => {
+          setShowReviewPrompt(false);
         }}
       />
     )}

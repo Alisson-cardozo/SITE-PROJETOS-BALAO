@@ -23,11 +23,11 @@ import {
   Settings,
   Shapes,
   Share2,
+  Star,
   Ticket,
   Users,
   Wallet,
   Wind,
-  Wrench,
   Mail,
   type LucideIcon,
 } from 'lucide-react';
@@ -157,6 +157,12 @@ export const mainNavItems: NavItem[] = [
     icon: Headphones,
     description: 'Abra um chamado para tirar dúvidas, pedir ajuda em configurações ou enviar sugestões e melhorias.',
   },
+  {
+    id: 'avaliar-sistema',
+    label: 'Avaliar Sistema',
+    icon: Star,
+    description: 'Envie sua nota e opinião sobre o Alisson Projetos para aparecer no carrossel da página inicial.',
+  },
 ];
 
 export const accountNavItems: NavItem[] = [
@@ -201,9 +207,9 @@ export const adminNavItems: NavItem[] = [
   },
   {
     id: 'admin-plano',
-    label: 'Plano',
+    label: 'Planos',
     icon: Wallet,
-    description: 'Plano único, créditos e cobranças, pacotes, moldes sob encomenda e Mercado Pago.',
+    description: 'Planos de acesso (1 dia, 7 dias, mensal...), créditos, moldes sob encomenda e Mercado Pago.',
   },
   {
     id: 'admin-afiliados',
@@ -234,6 +240,12 @@ export const adminNavItems: NavItem[] = [
     label: 'Suporte (Chamados)',
     icon: Headphones,
     description: 'Fila de chamados dos clientes: responda e atualize para Em andamento ou Finalizado.',
+  },
+  {
+    id: 'admin-avaliacoes',
+    label: 'Avaliações',
+    icon: Star,
+    description: 'Veja as avaliações dos clientes e escolha quais aparecem no carrossel da Landing Page.',
   },
   {
     id: 'admin-armazenamento',
@@ -282,13 +294,13 @@ export const PLANO_ABA_GROUPS: PlanoAbaGroup[] = [
     id: 'moldes',
     label: 'Moldes',
     icon: Shapes,
-    description: 'Galeria de Moldes + Adicionar sua Tabela de Molde.',
+    description: 'Galeria de Moldes (+500 modelos) + Adicionar sua Tabela de Molde.',
   },
   {
     id: 'plotter-tacos',
     label: 'Plotar (Moldes Tacos)',
     icon: Printer,
-    description: 'Geração de gomos taqueados, cones, conferência 3D e PDF 1:1 para plotter.',
+    description: 'Geração de gomos taqueados, módulos M1–M20, cones, conferência 3D e PDF 1:1 para plotter.',
   },
   {
     id: 'plotter-riscado',
@@ -297,36 +309,101 @@ export const PLANO_ABA_GROUPS: PlanoAbaGroup[] = [
     description: 'Geração de leque real, leque reto (taqueado ou liso) e gomos separados 1:1.',
   },
   {
+    id: 'projetos-balao',
+    label: 'Projetos de Balão',
+    icon: Palette,
+    description: 'Estúdio de pintura por gomos, tacos/gomo, placas customizadas, prévia 3D HD e gerar molde.',
+  },
+  {
     id: 'bandeiras',
     label: 'Bandeiras (Tacos)',
     icon: Flag,
-    description: 'Modulo de bandeiras pixeladas por taco.',
+    description: 'Bandeiras em tacos de seda, divisória de placas com contorno e PDF dividido em até 8+ páginas.',
   },
   {
     id: 'painel-letreiros',
     label: 'Painel e Letreiros',
     icon: MonitorSmartphone,
-    description: 'Criacao de paineis e letreiros luminosos.',
+    description: 'Criação de painéis e letreiros luminosos (Quadrado ou Bolinha LED) + divisória de placas.',
   },
   {
     id: '3d-fotos',
     label: '3D e Fotos',
     icon: Box,
-    description: 'Modelos 3D, Cesto, Lanternagem acesa, Gaiolas e Pratos em escala real, foto HD e vídeo.',
+    description: 'Estúdio 3D completo com fitas no bojo, câmera Cheio/Silhueta, cenários, foto HD e vídeo.',
   },
   {
     id: 'reduzir-imagem',
     label: 'Reduzir Imagem HD',
     icon: ImageDown,
-    description: 'Diminuir o tamanho do arquivo de fotos em alta resolucao.',
+    description: 'Otimizar e reduzir peso de fotos em alta resolução antes de enviar para Bandeira ou 3D.',
   },
   {
-    id: 'acabamentos',
-    label: 'Acabamentos & Pipa e Art',
-    icon: Wrench,
-    description: 'Lanternagem de Bojo, Biscoito & Cesto de Golfier, Gaiolas e Pratos 3D e Pipa e Art 1:1.',
+    id: 'acabamento-lanternagem-bojo',
+    label: 'Lanternagem de Bojo',
+    icon: Hammer,
+    description: 'Grade guiada por gomo, contagem de lanternas por cor e visualização acesa no 3D.',
+  },
+  {
+    id: 'acabamento-biscoito-golfier',
+    label: 'Biscoito & Cesto de Golfier',
+    icon: Cookie,
+    description: 'Modelos de Golfier com Biscoito, Cesto (redondo, poligonal ou pontas agudas) e molde 1:1.',
+  },
+  {
+    id: 'gaiolas-pratos',
+    label: 'Gaiolas e Pratos',
+    icon: Hexagon,
+    description: 'Pratos e Gaiolas com chapéu em geométrico ou taqueado, prévia 3D e molde 1:1 c/ bainha.',
+  },
+  {
+    id: 'arte-pipa',
+    label: 'Pipa e Art',
+    icon: Wind,
+    description: 'Pipas, raias e peixinhos com armação regulável, URL vetorizada, molde 1:1 e forma MDF.',
   },
 ];
+
+const LEGACY_ACABAMENTOS_IDS = [
+  'acabamento-lanternagem-bojo',
+  'acabamento-biscoito-golfier',
+  'gaiolas-pratos',
+  'arte-pipa',
+] as const;
+
+const VALID_PLANO_ABA_SET = new Set(PLANO_ABA_GROUPS.map((g) => g.id));
+
+/**
+ * Normaliza a lista de abas retornada pela API de planos, expandindo o id
+ * legado "acabamentos" para as 4 ferramentas individuais e mantendo planos
+ * completos legados (que tinham todas as 8 chaves antigas) com todas as 12.
+ */
+export function normalizePlanAbas(abas: string[] | null | undefined): string[] {
+  if (!abas || abas.length === 0) {
+    return PLANO_ABA_GROUPS.map((g) => g.id);
+  }
+  const hasLegacyAll =
+    abas.includes('moldes') &&
+    abas.includes('plotter-tacos') &&
+    abas.includes('plotter-riscado') &&
+    abas.includes('bandeiras') &&
+    abas.includes('painel-letreiros') &&
+    abas.includes('3d-fotos') &&
+    abas.includes('reduzir-imagem') &&
+    abas.includes('acabamentos');
+  if (hasLegacyAll) {
+    return PLANO_ABA_GROUPS.map((g) => g.id);
+  }
+  const out = new Set<string>();
+  for (const id of abas) {
+    if (id === 'acabamentos') {
+      for (const sub of LEGACY_ACABAMENTOS_IDS) out.add(sub);
+    } else if (VALID_PLANO_ABA_SET.has(id)) {
+      out.add(id);
+    }
+  }
+  return [...out];
+}
 
 /** De qual grupo (PLANO_ABA_GROUPS) cada item SELECIONAVEL do menu depende —
  * usado pra saber se a aba atual esta bloqueada pelo plano do usuario (ver
@@ -337,14 +414,15 @@ export const PLANO_ABA_GROUP_BY_NAV_ID: Record<string, string> = {
   'moldes-tabela': 'moldes',
   'plotter-tacos': 'plotter-tacos',
   'plotter-riscado': 'plotter-riscado',
+  'projetos-balao': 'projetos-balao',
   bandeiras: 'bandeiras',
   'painel-letreiros': 'painel-letreiros',
   '3d-fotos': '3d-fotos',
   'reduzir-imagem': 'reduzir-imagem',
-  'acabamento-lanternagem-bojo': 'acabamentos',
-  'acabamento-biscoito-golfier': 'acabamentos',
-  'gaiolas-pratos': 'acabamentos',
-  'arte-pipa': 'acabamentos',
+  'acabamento-lanternagem-bojo': 'acabamento-lanternagem-bojo',
+  'acabamento-biscoito-golfier': 'acabamento-biscoito-golfier',
+  'gaiolas-pratos': 'gaiolas-pratos',
+  'arte-pipa': 'arte-pipa',
 };
 
 export function flattenNavItems(items: NavItem[]): NavItem[] {

@@ -301,9 +301,42 @@ async function applyCropAndContour(
   return outCanvas.toDataURL('image/png');
 }
 
+/**
+ * Le uma imagem selecionada do celular ou computador e retorna um dataURL
+ * redimensionado (max 1400 px) para manter a renderizacao e salvamento rapidos.
+ */
+export async function readImageFileAsDataUrl(file: File, maxDim = 1400): Promise<string> {
+  if (!file.type.startsWith('image/') && !/\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name)) {
+    throw new Error('Selecione um arquivo de imagem válido (PNG, JPG, WEBP ou GIF).');
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await decodeHtmlImage(objectUrl);
+    const natW = Math.max(1, img.naturalWidth || 1);
+    const natH = Math.max(1, img.naturalHeight || 1);
+    const scale = Math.min(1, maxDim / Math.max(natW, natH));
+    const w = Math.max(1, Math.round(natW * scale));
+    const h = Math.max(1, Math.round(natH * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Falha ao processar a imagem no navegador.');
+    ctx.drawImage(img, 0, 0, w, h);
+    const keepAlpha = file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/svg+xml';
+    return keepAlpha ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.92);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 async function fetchRawUrlDataUrl(sourceUrl: string, token?: string | null): Promise<string> {
   const cleanUrl = sourceUrl.trim();
-  if (!cleanUrl) throw new Error('Informe a URL da imagem.');
+  if (!cleanUrl) throw new Error('Informe a URL ou envie uma imagem do dispositivo.');
+  if (cleanUrl.startsWith('data:image/')) {
+    rawCache.set(cleanUrl, { status: 'ready', dataUrl: cleanUrl });
+    return cleanUrl;
+  }
   const existing = rawCache.get(cleanUrl);
   if (existing?.status === 'ready' && existing.dataUrl) return existing.dataUrl;
   if (existing?.promise) return existing.promise;

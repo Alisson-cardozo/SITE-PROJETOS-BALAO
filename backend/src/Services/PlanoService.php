@@ -20,12 +20,23 @@ final class PlanoService
         'moldes',
         'plotter-tacos',
         'plotter-riscado',
+        'projetos-balao',
         'bandeiras',
         'painel-letreiros',
         '3d-fotos',
         'reduzir-imagem',
-        'profissionais',
-        'acabamentos',
+        'acabamento-lanternagem-bojo',
+        'acabamento-biscoito-golfier',
+        'gaiolas-pratos',
+        'arte-pipa',
+    ];
+
+    /** Abas que antes ficavam agrupadas sob o id legado "acabamentos". */
+    private const LEGACY_ACABAMENTOS_ABAS = [
+        'acabamento-lanternagem-bojo',
+        'acabamento-biscoito-golfier',
+        'gaiolas-pratos',
+        'arte-pipa',
     ];
 
     /**
@@ -76,7 +87,21 @@ final class PlanoService
             return null;
         }
 
-        return array_values(array_filter($decoded, 'is_string'));
+        $expanded = [];
+        foreach ($decoded as $item) {
+            if (!is_string($item)) {
+                continue;
+            }
+            if ($item === 'acabamentos') {
+                foreach (self::LEGACY_ACABAMENTOS_ABAS as $sub) {
+                    $expanded[] = $sub;
+                }
+            } elseif (in_array($item, self::ALL_ABAS, true)) {
+                $expanded[] = $item;
+            }
+        }
+
+        return array_values(array_unique($expanded));
     }
 
     public function listAll(bool $includeInactive = false): array

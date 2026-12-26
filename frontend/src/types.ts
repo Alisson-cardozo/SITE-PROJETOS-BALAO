@@ -178,7 +178,7 @@ export interface PlanoPayload {
   nome: string;
   valor: number;
   dias_acesso: number;
-  abas: string[];
+  abas?: string[] | null;
   show_in_ranking: boolean;
   sales_override_count: number;
   carla_ia: boolean;
@@ -197,59 +197,6 @@ export interface Pagamento {
   metodo?: PagamentoMetodo;
   /** Numero de parcelas do cartao (Pix e sempre 1). */
   parcelas?: number;
-  qr_code: string | null;
-  qr_code_base64: string | null;
-  created_at: string;
-  paid_at: string | null;
-}
-
-/** "disponivel" -> "reservado" (Pix pendente de 1 comprador) -> "vendido"
- * (pago, nunca mais volta a ficar disponivel) -- ver LojaProdutoService. */
-export type LojaProdutoStatus = 'disponivel' | 'reservado' | 'vendido';
-
-/** Vitrine publica (/loja) -- nunca expoe link_arquivo nem quem reservou/comprou. */
-export interface LojaProdutoPublic {
-  id: number;
-  nome: string;
-  descricao: string;
-  valor: number;
-  imagens: string[];
-  status: LojaProdutoStatus;
-}
-
-/** Visao do admin (aba "Loja") -- inclui o link dos arquivos e quem comprou. */
-export interface LojaProdutoAdmin {
-  id: number;
-  nome: string;
-  descricao: string;
-  valor: number;
-  link_arquivo: string;
-  imagens: string[];
-  status: LojaProdutoStatus;
-  reservado_email: string | null;
-  reserva_expira_em: string | null;
-  comprador_email: string | null;
-  vendido_em: string | null;
-  created_by: string;
-  updated_by: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface LojaProdutoPayload {
-  nome: string;
-  descricao: string;
-  valor: number;
-  link_arquivo: string;
-}
-
-/** Pix da Loja -- mesmo formato de Pagamento, so que o produto e um item
- * unico (produto_id), nao um plano recorrente. */
-export interface LojaPagamento {
-  id: number;
-  produto_id: number;
-  valor: number;
-  status: PagamentoStatus;
   qr_code: string | null;
   qr_code_base64: string | null;
   created_at: string;
@@ -779,77 +726,6 @@ export interface SolicitacaoChaveConsulta {
   created_at?: string | null;
   paid_at?: string | null;
   entregue_at?: string | null;
-}
-
-export interface WhatsAppConversation {
-  id: number;
-  remote_jid: string;
-  contact_name: string | null;
-  phone: string | null;
-  last_message_preview: string | null;
-  last_message_at: string | null;
-  last_direction: 'in' | 'out' | null;
-  unread_count: number;
-  bot_paused?: boolean | number;
-  created_at: string;
-}
-
-export interface WhatsAppMessage {
-  id: number;
-  conversation_id: number;
-  wa_message_id: string | null;
-  direction: 'in' | 'out';
-  body: string | null;
-  status: string | null;
-  created_at: string;
-}
-
-export interface ChatbotFlowOption {
-  id: string;
-  label: string;
-  matchKeywords?: string;
-}
-
-export interface ChatbotFlowNodeData {
-  text: string;
-  options?: ChatbotFlowOption[];
-  /** So no de mensagem: espera esse tempo (segundos) mostrando "digitando..." antes de mandar. */
-  typingDelaySec?: number;
-}
-
-export type ChatbotFlowNodeType = 'message' | 'question' | 'end' | 'identify' | 'plans' | 'handoff';
-
-export interface ChatbotFlowNode {
-  id: string;
-  type: ChatbotFlowNodeType;
-  position: { x: number; y: number };
-  data: ChatbotFlowNodeData;
-}
-
-export interface ChatbotFlowEdge {
-  id: string;
-  source: string;
-  target: string;
-  sourceHandle?: string | null;
-  targetHandle?: string | null;
-}
-
-export interface ChatbotFlowGraph {
-  nodes: ChatbotFlowNode[];
-  edges: ChatbotFlowEdge[];
-}
-
-export interface ChatbotFlowSummary {
-  id: number;
-  name: string;
-  trigger_keyword: string | null;
-  is_active: boolean | number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ChatbotFlowDetail extends ChatbotFlowSummary {
-  flow: ChatbotFlowGraph;
 }
 
 export type ComunicadoAudienceType =
@@ -1717,5 +1593,51 @@ export interface AdminStorageOverview {
     tables: AdminStorageDbTableStat[];
     user_logos: AdminStorageUserLogoItem[];
     projects: AdminStorageDbProjectItem[];
+  };
+}
+
+export interface PublicSystemReview {
+  id: number;
+  display_name: string;
+  cidade_uf: string | null;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
+
+export interface PublicSystemReviewsData {
+  reviews: PublicSystemReview[];
+  stats: {
+    total_reviews: number;
+    total_approved: number;
+    average_rating: number;
+  };
+}
+
+export interface UserSystemReview {
+  id: number;
+  user_id: number;
+  display_name: string;
+  cidade_uf: string | null;
+  rating: number;
+  comment: string;
+  show_on_landing: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminSystemReview extends UserSystemReview {
+  user_name: string;
+  user_email: string;
+  plano_nome: string | null;
+}
+
+export interface AdminSystemReviewsData {
+  reviews: AdminSystemReview[];
+  stats: {
+    total: number;
+    approved: number;
+    pending: number;
+    average_rating: number;
   };
 }

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Briefcase,
   Check,
   CreditCard,
@@ -16,7 +15,7 @@ import {
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { numericFieldProps } from '../lib/numericInput';
-import { PLANO_ABA_GROUPS } from '../config/userNavigation';
+import { PLANO_ABA_GROUPS, normalizePlanAbas } from '../config/userNavigation';
 import { AdminSolicitacaoMoldePage } from './AdminSolicitacaoMoldePage';
 import { DEFAULT_CREDIT_RULES, type CreditRuleKey, type CreditRules, type Plano, type ServiceProviderProfile } from '../types';
 import { SERVICE_TYPE_LABELS } from '../components/ServiceProvidersList';
@@ -162,7 +161,7 @@ export function AdminPlanoPage() {
     }
   };
 
-  // --- Plano Único ---
+  // --- Planos de Acesso (Múltiplos Planos: diária, semanal, mensal, etc.) ---
   const [planos, setPlanos] = useState<Plano[]>([]);
   const [loadingPlanos, setLoadingPlanos] = useState(true);
   const [planosError, setPlanosError] = useState<string | null>(null);
@@ -170,14 +169,30 @@ export function AdminPlanoPage() {
   const [busyPlanoId, setBusyPlanoId] = useState<number | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [formNome, setFormNome] = useState('Acesso Completo');
+  const [formNome, setFormNome] = useState('');
   const [formValor, setFormValor] = useState('');
   const [formDias, setFormDias] = useState(30);
   const [formAtivo, setFormAtivo] = useState(true);
   const [formAbas, setFormAbas] = useState<Set<string>>(new Set(ALL_ABA_IDS));
-  const [formCarlaIa, setFormCarlaIa] = useState(false);
+  const [formCarlaIa, setFormCarlaIa] = useState(true);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [savingPlano, setSavingPlano] = useState(false);
+
+  const startNewPlano = useCallback(
+    (preset?: { nome: string; valor: string; dias: number; carlaIa?: boolean }) => {
+      setEditingId(null);
+      setFormNome(preset?.nome ?? '');
+      setFormValor(preset?.valor ?? '');
+      setFormDias(preset?.dias ?? 1);
+      setFormAtivo(true);
+      setFormAbas(new Set(ALL_ABA_IDS));
+      setFormCarlaIa(preset?.carlaIa ?? true);
+      setFormErrors({});
+      setPlanoSuccess(null);
+      setPlanosError(null);
+    },
+    []
+  );
 
   const hydratePlanoForm = useCallback((plano: Plano) => {
     setEditingId(plano.id);
@@ -185,37 +200,42 @@ export function AdminPlanoPage() {
     setFormValor(String(plano.valor));
     setFormDias(plano.dias_acesso);
     setFormAtivo(plano.ativo);
-    setFormAbas(new Set(plano.abas));
+    setFormAbas(new Set(normalizePlanAbas(plano.abas)));
     setFormCarlaIa(plano.carla_ia ?? false);
     setFormErrors({});
+    setPlanoSuccess(null);
   }, []);
 
-  const loadPlanos = useCallback(async () => {
+  const loadPlanos = useCallback(async (selectId?: number | null) => {
     if (!token) return;
     setLoadingPlanos(true);
     setPlanosError(null);
     try {
       const response = await api.adminListPlanos(token);
-      const list = response.data;
+      const list = [...response.data].sort((a, b) => a.dias_acesso - b.dias_acesso || a.valor - b.valor);
       setPlanos(list);
+      if (selectId === null) {
+        return;
+      }
+      if (typeof selectId === 'number') {
+        const found = list.find((p) => p.id === selectId);
+        if (found) {
+          hydratePlanoForm(found);
+          return;
+        }
+      }
       if (list.length > 0) {
         const preferred = list.find((p) => p.ativo) ?? list[0];
         hydratePlanoForm(preferred);
       } else {
-        setEditingId(null);
-        setFormNome('Acesso Completo');
-        setFormValor('');
-        setFormDias(30);
-        setFormAtivo(true);
-        setFormAbas(new Set(ALL_ABA_IDS));
-        setFormCarlaIa(false);
+        startNewPlano({ nome: 'Acesso Completo 30 Dias', valor: '64.99', dias: 30, carlaIa: true });
       }
     } catch (err) {
       setPlanosError(err instanceof ApiError ? err.message : 'Não foi possível carregar os planos.');
     } finally {
       setLoadingPlanos(false);
     }
-  }, [token, hydratePlanoForm]);
+  }, [token, hydratePlanoForm, startNewPlano]);
 
   useEffect(() => {
     void loadPlanos();
@@ -249,11 +269,12 @@ export function AdminPlanoPage() {
     setSavingPlano(true);
     setFormErrors({});
     try {
+      const allSelected = ALL_ABA_IDS.every((id) => formAbas.has(id));
       const payload = {
         nome,
         valor: round2(valor),
         dias_acesso: formDias,
-        abas: [...formAbas],
+        ...(allSelected ? {} : { abas: [...formAbas] }),
         show_in_ranking: false,
         sales_override_count: 0,
         carla_ia: formCarlaIa,
@@ -268,9 +289,10 @@ export function AdminPlanoPage() {
       if (savedId !== null) {
         await api.adminSetPlanoAtivo(savedId, formAtivo, token);
       }
-      await loadPlanos();
-      setPlanoSuccess('Plano salvo com sucesso!');
-      setTimeout(() => setPlanoSuccess(null), 3000);
+      const wasCreating = editingId === null;
+      await loadPlanos(savedId ?? undefined);
+      setPlanoSuccess(wasCreating ? `Plano "${nome}" criado com sucesso!` : `Plano "${nome}" atualizado com sucesso!`);
+      setTimeout(() => setPlanoSuccess(null), 3500);
     } catch (err) {
       setFormErrors({ nome: err instanceof ApiError ? err.message : 'Não foi possível salvar o plano.' });
     } finally {
@@ -492,10 +514,10 @@ export function AdminPlanoPage() {
     <div className="bandeira-workspace">
       <div className="admin-plano-shell">
         <div className="bandeira-panel-header" style={{ marginBottom: 0 }}>
-          <h2>Plano, Créditos &amp; Encomendas</h2>
+          <h2>Planos, Créditos &amp; Encomendas</h2>
           <p>
-            Configure o plano único do sistema, defina o que consome créditos, gerencie pacotes, moldes sob encomenda e
-            Mercado Pago.
+            Crie quantos planos de acesso quiser (1 dia, 7 dias, 30 dias, 90 dias...), defina valores e abas liberadas,
+            gerencie créditos, moldes sob encomenda e Mercado Pago.
           </p>
         </div>
 
@@ -509,7 +531,7 @@ export function AdminPlanoPage() {
             onClick={() => setActiveTab('plano')}
           >
             <Wallet size={16} />
-            Plano Único
+            Planos ({planos.length})
           </button>
           <button
             type="button"
@@ -553,89 +575,13 @@ export function AdminPlanoPage() {
           </button>
         </div>
 
-        {/* SUB-ABA 1: PLANO ÚNICO */}
+        {/* SUB-ABA 1: PLANOS DE ACESSO (MÚLTIPLOS PLANOS) */}
         {activeTab === 'plano' && (
           <>
             {planosError ? <p className="mold-import-error" style={{ margin: 0 }}>{planosError}</p> : null}
             {planoSuccess ? <p className="mold-form-success" style={{ margin: 0 }}>{planoSuccess}</p> : null}
 
-            {/* Lista de limpeza caso ainda exista mais de 1 plano (ex: planos antigos de teste) */}
-            {planos.length > 1 && (
-              <div
-                className="admin-section-card"
-                style={{
-                  borderColor: 'rgba(245, 158, 11, 0.45)',
-                  background: 'rgba(245, 158, 11, 0.06)',
-                }}
-              >
-                <h3 style={{ color: '#fbbf24' }}>
-                  <AlertTriangle size={18} /> Existem {planos.length} planos cadastrados — deixe apenas 1 plano
-                </h3>
-                <p className="bandeira-size-hint" style={{ margin: 0 }}>
-                  Você pode excluir os planos antigos ou de teste abaixo (o histórico de pagamentos dos clientes será
-                  preservado normalmente).
-                </p>
-                <div className="table-scroll">
-                  <table className="rifa-compradores-table">
-                    <thead>
-                      <tr>
-                        <th>Nome</th>
-                        <th>Valor</th>
-                        <th>Dias</th>
-                        <th>Status</th>
-                        <th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {planos.map((plano) => (
-                        <tr key={plano.id}>
-                          <td>
-                            <strong>{plano.nome}</strong>
-                            {editingId === plano.id && (
-                              <span style={{ marginLeft: 8, fontSize: 11, color: '#38bdf8' }}>(editando)</span>
-                            )}
-                          </td>
-                          <td>{formatMoeda(plano.valor)}</td>
-                          <td>{plano.dias_acesso} dias</td>
-                          <td>{plano.ativo ? 'Ativo' : 'Inativo'}</td>
-                          <td className="rifa-compradores-actions">
-                            <button
-                              type="button"
-                              className="mold-secondary-button"
-                              onClick={() => hydratePlanoForm(plano)}
-                            >
-                              <Pencil size={14} /> Selecionar
-                            </button>
-                            <button
-                              type="button"
-                              className="mold-secondary-button"
-                              onClick={() => void handleToggleAtivo(plano)}
-                              disabled={busyPlanoId === plano.id}
-                            >
-                              {plano.ativo ? 'Desativar' : 'Ativar'}
-                            </button>
-                            <button
-                              type="button"
-                              className="mold-secondary-button rifa-recusar-button"
-                              onClick={() => void handleDelete(plano)}
-                              disabled={busyPlanoId === plano.id}
-                            >
-                              {busyPlanoId === plano.id ? (
-                                <Loader2 size={14} className="mold-import-spinner" />
-                              ) : (
-                                <Trash2 size={14} />
-                              )}
-                              Excluir
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
+            {/* Lista de todos os planos cadastrados */}
             <div className="admin-section-card">
               <div
                 style={{
@@ -648,28 +594,247 @@ export function AdminPlanoPage() {
               >
                 <div>
                   <h3>
-                    <Wallet size={18} color="#38bdf8" />
-                    {editingId !== null ? 'Plano Único do Sistema' : 'Configurar Plano Único do Sistema'}
+                    <Wallet size={18} color="#38bdf8" /> Planos de Acesso Cadastrados ({planos.length})
                   </h3>
                   <p className="bandeira-size-hint" style={{ margin: '4px 0 0' }}>
-                    É esse plano único com um valor só que o cliente vê ao clicar em &quot;Solicitar Acesso&quot;.
+                    Crie vários planos com diferentes durações e preços (ex.: 1 dia por R$ 10,00, 7 dias, 30 dias...).
+                    Todos os planos <strong>Ativos</strong> aparecem automaticamente na Landing Page e em &quot;Solicitar Acesso&quot;.
                   </p>
                 </div>
-                {currentEditingPlano && (
-                  <button
-                    type="button"
-                    className="mold-secondary-button rifa-recusar-button"
-                    onClick={() => void handleDelete(currentEditingPlano)}
-                    disabled={busyPlanoId === currentEditingPlano.id}
-                  >
-                    {busyPlanoId === currentEditingPlano.id ? (
-                      <Loader2 size={14} className="mold-import-spinner" />
+                <button
+                  type="button"
+                  className="mold-save-button"
+                  onClick={() => startNewPlano({ nome: 'Passe 1 Dia', valor: '10.00', dias: 1, carlaIa: true })}
+                >
+                  <Plus size={16} /> Novo Plano
+                </button>
+              </div>
+
+              {loadingPlanos ? (
+                <p className="bandeira-size-hint">
+                  <Loader2 size={14} className="mold-import-spinner" /> Carregando planos...
+                </p>
+              ) : planos.length === 0 ? (
+                <p className="bandeira-size-hint" style={{ margin: 0 }}>
+                  Nenhum plano cadastrado ainda. Use o formulário abaixo para criar o primeiro plano.
+                </p>
+              ) : (
+                <div className="table-scroll">
+                  <table className="rifa-compradores-table">
+                    <thead>
+                      <tr>
+                        <th>Nome do plano</th>
+                        <th>Duração</th>
+                        <th>Valor</th>
+                        <th>Abas / IA</th>
+                        <th>Status</th>
+                        <th>Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {planos.map((plano) => {
+                        const perDay = plano.dias_acesso > 0 ? plano.valor / plano.dias_acesso : plano.valor;
+                        return (
+                          <tr
+                            key={plano.id}
+                            style={
+                              editingId === plano.id
+                                ? { background: 'rgba(56, 189, 248, 0.08)' }
+                                : undefined
+                            }
+                          >
+                            <td>
+                              <strong>{plano.nome}</strong>
+                              {editingId === plano.id && (
+                                <span
+                                  style={{
+                                    marginLeft: 8,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    color: '#38bdf8',
+                                    background: 'rgba(56,189,248,0.14)',
+                                    padding: '2px 7px',
+                                    borderRadius: 999,
+                                  }}
+                                >
+                                  Editando
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <strong>{plano.dias_acesso === 1 ? '1 dia' : `${plano.dias_acesso} dias`}</strong>
+                            </td>
+                            <td>
+                              <strong>{formatMoeda(plano.valor)}</strong>
+                              {plano.dias_acesso > 1 && (
+                                <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                                  {formatMoeda(perDay)}/dia
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <span style={{ fontSize: 12, color: '#cbd5e1' }}>
+                                {(() => {
+                                  const norm = normalizePlanAbas(plano.abas);
+                                  return norm.length >= ALL_ABA_IDS.length
+                                    ? `Todas (${ALL_ABA_IDS.length})`
+                                    : `${norm.length} aba(s)`;
+                                })()}
+                              </span>
+                              {plano.carla_ia && (
+                                <span
+                                  style={{
+                                    marginLeft: 6,
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    color: '#d8b4fe',
+                                    background: 'rgba(168,85,247,0.18)',
+                                    padding: '2px 6px',
+                                    borderRadius: 999,
+                                  }}
+                                >
+                                  + IA Carla
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <span
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  padding: '3px 8px',
+                                  borderRadius: 999,
+                                  background: plano.ativo ? 'rgba(34,197,94,0.15)' : 'rgba(148,163,184,0.14)',
+                                  color: plano.ativo ? '#4ade80' : '#94a3b8',
+                                }}
+                              >
+                                {plano.ativo ? 'Ativo' : 'Inativo'}
+                              </span>
+                            </td>
+                            <td className="rifa-compradores-actions">
+                              <button
+                                type="button"
+                                className="mold-secondary-button"
+                                onClick={() => hydratePlanoForm(plano)}
+                              >
+                                <Pencil size={14} /> Editar
+                              </button>
+                              <button
+                                type="button"
+                                className="mold-secondary-button"
+                                onClick={() => void handleToggleAtivo(plano)}
+                                disabled={busyPlanoId === plano.id}
+                              >
+                                {plano.ativo ? 'Desativar' : 'Ativar'}
+                              </button>
+                              <button
+                                type="button"
+                                className="mold-secondary-button rifa-recusar-button"
+                                onClick={() => void handleDelete(plano)}
+                                disabled={busyPlanoId === plano.id}
+                              >
+                                {busyPlanoId === plano.id ? (
+                                  <Loader2 size={14} className="mold-import-spinner" />
+                                ) : (
+                                  <Trash2 size={14} />
+                                )}
+                                Excluir
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Formulário de Criação / Edição */}
+            <div className="admin-section-card">
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <h3>
+                    {editingId !== null ? (
+                      <>
+                        <Pencil size={17} color="#38bdf8" /> Editando plano: {currentEditingPlano?.nome ?? ''}
+                      </>
                     ) : (
-                      <Trash2 size={14} />
+                      <>
+                        <Plus size={18} color="#34d399" /> Criar Novo Plano de Acesso
+                      </>
                     )}
-                    Excluir este plano
-                  </button>
-                )}
+                  </h3>
+                  <p className="bandeira-size-hint" style={{ margin: '4px 0 0' }}>
+                    Defina o nome, valor, quantidade de dias (a partir de 1 dia) e quais ferramentas este plano libera.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {editingId !== null && (
+                    <button
+                      type="button"
+                      className="mold-secondary-button"
+                      onClick={() => startNewPlano({ nome: '', valor: '', dias: 1, carlaIa: true })}
+                    >
+                      <Plus size={14} /> Criar outro plano
+                    </button>
+                  )}
+                  {currentEditingPlano && (
+                    <button
+                      type="button"
+                      className="mold-secondary-button rifa-recusar-button"
+                      onClick={() => void handleDelete(currentEditingPlano)}
+                      disabled={busyPlanoId === currentEditingPlano.id}
+                    >
+                      {busyPlanoId === currentEditingPlano.id ? (
+                        <Loader2 size={14} className="mold-import-spinner" />
+                      ) : (
+                        <Trash2 size={14} />
+                      )}
+                      Excluir este plano
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Atalhos rápidos de duração/preço */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <span style={{ fontSize: 12, color: '#94a3b8', fontWeight: 600 }}>
+                  Modelos rápidos (clique para preencher e ajuste como quiser):
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  {[
+                    { label: '1 dia · R$ 10,00', nome: 'Passe 1 Dia', valor: '10.00', dias: 1 },
+                    { label: '3 dias · R$ 20,00', nome: 'Passe 3 Dias', valor: '20.00', dias: 3 },
+                    { label: '7 dias · R$ 30,00', nome: 'Semanal (7 dias)', valor: '30.00', dias: 7 },
+                    { label: '15 dias · R$ 45,00', nome: 'Quinzenal (15 dias)', valor: '45.00', dias: 15 },
+                    { label: '30 dias · R$ 64,99', nome: 'Mensal Completo', valor: '64.99', dias: 30 },
+                    { label: '90 dias · R$ 169,90', nome: 'Trimestral (90 dias)', valor: '169.90', dias: 90 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      className="mold-secondary-button"
+                      style={{ fontSize: 12, padding: '6px 10px' }}
+                      onClick={() => {
+                        setFormNome(preset.nome);
+                        setFormValor(preset.valor);
+                        setFormDias(preset.dias);
+                        setFormErrors({});
+                      }}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {loadingPlanos ? (
@@ -685,27 +850,27 @@ export function AdminPlanoPage() {
                         type="text"
                         value={formNome}
                         onChange={(e) => setFormNome(e.target.value)}
-                        placeholder="Ex: Acesso Completo Mensal"
+                        placeholder="Ex: Passe 1 Dia, Semanal, Mensal Completo..."
                       />
                       {formErrors.nome ? <small className="auth-error">{formErrors.nome}</small> : null}
                     </label>
 
                     <label className="auth-field">
-                      <span>Valor único (R$)</span>
+                      <span>Valor (R$)</span>
                       <input
                         type="number"
                         min={0}
                         step="0.01"
                         value={formValor}
                         onChange={(e) => setFormValor(e.target.value)}
-                        placeholder="Ex: 49.90"
+                        placeholder="Ex: 10.00"
                       />
                       {formErrors.valor ? <small className="auth-error">{formErrors.valor}</small> : null}
                     </label>
 
                     <label className="auth-field">
-                      <span>Dias de acesso</span>
-                      <input type="number" min={1} {...numericFieldProps(formDias, setFormDias, 1)} placeholder="Ex: 30" />
+                      <span>Dias de acesso (1 a 3650)</span>
+                      <input type="number" min={1} max={3650} {...numericFieldProps(formDias, setFormDias, 1)} placeholder="Ex: 1" />
                       {formErrors.dias_acesso ? <small className="auth-error">{formErrors.dias_acesso}</small> : null}
                     </label>
                   </div>
@@ -717,7 +882,7 @@ export function AdminPlanoPage() {
                         checked={formAtivo}
                         onChange={(e) => setFormAtivo(e.target.checked)}
                       />
-                      <span>Plano ativo (visível para novos pagamentos)</span>
+                      <span>Plano ativo (visível na Landing Page e para novos pagamentos)</span>
                     </label>
 
                     <label className="rifa-checkbox-row" style={{ margin: 0 }}>
@@ -730,11 +895,40 @@ export function AdminPlanoPage() {
                     </label>
                   </div>
 
-                  <div className="auth-field" style={{ marginTop: 4 }}>
-                    <span>Abas liberadas no plano</span>
-                    <small className="bandeira-size-hint">
-                      Marque todas as ferramentas que fazem parte da assinatura.
-                    </small>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      marginTop: 4,
+                    }}
+                  >
+                    <div className="auth-field" style={{ margin: 0 }}>
+                      <span>Abas liberadas no plano ({formAbas.size}/{ALL_ABA_IDS.length})</span>
+                      <small className="bandeira-size-hint">
+                        Marque todas as ferramentas que fazem parte deste plano.
+                      </small>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="mold-secondary-button"
+                        style={{ fontSize: 12, padding: '5px 10px' }}
+                        onClick={() => setFormAbas(new Set(ALL_ABA_IDS))}
+                      >
+                        Marcar todas
+                      </button>
+                      <button
+                        type="button"
+                        className="mold-secondary-button"
+                        style={{ fontSize: 12, padding: '5px 10px' }}
+                        onClick={() => setFormAbas(new Set())}
+                      >
+                        Desmarcar todas
+                      </button>
+                    </div>
                   </div>
                   <div className="admin-tabs-list">
                     {PLANO_ABA_GROUPS.map((group) => {
@@ -775,7 +969,7 @@ export function AdminPlanoPage() {
                       disabled={savingPlano}
                     >
                       {savingPlano ? <Loader2 size={16} className="mold-import-spinner" /> : <Check size={16} />}
-                      {editingId !== null ? 'Salvar alterações do plano' : 'Criar plano único'}
+                      {editingId !== null ? 'Salvar alterações do plano' : 'Criar novo plano'}
                     </button>
                   </div>
                 </>

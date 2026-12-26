@@ -3,7 +3,7 @@ import { Check, Copy, CreditCard, Loader2, QrCode } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { MercadoPagoCardForm } from '../components/MercadoPagoCardForm';
-import { PLANO_ABA_GROUPS } from '../config/userNavigation';
+import { PLANO_ABA_GROUPS, normalizePlanAbas } from '../config/userNavigation';
 import type { Pagamento, PlanoPublic, SystemSettings, UserStatus } from '../types';
 
 const POLL_INTERVAL_MS = 3500;
@@ -48,13 +48,10 @@ export function SolicitarAcessoPage({
   const [cupomError, setCupomError] = useState<string | null>(null);
   const [cupomBusy, setCupomBusy] = useState(false);
 
-  /** Ordem dos cards: o plano com a Assistente-IA Carla SEMPRE primeiro, depois
-   * do maior valor para o menor. */
+  /** Ordem dos cards: do menor prazo para o maior (ex.: 1 dia -> 7 dias -> 30 dias), facilitando comparar opções. */
   const planosOrdenados = [...planos].sort((a, b) => {
-    const ca = a.carla_ia ? 1 : 0;
-    const cb = b.carla_ia ? 1 : 0;
-    if (ca !== cb) return cb - ca;
-    return b.valor - a.valor;
+    if (a.dias_acesso !== b.dias_acesso) return a.dias_acesso - b.dias_acesso;
+    return a.valor - b.valor;
   });
 
   /** Valor final do plano com o cupom (ou o valor cheio se o cupom não vale). */
@@ -424,19 +421,26 @@ export function SolicitarAcessoPage({
                   {cupomAplicado && !cupomValePlano(plano) ? (
                     <p className="bandeira-size-hint" style={{ color: '#ecc94b' }}>Cupom não vale para este plano</p>
                   ) : null}
-                  <p className="bandeira-size-hint">{plano.dias_acesso} dias de acesso</p>
+                  <p className="bandeira-size-hint">
+                    {plano.dias_acesso === 1 ? '1 dia de acesso' : `${plano.dias_acesso} dias de acesso`}
+                    {plano.dias_acesso > 1
+                      ? ` · ${formatMoeda(valorPlano(plano) / plano.dias_acesso)}/dia`
+                      : ' · ideal para testar ou projeto rápido'}
+                  </p>
                   <ul className="solicitar-acesso-abas-list">
-                    {PLANO_ABA_GROUPS.filter((g) => plano.abas.includes(g.id)).map((g) => {
-                      const isHidden = systemSettings?.hidden_nav_items.includes(g.id) ?? false;
-                      const aviso = isHidden ? systemSettings?.nav_item_labels[g.id] : undefined;
-                      return (
-                        <li key={g.id}>
-                          {g.label}
-                          {aviso ? <em className="solicitar-acesso-aba-aviso">{aviso}</em> : null}
-                        </li>
-                      );
-                    })}
-                    <li>Projetos de Balão (Estúdio de Tacos + Prévia 3D ao Vivo)</li>
+                    {(() => {
+                      const normAbas = normalizePlanAbas(plano.abas);
+                      return PLANO_ABA_GROUPS.filter((g) => normAbas.includes(g.id)).map((g) => {
+                        const isHidden = systemSettings?.hidden_nav_items.includes(g.id) ?? false;
+                        const aviso = isHidden ? systemSettings?.nav_item_labels[g.id] : undefined;
+                        return (
+                          <li key={g.id}>
+                            {g.label}
+                            {aviso ? <em className="solicitar-acesso-aba-aviso">{aviso}</em> : null}
+                          </li>
+                        );
+                      });
+                    })()}
                   </ul>
                   <div className="solicitar-acesso-actions">
                     <button
