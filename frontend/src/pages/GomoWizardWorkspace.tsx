@@ -5,20 +5,28 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
+  Eraser,
+  FlipHorizontal2,
+  Hand,
   ImagePlus,
   Layers,
   Lock,
   Loader2,
+  Magnet,
   Mail,
   Maximize2,
+  MousePointer2,
   Palette,
   PenTool,
   Plus,
   Printer,
+  Redo2,
   RotateCcw,
   Save,
-  Sparkles,
+  Scissors,
+  Spline,
   Trash2,
+  Undo2,
   Unlock,
   X,
   ZoomIn,
@@ -40,6 +48,32 @@ import type { ServiceProviderProfile } from '../types';
 import type { WarpGrid } from '../lib/warpGrid';
 import { api, ApiError, sendPlotterEmail } from '../lib/api';
 import { trackUsageDownload } from '../lib/pdfExport';
+import {
+  clearLequeDraft,
+  loadDraftConeImages,
+  loadDraftImage,
+  loadLequeDraftIdb,
+  loadLequeDraftSync,
+  makeLequeDraftKey,
+  saveDraftConeImages,
+  saveDraftImage,
+  saveLequeDraftSync,
+  type ConeArtworkSliceMeta,
+  type LequeDraftSnapshot,
+} from '../lib/lequeAutoSave';
+import {
+  applyDeleteNodeWithMirror,
+  CAD_COLOR_PRESETS,
+  createDefaultLequeCadConfig,
+  findSymmetricMirrorCurve,
+  importVectorPathsAsCadCurves,
+  resolvePortugueseColorName,
+  type LequeCadConfig,
+  type LequeCadCurve,
+  type LequeCadTool,
+  type LequeConeSeamSide,
+  type LequeSeamSide,
+} from '../lib/lequeCadEngine';
 import {
   buildLeque3DTextureCanvas,
   buildLequeLayout,
@@ -245,13 +279,23 @@ export function GomoWizardWorkspace({
   const isLeque = initialConfig.mode === 'leque';
   const isLequeLiso = isLeque && Boolean(initialConfig.initialSmooth);
   const activeSteps = isLequeLiso ? LEQUE_LISO_STEPS : isLeque ? LEQUE_STEPS : GOMO_STEPS;
-  const [step, setStep] = useState<WizardStep>(() => initialConfig.initialStep || 'measures');
+  const draftStorageKey = useMemo(
+    () => makeLequeDraftKey(initialConfig.mold.key, isLeque ? 'leque' : 'gomo', isLequeLiso),
+    [initialConfig.mold.key, isLeque, isLequeLiso]
+  );
+  const savedDraft = useMemo(() => loadLequeDraftSync(draftStorageKey), [draftStorageKey]);
+
+  const [step, setStep] = useState<WizardStep>(() => {
+    const restored = savedDraft?.step as WizardStep | undefined;
+    if (restored && activeSteps.some((s) => s.id === restored)) return restored;
+    return initialConfig.initialStep || 'measures';
+  });
 
   // Step 1: Measures
-  const [projectName, setProjectName] = useState(initialConfig.projectName || initialConfig.mold.name);
-  const [gomos, setGomos] = useState<number>(initialConfig.gomos || 40);
-  const [bainhaLateralCm, setBainhaLateralCm] = useState<number>(initialConfig.bainhaLateralCm ?? 1);
-  const [comprimentoRealCm, setComprimentoRealCm] = useState<number>(initialConfig.comprimentoRealCm || 1000);
+  const [projectName, setProjectName] = useState(savedDraft?.projectName || initialConfig.projectName || initialConfig.mold.name);
+  const [gomos, setGomos] = useState<number>(savedDraft?.gomos || initialConfig.gomos || 40);
+  const [bainhaLateralCm, setBainhaLateralCm] = useState<number>(savedDraft?.bainhaLateralCm ?? initialConfig.bainhaLateralCm ?? 1);
+  const [comprimentoRealCm, setComprimentoRealCm] = useState<number>(savedDraft?.comprimentoRealCm || initialConfig.comprimentoRealCm || 1000);
 
   // Step 2: Diagnostic
   const [showDiagWarnings, setShowDiagWarnings] = useState(true);
@@ -270,9 +314,15 @@ export function GomoWizardWorkspace({
   const lequeCanvasRef = useRef<LequeCanvasHandle | null>(null);
 
   // Leque-specific settings (Step 4 Leque & Step 5 Impressão do Leque)
-  const [fanType, setFanType] = useState<FanType>('real');
-  const [partsPerCone, setPartsPerCone] = useState<number>(1);
-  const [fanPrintMode, setFanPrintMode] = useState<FanPrintMode>('sheet');
+  const [fanType, setFanType] = useState<FanType>(savedDraft?.fanType ?? 'real');
+  const [partsPerCone, setPartsPerCone] = useState<number>(savedDraft?.partsPerCone ?? 1);
+  const [fanPrintMode, setFanPrintMode] = useState<FanPrintMode>(savedDraft?.fanPrintMode ?? 'sheet');
+  const [fanPrintArtStyle, setFanPrintArtStyle] = useState<'color' | 'outline' | 'risk_seams'>(
+    savedDraft?.fanPrintArtStyle ?? 'color'
+  );
+  const [fanPrintIncludeDrawingSeams, setFanPrintIncludeDrawingSeams] = useState<boolean>(
+    savedDraft?.fanPrintIncludeDrawingSeams ?? true
+  );
   const [fanPaper, setFanPaper] = useState<FanPaperPreset>('A1');
   const [fanCustomW, setFanCustomW] = useState<number>(60);
   const [fanCustomH, setFanCustomH] = useState<number>(90);
@@ -280,42 +330,298 @@ export function GomoWizardWorkspace({
   const [fanGapCm, setFanGapCm] = useState<number>(0.8);
   const [fanRealGapCm, setFanRealGapCm] = useState<number>(2.0);
   const [fanArtworkSrc, setFanArtworkSrc] = useState<string | null>(null);
-  const [fanArtworkFitMode, setFanArtworkFitMode] = useState<'rect' | 'ready_fan' | 'ready_fan_cones'>('rect');
+  const lastAutoImportSigRef = useRef<string>('');
+  const [fanArtworkFitMode, setFanArtworkFitMode] = useState<'rect' | 'ready_fan' | 'ready_fan_cones'>(
+    savedDraft?.fanArtworkFitMode ?? 'rect'
+  );
   const [fanConeArtworks, setFanConeArtworks] = useState<Record<number, ConeArtworkSlice>>({});
   const [activeArtworkConeIdx, setActiveArtworkConeIdx] = useState<number>(0);
   const [artworkSessionAuthorized, setArtworkSessionAuthorized] = useState<boolean>(false);
-  const [fanArtworkGores, setFanArtworkGores] = useState<number>(() => Math.min(6, initialConfig.gomos || 6));
-  const [fanArtworkScaleX, setFanArtworkScaleX] = useState<number>(100);
-  const [fanArtworkScaleY, setFanArtworkScaleY] = useState<number>(100);
-  const [fanArtworkOffsetX, setFanArtworkOffsetX] = useState<number>(0);
-  const [fanArtworkOffsetY, setFanArtworkOffsetY] = useState<number>(0);
-  const [fanArtworkRepeat, setFanArtworkRepeat] = useState<boolean>(false);
-  const [fanShowOnlyArtworkGores, setFanShowOnlyArtworkGores] = useState<boolean>(true);
+  const [fanArtworkGores, setFanArtworkGores] = useState<number>(
+    () => savedDraft?.fanArtworkGores ?? Math.min(6, initialConfig.gomos || 6)
+  );
+  const [fanArtworkScaleX, setFanArtworkScaleX] = useState<number>(savedDraft?.fanArtworkScaleX ?? 100);
+  const [fanArtworkScaleY, setFanArtworkScaleY] = useState<number>(savedDraft?.fanArtworkScaleY ?? 100);
+  const [fanArtworkOffsetX, setFanArtworkOffsetX] = useState<number>(savedDraft?.fanArtworkOffsetX ?? 0);
+  const [fanArtworkOffsetY, setFanArtworkOffsetY] = useState<number>(savedDraft?.fanArtworkOffsetY ?? 0);
+  const [fanArtworkRepeat, setFanArtworkRepeat] = useState<boolean>(savedDraft?.fanArtworkRepeat ?? false);
+  const [fanShowOnlyArtworkGores, setFanShowOnlyArtworkGores] = useState<boolean>(
+    savedDraft?.fanShowOnlyArtworkGores ?? true
+  );
   const [lequeZoomPct, setLequeZoomPct] = useState<number>(100);
   const [fanRealOnlyArtworkGores, setFanRealOnlyArtworkGores] = useState<boolean>(true);
-  const [fanArtworkVectorize, setFanArtworkVectorize] = useState<boolean>(false);
-  const [fanArtworkOutlineOnly, setFanArtworkOutlineOnly] = useState<boolean>(false);
-  const [fanArtworkOutlineWidth, setFanArtworkOutlineWidth] = useState<number>(2);
-  const [fanArtworkColorCount, setFanArtworkColorCount] = useState<number>(6);
-  const [fanArtworkContours, setFanArtworkContours] = useState<boolean>(false);
-  const [fanArtworkSmooth, setFanArtworkSmooth] = useState<number>(1.5);
-  const [fanArtworkSpeckle, setFanArtworkSpeckle] = useState<number>(28);
-  const [fanSubtoneCleanup, setFanSubtoneCleanup] = useState<SubtoneCleanupLevel>('medio');
+  const [fanArtworkVectorize, setFanArtworkVectorize] = useState<boolean>(savedDraft?.fanArtworkVectorize ?? false);
+  const [fanArtworkOutlineOnly, setFanArtworkOutlineOnly] = useState<boolean>(savedDraft?.fanArtworkOutlineOnly ?? false);
+  const [fanArtworkOutlineWidth, setFanArtworkOutlineWidth] = useState<number>(savedDraft?.fanArtworkOutlineWidth ?? 2);
+  const [fanArtworkColorCount, setFanArtworkColorCount] = useState<number>(savedDraft?.fanArtworkColorCount ?? 6);
+  const [fanArtworkContours, setFanArtworkContours] = useState<boolean>(savedDraft?.fanArtworkContours ?? false);
+  const [fanArtworkSmooth, setFanArtworkSmooth] = useState<number>(savedDraft?.fanArtworkSmooth ?? 1.5);
+  const [fanArtworkSpeckle, setFanArtworkSpeckle] = useState<number>(savedDraft?.fanArtworkSpeckle ?? 28);
+  const [fanSubtoneCleanup, setFanSubtoneCleanup] = useState<SubtoneCleanupLevel>(
+    savedDraft?.fanSubtoneCleanup ?? 'medio'
+  );
   const [fanRepeatPattern, setFanRepeatPattern] = useState<'tile' | 'mirror' | 'full'>(() =>
-    initialConfig.mode === 'leque' && initialConfig.initialSmooth ? 'mirror' : 'tile'
+    savedDraft?.fanRepeatPattern ?? (initialConfig.mode === 'leque' && initialConfig.initialSmooth ? 'mirror' : 'tile')
   );
   const [vectorStudioOpen, setVectorStudioOpen] = useState<boolean>(false);
   const [conferirConesOpen, setConferirConesOpen] = useState<boolean>(false);
   const [fanArtworkPalette, setFanArtworkPalette] = useState<string[]>([]);
-  const [fanArtworkColorOverrides, setFanArtworkColorOverrides] = useState<Record<number, string>>({});
+  const [fanArtworkColorOverrides, setFanArtworkColorOverrides] = useState<Record<number, string>>(
+    () => savedDraft?.fanArtworkColorOverrides ?? {}
+  );
   const [fanArtworkProcessedSrc, setFanArtworkProcessedSrc] = useState<string | null>(null);
   const [fanArtworkVectorPaths, setFanArtworkVectorPaths] = useState<NormalizedVectorPath[]>([]);
   const [vectorizingArtwork, setVectorizingArtwork] = useState<boolean>(false);
   // 'Tudo em 1 imagem' + grade livre: per-cone free WarpGrid over the single ready leque image
-  const [fanReadyWarps, setFanReadyWarps] = useState<Record<number, WarpGrid>>({});
+  const [fanReadyWarps, setFanReadyWarps] = useState<Record<number, WarpGrid>>(
+    () => savedDraft?.fanReadyWarps ?? {}
+  );
   const [readyAlignOpen, setReadyAlignOpen] = useState<boolean>(false);
+  // AutoCAD curve editor + bilateral drawing seam + gore union seams + mirror mode
+  const [lequeCadConfig, setLequeCadConfig] = useState<LequeCadConfig>(() => {
+    const def = createDefaultLequeCadConfig(initialConfig.bainhaLateralCm ?? 1);
+    return savedDraft?.cadConfig ? { ...def, ...savedDraft.cadConfig } : def;
+  });
+  const [lequeCadTool, setLequeCadTool] = useState<LequeCadTool>('pan');
+  const [selectedCadCurveId, setSelectedCadCurveId] = useState<string | null>(null);
+  const [selectedCadNodeIdx, setSelectedCadNodeIdx] = useState<number | null>(null);
+  const [cadDraftCount, setCadDraftCount] = useState<number>(0);
+  const [cadDraftTouchedCurve, setCadDraftTouchedCurve] = useState<boolean>(false);
+  const [cadPendingJump, setCadPendingJump] = useState<boolean>(false);
+  const [lastAutoSavedTime, setLastAutoSavedTime] = useState<string | null>(() =>
+    savedDraft?.savedAt
+      ? new Date(savedDraft.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+      : null
+  );
+  const [cadUndoStack, setCadUndoStack] = useState<LequeCadCurve[][]>([]);
+  const [cadRedoStack, setCadRedoStack] = useState<LequeCadCurve[][]>([]);
+  const draftImageHydratedRef = useRef<boolean>(false);
+  const draftConeImagesHydratedRef = useRef<boolean>(false);
+  const latestDraftSnapshotRef = useRef<LequeDraftSnapshot | null>(null);
+
+  // Restore saved full draft (unlimited IndexedDB), reference image, AND per-cone images automatically after F5 / reopen
   useEffect(() => {
-    setFanReadyWarps({});
+    if (!isLeque) {
+      draftImageHydratedRef.current = true;
+      draftConeImagesHydratedRef.current = true;
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([
+      loadLequeDraftIdb(draftStorageKey),
+      loadDraftImage(draftStorageKey),
+      loadDraftConeImages(draftStorageKey),
+    ])
+      .then(([idbDraft, img, coneImgs]) => {
+        if (cancelled) return;
+        const localSavedAt = savedDraft?.savedAt ?? 0;
+        const useIdb = Boolean(idbDraft && idbDraft.savedAt >= localSavedAt);
+        const authoritativeDraft = useIdb ? idbDraft : savedDraft;
+
+        if (idbDraft && useIdb) {
+          if (idbDraft.savedAt > localSavedAt) {
+            if (idbDraft.projectName) setProjectName(idbDraft.projectName);
+            if (idbDraft.gomos) setGomos(idbDraft.gomos);
+            if (idbDraft.bainhaLateralCm != null) setBainhaLateralCm(idbDraft.bainhaLateralCm);
+            if (idbDraft.comprimentoRealCm) setComprimentoRealCm(idbDraft.comprimentoRealCm);
+            if (idbDraft.fanType) setFanType(idbDraft.fanType);
+            if (idbDraft.partsPerCone) setPartsPerCone(idbDraft.partsPerCone);
+            if (idbDraft.coneCount >= 1 && idbDraft.coneHeights?.length >= 1) {
+              prevCutsLenForWarpRef.current = idbDraft.coneHeights.length + 1;
+              setConeCount(idbDraft.coneCount);
+              setConeHeights(idbDraft.coneHeights);
+              setConeLocks(idbDraft.coneHeights.map(() => false));
+            }
+            if (idbDraft.fanArtworkFitMode) setFanArtworkFitMode(idbDraft.fanArtworkFitMode);
+            if (idbDraft.fanArtworkGores) setFanArtworkGores(idbDraft.fanArtworkGores);
+            if (idbDraft.fanArtworkScaleX != null) setFanArtworkScaleX(idbDraft.fanArtworkScaleX);
+            if (idbDraft.fanArtworkScaleY != null) setFanArtworkScaleY(idbDraft.fanArtworkScaleY);
+            if (idbDraft.fanArtworkOffsetX != null) setFanArtworkOffsetX(idbDraft.fanArtworkOffsetX);
+            if (idbDraft.fanArtworkOffsetY != null) setFanArtworkOffsetY(idbDraft.fanArtworkOffsetY);
+            setFanArtworkRepeat(Boolean(idbDraft.fanArtworkRepeat));
+            if (idbDraft.fanRepeatPattern) setFanRepeatPattern(idbDraft.fanRepeatPattern);
+            setFanShowOnlyArtworkGores(Boolean(idbDraft.fanShowOnlyArtworkGores));
+            setFanArtworkVectorize(Boolean(idbDraft.fanArtworkVectorize));
+            setFanArtworkOutlineOnly(Boolean(idbDraft.fanArtworkOutlineOnly));
+            setFanArtworkContours(Boolean(idbDraft.fanArtworkContours));
+            if (idbDraft.fanSubtoneCleanup) setFanSubtoneCleanup(idbDraft.fanSubtoneCleanup);
+            if (idbDraft.fanArtworkColorCount != null) setFanArtworkColorCount(idbDraft.fanArtworkColorCount);
+            if (idbDraft.fanArtworkSmooth != null) setFanArtworkSmooth(idbDraft.fanArtworkSmooth);
+            if (idbDraft.fanArtworkSpeckle != null) setFanArtworkSpeckle(idbDraft.fanArtworkSpeckle);
+            if (idbDraft.fanArtworkOutlineWidth != null) setFanArtworkOutlineWidth(idbDraft.fanArtworkOutlineWidth);
+            if (idbDraft.fanArtworkColorOverrides) setFanArtworkColorOverrides(idbDraft.fanArtworkColorOverrides);
+            if (idbDraft.fanPrintMode) setFanPrintMode(idbDraft.fanPrintMode);
+            if (idbDraft.fanPrintArtStyle) setFanPrintArtStyle(idbDraft.fanPrintArtStyle);
+            if (idbDraft.fanPrintIncludeDrawingSeams != null) {
+              setFanPrintIncludeDrawingSeams(idbDraft.fanPrintIncludeDrawingSeams);
+            }
+            setLastAutoSavedTime(
+              new Date(idbDraft.savedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+            );
+          }
+          if (idbDraft.fanReadyWarps && Object.keys(idbDraft.fanReadyWarps).length > 0) {
+            setFanReadyWarps((cur) =>
+              Object.keys(cur).length === 0 || idbDraft.savedAt > localSavedAt ? idbDraft.fanReadyWarps! : cur
+            );
+          }
+          if (idbDraft.cadConfig) {
+            const def = createDefaultLequeCadConfig(idbDraft.bainhaLateralCm ?? bainhaLateralCm);
+            setLequeCadConfig((cur) => {
+              const idbCurves = idbDraft.cadConfig.curves ?? [];
+              if (idbDraft.savedAt > localSavedAt || idbCurves.length > cur.curves.length) {
+                return { ...def, ...idbDraft.cadConfig };
+              }
+              return cur;
+            });
+          }
+        }
+
+        if (img) {
+          setFanArtworkSrc((cur) => cur ?? img);
+        }
+
+        if (coneImgs && Object.keys(coneImgs).length > 0) {
+          const metaMap = authoritativeDraft?.fanConeArtworksMeta ?? {};
+          setFanConeArtworks((cur) => {
+            if (Object.keys(cur).length > 0) return cur;
+            const restored: Record<number, ConeArtworkSlice> = {};
+            for (const [k, srcVal] of Object.entries(coneImgs)) {
+              const idx = Number(k);
+              const meta = metaMap[idx];
+              restored[idx] = {
+                src: srcVal,
+                scaleXPct: meta?.scaleXPct ?? 100,
+                scaleYPct: meta?.scaleYPct ?? 100,
+                offsetXPct: meta?.offsetXPct ?? 0,
+                offsetYPct: meta?.offsetYPct ?? 0,
+                goreSpan: meta?.goreSpan ?? Math.min(gomos, fanArtworkGores || 6),
+                repeatAround: meta?.repeatAround ?? fanArtworkRepeat,
+                crop: meta?.crop,
+                warp: meta?.warp,
+              };
+            }
+            return restored;
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          draftImageHydratedRef.current = true;
+          draftConeImagesHydratedRef.current = true;
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftStorageKey, isLeque]);
+
+  // Persist reference artwork image in IndexedDB ONLY after initial hydration completes (never wipe on F5!)
+  useEffect(() => {
+    if (!draftImageHydratedRef.current) return;
+    void saveDraftImage(draftStorageKey, fanArtworkSrc);
+  }, [draftStorageKey, fanArtworkSrc]);
+
+  // Persist per-cone artwork images in IndexedDB ONLY after initial hydration completes
+  useEffect(() => {
+    if (!draftConeImagesHydratedRef.current) return;
+    const map: Record<number, string> = {};
+    for (const [k, sl] of Object.entries(fanConeArtworks)) {
+      if (sl?.src) map[Number(k)] = sl.src;
+    }
+    void saveDraftConeImages(draftStorageKey, Object.keys(map).length > 0 ? map : null);
+  }, [draftStorageKey, fanConeArtworks]);
+
+  const handleCadCurvesChange = (nextCurves: LequeCadCurve[], pushHistory = true) => {
+    setLequeCadConfig((prev) => {
+      if (pushHistory) {
+        setCadUndoStack((st) => [...st.slice(-29), prev.curves]);
+        setCadRedoStack([]);
+      }
+      return { ...prev, curves: nextCurves };
+    });
+  };
+
+  const handleCadUndo = () => {
+    setCadUndoStack((st) => {
+      if (st.length === 0) return st;
+      const prevCurves = st[st.length - 1];
+      setLequeCadConfig((cur) => {
+        setCadRedoStack((r) => [...r.slice(-29), cur.curves]);
+        return { ...cur, curves: prevCurves };
+      });
+      return st.slice(0, -1);
+    });
+  };
+
+  const handleCadRedo = () => {
+    setCadRedoStack((st) => {
+      if (st.length === 0) return st;
+      const nextCurves = st[st.length - 1];
+      setLequeCadConfig((cur) => {
+        setCadUndoStack((u) => [...u.slice(-29), cur.curves]);
+        return { ...cur, curves: nextCurves };
+      });
+      return st.slice(0, -1);
+    });
+  };
+
+  const selectedCadCurve = useMemo(
+    () => lequeCadConfig.curves.find((c) => c.id === selectedCadCurveId) ?? null,
+    [lequeCadConfig.curves, selectedCadCurveId]
+  );
+
+  const updateSelectedCadCurveWithMirror = (
+    updater: (c: LequeCadCurve) => LequeCadCurve,
+    pushHistory: boolean
+  ) => {
+    if (!selectedCadCurve) return;
+    const sec = lequeLayout.sectors.find(
+      (s) => s.coneIndex === selectedCadCurve.coneIndex && s.partIndex === 0
+    );
+    const twin =
+      lequeCadConfig.mirrorEnabled && sec && !selectedCadCurve.mirror
+        ? findSymmetricMirrorCurve(sec, geom, lequeCadConfig.curves, selectedCadCurve.id)
+        : null;
+    handleCadCurvesChange(
+      lequeCadConfig.curves.map((c) =>
+        c.id === selectedCadCurve.id || (twin && c.id === twin.id) ? updater(c) : c
+      ),
+      pushHistory
+    );
+  };
+
+  useEffect(() => {
+    if (step !== 'fan' || !isLeque) return;
+    const onUndoRedoKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleCadRedo();
+        } else if (lequeCanvasRef.current?.undoDraftPoint()) {
+          // Undid 1 vertex in the currently active draft curve!
+        } else {
+          handleCadUndo();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleCadRedo();
+      }
+    };
+    window.addEventListener('keydown', onUndoRedoKey);
+    return () => window.removeEventListener('keydown', onUndoRedoKey);
+  }, [step, isLeque]);
+
+  const prevArtworkSrcForWarpRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevArtworkSrcForWarpRef.current && fanArtworkSrc && prevArtworkSrcForWarpRef.current !== fanArtworkSrc) {
+      setFanReadyWarps({});
+    }
+    if (fanArtworkSrc) {
+      prevArtworkSrcForWarpRef.current = fanArtworkSrc;
+    }
   }, [fanArtworkSrc]);
 
   const fanArtViewMode: FanArtViewMode = fanArtworkOutlineOnly
@@ -330,9 +636,13 @@ export function GomoWizardWorkspace({
     setFanArtworkContours(mode === 'both');
   };
 
-  // Re-run client-side vectorization whenever user toggles it or adjusts colors/contours/outlineOnly/subtoneCleanup
+  // Re-run client-side vectorization whenever user toggles it, OR automatically when Bainha do Desenho / Apenas traço print is active!
+  const needsAutoArtworkContours =
+    (lequeCadConfig.artSeamEnabled && lequeCadConfig.artSeamOnVectorPaths) ||
+    fanPrintArtStyle === 'outline' ||
+    fanPrintArtStyle === 'risk_seams';
   useEffect(() => {
-    if (!fanArtworkSrc || (!fanArtworkVectorize && !fanArtworkOutlineOnly)) {
+    if (!fanArtworkSrc || (!fanArtworkVectorize && !fanArtworkOutlineOnly && !needsAutoArtworkContours)) {
       setFanArtworkProcessedSrc(null);
       setFanArtworkVectorPaths([]);
       setVectorizingArtwork(false);
@@ -350,6 +660,7 @@ export function GomoWizardWorkspace({
         colorOverrides: fanArtworkColorOverrides,
         subtoneCleanup: fanSubtoneCleanup,
         highRes: isLequeLiso,
+        extractVectorPaths: needsAutoArtworkContours,
       })
         .then((res) => {
           if (cancelled || !res) return;
@@ -377,6 +688,7 @@ export function GomoWizardWorkspace({
     fanArtworkColorOverrides,
     fanSubtoneCleanup,
     isLequeLiso,
+    needsAutoArtworkContours,
   ]);
 
   // Step 4: Cones (auto-detects Pião molds and initializes 5 smart cuts at neck & top ball!)
@@ -395,11 +707,150 @@ export function GomoWizardWorkspace({
     () => detectRecommendedConeHeights(initialGeomForCones),
     [initialGeomForCones]
   );
-  const [coneCount, setConeCount] = useState<number>(() => initialPiaoRecommendation.heights.length);
-  const [coneHeights, setConeHeights] = useState<number[]>(() => initialPiaoRecommendation.heights);
-  const [coneLocks, setConeLocks] = useState<boolean[]>(() =>
-    initialPiaoRecommendation.heights.map(() => false)
+  const [coneCount, setConeCount] = useState<number>(() =>
+    savedDraft?.coneCount && savedDraft.coneCount >= 1 ? savedDraft.coneCount : initialPiaoRecommendation.heights.length
   );
+  const [coneHeights, setConeHeights] = useState<number[]>(() =>
+    savedDraft?.coneHeights && savedDraft.coneHeights.length >= 1
+      ? savedDraft.coneHeights
+      : initialPiaoRecommendation.heights
+  );
+  const [coneLocks, setConeLocks] = useState<boolean[]>(() =>
+    (savedDraft?.coneHeights && savedDraft.coneHeights.length >= 1
+      ? savedDraft.coneHeights
+      : initialPiaoRecommendation.heights
+    ).map(() => false)
+  );
+
+  // Build latest draft snapshot (used by fast auto-save + synchronous beforeunload/pagehide flush!)
+  const buildCurrentDraftSnapshot = (
+    overrideWarps?: Record<number, WarpGrid>,
+    now = Date.now()
+  ): LequeDraftSnapshot => {
+    const coneMeta: Record<number, ConeArtworkSliceMeta> = {};
+    for (const [k, sl] of Object.entries(fanConeArtworks)) {
+      if (!sl) continue;
+      const { src: _omitSrc, ...rest } = sl;
+      coneMeta[Number(k)] = { ...rest, hasImage: Boolean(sl.src) };
+    }
+    return {
+      savedAt: now,
+      step,
+      projectName,
+      comprimentoRealCm,
+      gomos,
+      bainhaLateralCm,
+      fanType,
+      partsPerCone,
+      coneCount,
+      coneHeights,
+      fanArtworkFitMode,
+      fanArtworkGores,
+      fanArtworkScaleX,
+      fanArtworkScaleY,
+      fanArtworkOffsetX,
+      fanArtworkOffsetY,
+      fanArtworkRepeat,
+      fanRepeatPattern,
+      fanShowOnlyArtworkGores,
+      fanArtworkVectorize,
+      fanArtworkOutlineOnly,
+      fanArtworkContours,
+      fanSubtoneCleanup,
+      fanArtworkColorCount,
+      fanArtworkSmooth,
+      fanArtworkSpeckle,
+      fanArtworkOutlineWidth,
+      fanArtworkColorOverrides,
+      fanPrintMode,
+      fanPrintArtStyle,
+      fanPrintIncludeDrawingSeams,
+      hasArtworkImage:
+        Boolean(fanArtworkSrc) || (!draftImageHydratedRef.current && Boolean(savedDraft?.hasArtworkImage)),
+      fanReadyWarps: overrideWarps ?? fanReadyWarps,
+      fanConeArtworksMeta: Object.keys(coneMeta).length > 0 ? coneMeta : undefined,
+      cadConfig: lequeCadConfig,
+    };
+  };
+
+  if (isLeque) {
+    latestDraftSnapshotRef.current = buildCurrentDraftSnapshot();
+  }
+
+  // Auto-save complete editing state to localStorage (compact, quota-proof) + IndexedDB (full unlimited!)
+  // Debounced 150ms + immediate flush on pagehide/beforeunload/visibilitychange so F5 NEVER loses a single edit!
+  useEffect(() => {
+    if (!isLeque) return;
+    const timer = window.setTimeout(() => {
+      const now = Date.now();
+      const snap = buildCurrentDraftSnapshot(undefined, now);
+      latestDraftSnapshotRef.current = snap;
+      saveLequeDraftSync(draftStorageKey, snap);
+      setLastAutoSavedTime(
+        new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+      );
+    }, 150);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isLeque,
+    draftStorageKey,
+    step,
+    projectName,
+    comprimentoRealCm,
+    gomos,
+    bainhaLateralCm,
+    fanType,
+    partsPerCone,
+    coneCount,
+    coneHeights,
+    fanArtworkFitMode,
+    fanArtworkGores,
+    fanArtworkScaleX,
+    fanArtworkScaleY,
+    fanArtworkOffsetX,
+    fanArtworkOffsetY,
+    fanArtworkRepeat,
+    fanRepeatPattern,
+    fanShowOnlyArtworkGores,
+    fanArtworkVectorize,
+    fanArtworkOutlineOnly,
+    fanArtworkContours,
+    fanSubtoneCleanup,
+    fanArtworkColorCount,
+    fanArtworkSmooth,
+    fanArtworkSpeckle,
+    fanArtworkOutlineWidth,
+    fanArtworkColorOverrides,
+    fanPrintMode,
+    fanPrintArtStyle,
+    fanPrintIncludeDrawingSeams,
+    fanArtworkSrc,
+    fanReadyWarps,
+    fanConeArtworks,
+    lequeCadConfig,
+  ]);
+
+  useEffect(() => {
+    if (!isLeque) return;
+    const flushNow = () => {
+      const snap = latestDraftSnapshotRef.current;
+      if (snap) {
+        saveLequeDraftSync(draftStorageKey, { ...snap, savedAt: Date.now() });
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('beforeunload', flushNow);
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', flushNow);
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isLeque, draftStorageKey]);
   const [printByModules, setPrintByModules] = useState(false);
 
   // Step 5: 3D Preview
@@ -641,6 +1092,10 @@ export function GomoWizardWorkspace({
       if (typeof reader.result === 'string') {
         setFanArtworkSrc(reader.result);
         setFanArtworkColorOverrides({});
+        setFanArtworkScaleX(100);
+        setFanArtworkScaleY(100);
+        setFanArtworkOffsetX(0);
+        setFanArtworkOffsetY(0);
         if (isLequeLiso) {
           setFanArtworkVectorize(true);
           if (fanRepeatPattern !== 'full') setFanArtworkRepeat(true);
@@ -657,6 +1112,10 @@ export function GomoWizardWorkspace({
     if (!ok) return;
     setFanArtworkSrc(dataUrl);
     setFanArtworkColorOverrides({});
+    setFanArtworkScaleX(100);
+    setFanArtworkScaleY(100);
+    setFanArtworkOffsetX(0);
+    setFanArtworkOffsetY(0);
     if (isLequeLiso) {
       setFanArtworkVectorize(true);
       if (fanRepeatPattern !== 'full') setFanArtworkRepeat(true);
@@ -707,7 +1166,8 @@ export function GomoWizardWorkspace({
           taqSettings.smooth,
           lequeReal1to1Plan,
           activeWatermarkUrl,
-          fanArtwork
+          printFanArtwork,
+          printCadConfig
         );
       } else {
         await exportLequePdf(
@@ -717,7 +1177,8 @@ export function GomoWizardWorkspace({
           taqSettings.smooth,
           lequeSheetPlan,
           activeWatermarkUrl,
-          fanArtwork
+          printFanArtwork,
+          printCadConfig
         );
       }
     } finally {
@@ -956,8 +1417,10 @@ export function GomoWizardWorkspace({
         fanArtworkFitMode === 'ready_fan_cones'
           ? activeConeSlice && (!activeConeSlice.repeatAround || fanShowOnlyArtworkGores)
             ? Math.max(1, Math.min(geom.gomos, Math.round(activeConeSlice.goreSpan) || 1))
+            : fanShowOnlyArtworkGores && fanRepeatPattern !== 'full'
+            ? Math.max(1, Math.min(geom.gomos, Math.round(fanArtworkGores) || 1))
             : null
-          : fanArtworkSrc && (!fanArtworkRepeat || fanShowOnlyArtworkGores)
+          : fanRepeatPattern !== 'full' && (!fanArtworkRepeat || fanShowOnlyArtworkGores)
           ? Math.max(1, Math.min(geom.gomos, Math.round(fanArtworkGores) || 1))
           : null
       ),
@@ -981,8 +1444,12 @@ export function GomoWizardWorkspace({
     () => buildLequeLayout(geom, taq, activeCuts, fanType, 1, readyAlignSpan),
     [geom, taq, activeCuts, fanType, readyAlignSpan]
   );
+  const prevCutsLenForWarpRef = useRef<number>(activeCuts.length);
   useEffect(() => {
-    setFanReadyWarps({});
+    if (prevCutsLenForWarpRef.current !== activeCuts.length) {
+      prevCutsLenForWarpRef.current = activeCuts.length;
+      setFanReadyWarps({});
+    }
   }, [activeCuts.length]);
   const readyAlignActive =
     fanArtworkFitMode === 'ready_fan' && Boolean(fanArtworkSrc) && Object.keys(fanReadyWarps).length > 0;
@@ -1016,6 +1483,9 @@ export function GomoWizardWorkspace({
         fitMode: 'ready_fan_cones',
         readyFanLayout: readyAlignLayout,
         coneArtworks: slices,
+        outlineOnly: fanArtworkOutlineOnly,
+        outlineWidth: fanArtworkOutlineWidth,
+        vectorPaths: fanArtworkVectorPaths,
       };
     }
     if (fanArtworkFitMode === 'ready_fan_cones') {
@@ -1074,6 +1544,120 @@ export function GomoWizardWorkspace({
     fanReadyWarps,
     readyAlignLayout,
     readyAlignSpan,
+  ]);
+
+  // Derived artwork & CAD config for Step 6 Print Preview, PDF Download & Email attachment:
+  // Supports 3 distinct print styles: Colorido | Apenas traço | Apenas risco (bainhas)
+  const printFanArtwork = useMemo<LequeArtworkConfig | null>(() => {
+    if (!fanArtwork) return null;
+    if (fanPrintArtStyle === 'outline') {
+      return { ...fanArtwork, outlineOnly: true, hideBaseArtwork: false };
+    }
+    if (fanPrintArtStyle === 'risk_seams') {
+      return { ...fanArtwork, outlineOnly: false, hideBaseArtwork: true };
+    }
+    return { ...fanArtwork, outlineOnly: false, hideBaseArtwork: false };
+  }, [fanArtwork, fanPrintArtStyle]);
+
+  const printCadConfig = useMemo<LequeCadConfig>(() => {
+    const safeSide = lequeCadConfig.artSeamSide === 'none' ? 'both' : lequeCadConfig.artSeamSide;
+    if (fanPrintArtStyle === 'outline') {
+      return {
+        ...lequeCadConfig,
+        artworkOpacity: 1,
+        artSeamEnabled: false,
+        artSeamOnVectorPaths: false,
+        curves: [],
+      };
+    }
+    if (fanPrintArtStyle === 'risk_seams') {
+      return {
+        ...lequeCadConfig,
+        artworkOpacity: 0,
+        artSeamEnabled: true,
+        artSeamOnVectorPaths: true,
+        artSeamSide: safeSide,
+      };
+    }
+    return {
+      ...lequeCadConfig,
+      artworkOpacity: 1,
+      artSeamEnabled: fanPrintIncludeDrawingSeams,
+      artSeamOnVectorPaths: fanPrintIncludeDrawingSeams,
+      artSeamSide: safeSide,
+      curves: fanPrintIncludeDrawingSeams ? lequeCadConfig.curves : [],
+    };
+  }, [lequeCadConfig, fanPrintArtStyle, fanPrintIncludeDrawingSeams]);
+
+  // Automatically convert detected artwork contours into editable AutoCAD curves (`fromAuto: true`)
+  // and keep them 100% in sync whenever the image, scale, offset, cones, or vectorization settings change!
+  useEffect(() => {
+    if (!isLeque) return;
+    if (!lequeCadConfig.artSeamEnabled || !lequeCadConfig.artSeamOnVectorPaths) return;
+    if (!fanArtwork || !fanArtworkSrc || fanArtworkVectorPaths.length === 0) return;
+
+    const sig = [
+      fanArtworkSrc.length,
+      fanArtworkSrc.slice(-24),
+      fanArtworkVectorPaths.length,
+      fanArtworkFitMode,
+      fanArtworkGores,
+      fanArtworkScaleX,
+      fanArtworkScaleY,
+      fanArtworkOffsetX,
+      fanArtworkOffsetY,
+      fanArtworkRepeat ? 1 : 0,
+      fanRepeatPattern,
+      coneCount,
+      coneHeights.join(','),
+      fanType,
+      partsPerCone,
+      fanShowOnlyArtworkGores ? 1 : 0,
+      lequeCadConfig.coneSeamEnabled ? lequeCadConfig.coneSeamCm : 0,
+      lequeCadConfig.coneSeamSide,
+      lequeCadConfig.goreSeamEnabled ? lequeCadConfig.goreSeamCm : 0,
+      lequeCadConfig.goreSeamSide,
+      readyAlignActive ? JSON.stringify(fanReadyWarps) : '',
+    ].join('|');
+
+    if (lastAutoImportSigRef.current === sig) return;
+    lastAutoImportSigRef.current = sig;
+
+    const imported = importVectorPathsAsCadCurves(lequeLayout, geom, fanArtwork, false, lequeCadConfig);
+    setLequeCadConfig((prev) => {
+      const manualOnly = prev.curves.filter((c) => !c.fromAuto);
+      return { ...prev, curves: [...manualOnly, ...imported] };
+    });
+  }, [
+    isLeque,
+    lequeCadConfig.artSeamEnabled,
+    lequeCadConfig.artSeamOnVectorPaths,
+    lequeCadConfig.coneSeamEnabled,
+    lequeCadConfig.coneSeamCm,
+    lequeCadConfig.coneSeamSide,
+    lequeCadConfig.goreSeamEnabled,
+    lequeCadConfig.goreSeamCm,
+    lequeCadConfig.goreSeamSide,
+    fanArtwork,
+    fanArtworkSrc,
+    fanArtworkVectorPaths,
+    fanArtworkFitMode,
+    fanArtworkGores,
+    fanArtworkScaleX,
+    fanArtworkScaleY,
+    fanArtworkOffsetX,
+    fanArtworkOffsetY,
+    fanArtworkRepeat,
+    fanRepeatPattern,
+    lequeLayout,
+    geom,
+    coneCount,
+    coneHeights,
+    fanType,
+    partsPerCone,
+    fanShowOnlyArtworkGores,
+    readyAlignActive,
+    fanReadyWarps,
   ]);
 
   const balloonRepeatOptions = useMemo(() => {
@@ -2618,7 +3202,7 @@ export function GomoWizardWorkspace({
                   </div>
                 </div>
 
-                {fanArtworkSrc && fanArtworkFitMode !== 'ready_fan_cones' && (
+                {fanArtworkFitMode !== 'ready_fan_cones' && (
                   <>
                     <div className="gomo-wiz-field" style={{ margin: 0 }}>
                       <label>Como o leque se repete?</label>
@@ -2687,6 +3271,39 @@ export function GomoWizardWorkspace({
                     )}
 
                     <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                      <label>Quantidade de gomos do bloco (1 a {geom.gomos})</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 32px', gap: 6, alignItems: 'stretch' }}>
+                        <NumericInput
+                          min={1}
+                          max={Math.max(1, geom.gomos)}
+                          integer
+                          value={fanArtworkGores}
+                          onChange={(v) =>
+                            setFanArtworkGores(Math.max(1, Math.min(geom.gomos, Math.round(v) || 1)))
+                          }
+                        />
+                        <div style={{ display: 'grid', gridTemplateRows: '1fr 1fr', gap: 3 }}>
+                          <button
+                            type="button"
+                            className="gomo-wiz-btn"
+                            style={{ padding: 0, fontSize: '0.65rem', lineHeight: 1 }}
+                            onClick={() => setFanArtworkGores((g) => Math.min(geom.gomos, g + 1))}
+                          >
+                            ▲
+                          </button>
+                          <button
+                            type="button"
+                            className="gomo-wiz-btn"
+                            style={{ padding: 0, fontSize: '0.65rem', lineHeight: 1 }}
+                            onClick={() => setFanArtworkGores((g) => Math.max(1, g - 1))}
+                          >
+                            ▼
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="gomo-wiz-field" style={{ margin: 0 }}>
                       <label>Exibir na tela do leque</label>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
                         <button
@@ -2744,35 +3361,643 @@ export function GomoWizardWorkspace({
                 </div>
               </div>
 
-              {isLequeLiso && (
+              {/* Bainha entre gomos (uniões) + Bainha do Desenho (bilateral) + AutoCAD & Espelho */}
+              <div
+                className="gomo-wiz-card"
+                style={{
+                  gap: 10,
+                  borderColor: 'rgba(56, 189, 248, 0.38)',
+                  background: 'linear-gradient(180deg, rgba(14, 165, 233, 0.08), rgba(15, 23, 42, 0.94))',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Spline size={15} color="#38bdf8" />
+                    <span className="gomo-wiz-card-title" style={{ margin: 0, color: '#7dd3fc' }}>
+                      Bainhas, Espelho &amp; AutoCAD
+                    </span>
+                  </div>
+                  {lequeCadConfig.curves.length > 0 && (
+                    <span style={{ fontSize: '0.68rem', color: '#befa86', fontWeight: 700 }}>
+                      {lequeCadConfig.curves.length} curva(s)
+                    </span>
+                  )}
+                </div>
+
+                {/* 1. Bainha lateral externa (fechamento PARA FORA) + Bainha de união entre cones (PARA FORA) */}
+                <div
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: 9,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(148, 163, 184, 0.18)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700, color: '#e2e8f0' }}>
+                    <input
+                      type="checkbox"
+                      checked={lequeCadConfig.goreSeamEnabled}
+                      onChange={(e) =>
+                        setLequeCadConfig((p) => ({ ...p, goreSeamEnabled: e.target.checked }))
+                      }
+                    />
+                    <span>Bainha lateral de fechamento (p/ fora)</span>
+                  </label>
+                  {lequeCadConfig.goreSeamEnabled && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                        <label style={{ fontSize: '0.7rem' }}>Largura (cm)</label>
+                        <NumericInput
+                          min={0.2}
+                          max={5}
+                          value={lequeCadConfig.goreSeamCm}
+                          onChange={(v) =>
+                            setLequeCadConfig((p) => ({ ...p, goreSeamCm: Math.max(0.2, Math.min(5, v || 1)) }))
+                          }
+                        />
+                      </div>
+                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                        <label style={{ fontSize: '0.7rem' }}>Lado (fora)</label>
+                        <select
+                          value={lequeCadConfig.goreSeamSide}
+                          onChange={(e) =>
+                            setLequeCadConfig((p) => ({ ...p, goreSeamSide: e.target.value as LequeSeamSide }))
+                          }
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: 7,
+                            background: '#0f172a',
+                            color: '#f8fafc',
+                            border: '1px solid #334155',
+                            fontSize: '0.74rem',
+                          }}
+                        >
+                          <option value="both">Ambos os lados</option>
+                          <option value="left">Só ponta esquerda</option>
+                          <option value="right">Só ponta direita</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.78rem', fontWeight: 700, color: '#6ee7b7', marginTop: 2 }}>
+                    <input
+                      type="checkbox"
+                      checked={lequeCadConfig.coneSeamEnabled}
+                      onChange={(e) =>
+                        setLequeCadConfig((p) => ({ ...p, coneSeamEnabled: e.target.checked }))
+                      }
+                    />
+                    <span>Bainha de união entre cones (p/ fora)</span>
+                  </label>
+                  {lequeCadConfig.coneSeamEnabled && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                        <label style={{ fontSize: '0.7rem' }}>União (cm)</label>
+                        <NumericInput
+                          min={0.2}
+                          max={5}
+                          value={lequeCadConfig.coneSeamCm}
+                          onChange={(v) =>
+                            setLequeCadConfig((p) => ({ ...p, coneSeamCm: Math.max(0.2, Math.min(5, v || 1)) }))
+                          }
+                        />
+                      </div>
+                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                        <label style={{ fontSize: '0.7rem' }}>Onde colocar</label>
+                        <select
+                          value={lequeCadConfig.coneSeamSide}
+                          onChange={(e) =>
+                            setLequeCadConfig((p) => ({ ...p, coneSeamSide: e.target.value as LequeConeSeamSide }))
+                          }
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: 7,
+                            background: '#0f172a',
+                            color: '#f8fafc',
+                            border: '1px solid #334155',
+                            fontSize: '0.74rem',
+                          }}
+                        >
+                          <option value="both">Cima + Baixo</option>
+                          <option value="bottom">Só embaixo</option>
+                          <option value="top">Só em cima</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', fontSize: '0.72rem', color: '#94a3b8' }}>
+                    <input
+                      type="checkbox"
+                      checked={lequeCadConfig.innerGoreSeamEnabled}
+                      onChange={(e) =>
+                        setLequeCadConfig((p) => ({ ...p, innerGoreSeamEnabled: e.target.checked }))
+                      }
+                    />
+                    <span>Mostrar guias internas nos gomos do meio</span>
+                  </label>
+
+                  <small style={{ color: '#94a3b8', fontSize: '0.69rem', lineHeight: 1.35 }}>
+                    As abas de fechamento lateral (azul/laranja) e de união entre cones (verde) ficam <strong>para fora</strong> da linha do molde, prontas para colagem.
+                  </small>
+                </div>
+
+                {/* 2. Bainha do Desenho (linha na divisa + bainha para os dois lados!) */}
+                <div
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: 9,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(148, 163, 184, 0.18)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 7,
+                  }}
+                >
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.79rem', fontWeight: 700, color: '#e2e8f0' }}>
+                    <input
+                      type="checkbox"
+                      checked={lequeCadConfig.artSeamEnabled}
+                      onChange={(e) =>
+                        setLequeCadConfig((p) => ({ ...p, artSeamEnabled: e.target.checked }))
+                      }
+                    />
+                    <span>Bainha do desenho (linha central + lados)</span>
+                  </label>
+                  {lequeCadConfig.artSeamEnabled && (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                        <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                          <label style={{ fontSize: '0.7rem' }}>Bainha (cm)</label>
+                          <NumericInput
+                            min={0.1}
+                            max={5}
+                            value={lequeCadConfig.artSeamCm}
+                            onChange={(v) =>
+                              setLequeCadConfig((p) => ({ ...p, artSeamCm: Math.max(0.1, Math.min(5, v || 0.5)) }))
+                            }
+                          />
+                        </div>
+                        <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                          <label style={{ fontSize: '0.7rem' }}>Lados da bainha</label>
+                          <select
+                            value={lequeCadConfig.artSeamSide}
+                            onChange={(e) =>
+                              setLequeCadConfig((p) => ({ ...p, artSeamSide: e.target.value as LequeSeamSide }))
+                            }
+                            style={{
+                              width: '100%',
+                              padding: '6px 8px',
+                              borderRadius: 7,
+                              background: '#0f172a',
+                              color: '#f8fafc',
+                              border: '1px solid #334155',
+                              fontSize: '0.74rem',
+                            }}
+                          >
+                            <option value="both">Ambos (Lado A + Lado B)</option>
+                            <option value="left">Só Lado A (azul)</option>
+                            <option value="right">Só Lado B (laranja)</option>
+                            <option value="none">Só linha da divisa</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: '0.68rem', color: '#cbd5e1' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <i style={{ width: 12, height: 2, background: '#ffffff', display: 'inline-block' }} /> Divisa
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#7dd3fc' }}>
+                          <i style={{ width: 12, height: 0, borderTop: '2px dashed #38bdf8', display: 'inline-block' }} /> Lado A (+{fmt(lequeCadConfig.artSeamCm, 1)} cm)
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#fdba74' }}>
+                          <i style={{ width: 12, height: 0, borderTop: '2px dashed #fb923c', display: 'inline-block' }} /> Lado B (-{fmt(lequeCadConfig.artSeamCm, 1)} cm)
+                        </span>
+                      </div>
+
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, color: '#befa86', marginTop: 2 }}>
+                        <input
+                          type="checkbox"
+                          checked={lequeCadConfig.artSeamOnVectorPaths}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            lastAutoImportSigRef.current = '';
+                            if (!checked) {
+                              setLequeCadConfig((p) => ({
+                                ...p,
+                                artSeamOnVectorPaths: false,
+                                curves: p.curves.filter((c) => !c.fromAuto),
+                              }));
+                            } else {
+                              setLequeCadConfig((p) => ({ ...p, artSeamOnVectorPaths: true }));
+                            }
+                          }}
+                        />
+                        <span>Contornar desenho + bainhas automaticamente</span>
+                      </label>
+
+                      {fanArtworkSrc ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 2 }}>
+                          {(() => {
+                            const autoCurvesCount = lequeCadConfig.curves.filter((c) => c.fromAuto).length;
+                            return (
+                              <>
+                                <small style={{ color: vectorizingArtwork ? '#fde047' : '#94a3b8', fontSize: '0.7rem', lineHeight: 1.35 }}>
+                                  {vectorizingArtwork
+                                    ? 'Detectando contornos editáveis e bainhas do desenho...'
+                                    : autoCurvesCount > 0
+                                      ? `✓ ${autoCurvesCount} contornos automáticos editáveis por cima do desenho — use "Editar Nós" para arrastar qualquer nó ou "Apagar" para remover.`
+                                      : fanArtworkVectorPaths.length > 0
+                                        ? `✓ ${fanArtworkVectorPaths.length} contornos detectados automaticamente com bainha por cima do desenho.`
+                                        : 'Ative a opção acima para contornar a imagem automaticamente.'}
+                                </small>
+                                {fanArtwork && fanArtworkVectorPaths.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className="gomo-wiz-btn primary"
+                                    style={{ width: '100%', fontSize: '0.74rem', padding: '7px 10px' }}
+                                    onClick={() => {
+                                      const imported = importVectorPathsAsCadCurves(
+                                        lequeLayout,
+                                        geom,
+                                        fanArtwork,
+                                        false,
+                                        lequeCadConfig
+                                      );
+                                      if (imported.length > 0) {
+                                        const manualOnly = lequeCadConfig.curves.filter((c) => !c.fromAuto);
+                                        handleCadCurvesChange([...manualOnly, ...imported], true);
+                                        setLequeCadConfig((p) => ({ ...p, artSeamOnVectorPaths: true }));
+                                        setLequeCadTool('select');
+                                      }
+                                    }}
+                                  >
+                                    <Spline size={14} />
+                                    {autoCurvesCount > 0 ? '↻ Regerar nós automáticos' : 'Gerar nós editáveis'}
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      ) : (
+                        <small style={{ color: '#94a3b8', fontSize: '0.69rem', lineHeight: 1.35 }}>
+                          Envie uma imagem abaixo em <strong>Imagem nos gomos</strong> — o sistema contorna o desenho e marca as bainhas automaticamente, ou risque direto com <strong>Curva (AutoCAD)</strong>.
+                        </small>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                {/* 3. Espessura da linha + Cor dentro do contorno + Nome da cor */}
+                <div
+                  style={{
+                    padding: '9px 10px',
+                    borderRadius: 9,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(148, 163, 184, 0.18)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', fontWeight: 700, color: '#e2e8f0' }}>
+                    <span>
+                      Espessura da linha {selectedCadCurve ? '(curva selecionada)' : '(padrão)'}
+                    </span>
+                    <strong style={{ color: '#7dd3fc' }}>
+                      {fmt(selectedCadCurve?.strokeWidth ?? lequeCadConfig.defaultStrokeWidth, 1)} px
+                    </strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.5}
+                    max={5}
+                    step={0.5}
+                    value={selectedCadCurve?.strokeWidth ?? lequeCadConfig.defaultStrokeWidth}
+                    onChange={(e) => {
+                      const nextW = Number(e.target.value);
+                      setLequeCadConfig((p) => ({ ...p, defaultStrokeWidth: nextW }));
+                      if (selectedCadCurve) {
+                        updateSelectedCadCurveWithMirror(
+                          (c) => ({ ...c, fromAuto: false, strokeWidth: nextW }),
+                          false
+                        );
+                      }
+                    }}
+                    style={{ width: '100%' }}
+                  />
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', fontWeight: 700, color: '#e2e8f0' }}>
+                    <span>Cor dentro do contorno</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLequeCadConfig((p) => ({ ...p, defaultFillColor: null, defaultColorName: '' }));
+                        if (selectedCadCurve) {
+                          updateSelectedCadCurveWithMirror(
+                            (c) => ({ ...c, fromAuto: false, fillColor: null, colorName: '', showColorName: false }),
+                            true
+                          );
+                        }
+                      }}
+                      style={{
+                        padding: '2px 7px',
+                        borderRadius: 6,
+                        border: '1px solid rgba(148, 163, 184, 0.35)',
+                        background: (selectedCadCurve ? selectedCadCurve.fillColor : lequeCadConfig.defaultFillColor) === null
+                          ? 'rgba(124, 245, 26, 0.2)'
+                          : 'transparent',
+                        color: '#cbd5e1',
+                        fontSize: '0.68rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Sem cor
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                    {CAD_COLOR_PRESETS.map((preset) => {
+                      const currentHex = (selectedCadCurve ? selectedCadCurve.fillColor : lequeCadConfig.defaultFillColor) ?? '';
+                      const active = currentHex.toLowerCase() === preset.hex.toLowerCase();
+                      return (
+                        <button
+                          key={preset.hex}
+                          type="button"
+                          title={preset.name}
+                          onClick={() => {
+                            setLequeCadConfig((p) => ({
+                              ...p,
+                              defaultFillColor: preset.hex,
+                              defaultColorName: preset.name,
+                            }));
+                            if (selectedCadCurve) {
+                              updateSelectedCadCurveWithMirror(
+                                (c) => ({ ...c, fromAuto: false, fillColor: preset.hex, colorName: preset.name, showColorName: true }),
+                                true
+                              );
+                            }
+                          }}
+                          style={{
+                            width: 22,
+                            height: 22,
+                            borderRadius: 6,
+                            background: preset.hex,
+                            border: active ? '2.5px solid #7cf51a' : '1.5px solid rgba(148, 163, 184, 0.45)',
+                            boxShadow: active ? '0 0 0 2px rgba(124, 245, 26, 0.35)' : 'none',
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        />
+                      );
+                    })}
+                    <label
+                      title="Escolher outra cor"
+                      style={{
+                        width: 24,
+                        height: 22,
+                        borderRadius: 6,
+                        border: '1px dashed rgba(148, 163, 184, 0.6)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        overflow: 'hidden',
+                        position: 'relative',
+                        fontSize: '0.7rem',
+                        color: '#cbd5e1',
+                      }}
+                    >
+                      +
+                      <input
+                        type="color"
+                        value={(selectedCadCurve ? selectedCadCurve.fillColor : lequeCadConfig.defaultFillColor) || '#2563eb'}
+                        onChange={(e) => {
+                          const hex = e.target.value;
+                          const autoName = resolvePortugueseColorName(hex);
+                          setLequeCadConfig((p) => ({
+                            ...p,
+                            defaultFillColor: hex,
+                            defaultColorName: autoName,
+                          }));
+                          if (selectedCadCurve) {
+                            updateSelectedCadCurveWithMirror(
+                              (c) => ({ ...c, fromAuto: false, fillColor: hex, colorName: autoName, showColorName: true }),
+                              true
+                            );
+                          }
+                        }}
+                        style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                    <label style={{ fontSize: '0.7rem' }}>Nome da cor dentro do contorno (automático ou edite)</label>
+                    <input
+                      type="text"
+                      value={selectedCadCurve ? (selectedCadCurve.colorName ?? '') : lequeCadConfig.defaultColorName}
+                      placeholder="Ex: Azul Royal, Preto, Branco..."
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setLequeCadConfig((p) => ({ ...p, defaultColorName: val }));
+                        if (selectedCadCurve) {
+                          updateSelectedCadCurveWithMirror(
+                            (c) => ({ ...c, fromAuto: false, colorName: val, showColorName: true }),
+                            false
+                          );
+                        }
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '6px 9px',
+                        borderRadius: 7,
+                        background: '#0f172a',
+                        color: '#f8fafc',
+                        border: '1px solid #334155',
+                        fontSize: '0.76rem',
+                      }}
+                    />
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', fontSize: '0.75rem', color: '#e2e8f0' }}>
+                    <input
+                      type="checkbox"
+                      checked={lequeCadConfig.showColorNames}
+                      onChange={(e) => setLequeCadConfig((p) => ({ ...p, showColorNames: e.target.checked }))}
+                    />
+                    <span>Mostrar nome da cor dentro do contorno</span>
+                  </label>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'pointer', fontSize: '0.73rem', color: '#94a3b8' }}>
+                    <input
+                      type="checkbox"
+                      checked={lequeCadConfig.showCurveFills}
+                      onChange={(e) => setLequeCadConfig((p) => ({ ...p, showCurveFills: e.target.checked }))}
+                    />
+                    <span>Preencher cor sólida (prévia colorida opcional)</span>
+                  </label>
+
+                  {lequeCadConfig.showCurveFills && (
+                    <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: '#94a3b8' }}>
+                        <span>Opacidade da cor no contorno</span>
+                        <strong>{Math.round(lequeCadConfig.fillOpacity * 100)}%</strong>
+                      </div>
+                      <input
+                        type="range"
+                        min={20}
+                        max={100}
+                        step={5}
+                        value={Math.round(lequeCadConfig.fillOpacity * 100)}
+                        onChange={(e) =>
+                          setLequeCadConfig((p) => ({ ...p, fillOpacity: Number(e.target.value) / 100 }))
+                        }
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. Modo Espelho + Trazer contornos da arte p/ AutoCAD + Opacidade */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`gomo-wiz-method-btn ${lequeCadConfig.mirrorEnabled ? 'active' : ''}`}
+                    style={{ padding: '7px 6px', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                    onClick={() => setLequeCadConfig((p) => ({ ...p, mirrorEnabled: !p.mirrorEnabled }))}
+                  >
+                    <FlipHorizontal2 size={14} />
+                    Espelho {lequeCadConfig.mirrorEnabled ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`gomo-wiz-method-btn ${lequeCadConfig.snapEnabled ? 'active' : ''}`}
+                    style={{ padding: '7px 6px', fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+                    onClick={() => setLequeCadConfig((p) => ({ ...p, snapEnabled: !p.snapEnabled }))}
+                  >
+                    <Magnet size={14} />
+                    Imã {lequeCadConfig.snapEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <small style={{ color: '#94a3b8', fontSize: '0.7rem', lineHeight: 1.35 }}>
+                  Com <strong>Espelho ON</strong>, tudo que você riscar no 1º gomo da ponta espelha automaticamente no último gomo da outra ponta!
+                </small>
+
+                {fanArtworkSrc && (
+                  <div className="gomo-wiz-field" style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem', color: '#cbd5e1', gap: 6 }}>
+                      <span>Imagem de fundo (desenho)</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <strong>{Math.round(lequeCadConfig.artworkOpacity * 100)}%</strong>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLequeCadConfig((p) => ({
+                              ...p,
+                              artworkOpacity: p.artworkOpacity > 0.01 ? 0 : 1,
+                            }))
+                          }
+                          style={{
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            border: '1px solid rgba(148, 163, 184, 0.35)',
+                            background: lequeCadConfig.artworkOpacity <= 0.01 ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
+                            color: lequeCadConfig.artworkOpacity <= 0.01 ? '#7dd3fc' : '#cbd5e1',
+                            fontSize: '0.67rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {lequeCadConfig.artworkOpacity <= 0.01 ? 'Mostrar desenho' : 'Ocultar desenho'}
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(lequeCadConfig.artworkOpacity * 100)}
+                      onChange={(e) =>
+                        setLequeCadConfig((p) => ({ ...p, artworkOpacity: Number(e.target.value) / 100 }))
+                      }
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                )}
+
+                {lequeCadConfig.curves.length > 0 && (
+                  <button
+                    type="button"
+                    className="gomo-wiz-btn"
+                    style={{ width: '100%', fontSize: '0.74rem', borderColor: 'rgba(239, 68, 68, 0.4)', color: '#fca5a5' }}
+                    onClick={() => {
+                      lastAutoImportSigRef.current = '';
+                      handleCadCurvesChange([], true);
+                      setLequeCadConfig((p) => ({ ...p, artSeamOnVectorPaths: false }));
+                      setSelectedCadCurveId(null);
+                      setSelectedCadNodeIdx(null);
+                    }}
+                  >
+                    <Trash2 size={13} />
+                    Limpar todas as curvas CAD ({lequeCadConfig.curves.length})
+                  </button>
+                )}
+
+                {lastAutoSavedTime && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, paddingTop: 4, borderTop: '1px solid rgba(148, 163, 184, 0.14)' }}>
+                    <span style={{ fontSize: '0.68rem', color: '#86efac' }}>
+                      ✓ Salvo automaticamente ({lastAutoSavedTime})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearLequeDraft(draftStorageKey);
+                        setLastAutoSavedTime(null);
+                        setLequeCadConfig(createDefaultLequeCadConfig(bainhaLateralCm));
+                        setFanArtworkSrc(null);
+                        setFanReadyWarps({});
+                        setFanConeArtworks({});
+                        setFanArtworkScaleX(100);
+                        setFanArtworkScaleY(100);
+                        setFanArtworkOffsetX(0);
+                        setFanArtworkOffsetY(0);
+                      }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#94a3b8',
+                        fontSize: '0.68rem',
+                        textDecoration: 'underline',
+                        cursor: 'pointer',
+                        padding: 0,
+                      }}
+                    >
+                      Limpar rascunho
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {isLequeLiso && fanArtworkSrc && (
                 <div
                   className="gomo-wiz-card"
                   style={{
                     gap: 8,
-                    borderColor: 'rgba(245, 158, 11, 0.38)',
-                    background: 'linear-gradient(180deg, rgba(245, 158, 11, 0.08), rgba(15, 23, 42, 0.92))',
+                    borderColor: 'rgba(245, 158, 11, 0.3)',
+                    background: 'rgba(15, 23, 42, 0.92)',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Sparkles size={15} color="#f59e0b" />
-                    <span className="gomo-wiz-card-title" style={{ margin: 0, color: '#fcd34d' }}>
-                      Estúdio de Vetorização (Riscado)
-                    </span>
-                  </div>
-                  <small style={{ color: '#cbd5e1', fontSize: '0.73rem', lineHeight: 1.35 }}>
-                    Envie 1 imagem ou 2 partes (cima + baixo), limpe subtons e compare <strong>Original × Vetorizado</strong> lado a lado antes de aplicar no molde.
-                  </small>
-                  <button
-                    type="button"
-                    className="gomo-wiz-btn primary"
-                    style={{ width: '100%' }}
-                    onClick={() => setVectorStudioOpen(true)}
-                  >
-                    <Sparkles size={14} />
-                    {fanArtworkSrc ? 'Abrir Estúdio Lado a Lado' : 'Enviar & Vetorizar Leque'}
-                  </button>
-
-                  {fanArtworkSrc && coneCount >= 2 && (
+                  {coneCount >= 2 && (
                     <button
                       type="button"
                       className="gomo-wiz-btn amber"
@@ -2783,9 +4008,7 @@ export function GomoWizardWorkspace({
                     </button>
                   )}
 
-                  {fanArtworkSrc && (
-                    <>
-                      <div className="gomo-wiz-field" style={{ margin: 0 }}>
+                    <div className="gomo-wiz-field" style={{ margin: 0 }}>
                         <label>Limpeza de subtons</label>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
                           {(
@@ -2834,8 +4057,6 @@ export function GomoWizardWorkspace({
                           ))}
                         </div>
                       </div>
-                    </>
-                  )}
                 </div>
               )}
 
@@ -4026,7 +5247,7 @@ export function GomoWizardWorkspace({
                 </>
               )}
 
-              {fanArtworkSrc && (
+              {(fanArtworkSrc || lequeCadConfig.curves.length > 0) && (
                 <div className="gomo-wiz-card" style={{ gap: 8 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span className="gomo-wiz-card-title" style={{ margin: 0 }}>
@@ -4034,26 +5255,80 @@ export function GomoWizardWorkspace({
                     </span>
                     {vectorizingArtwork && <Loader2 size={13} className="spin" />}
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5 }}>
                     <button
                       type="button"
-                      className={`gomo-wiz-method-btn ${!fanArtworkOutlineOnly ? 'active' : ''}`}
-                      onClick={() => setFanArtworkOutlineOnly(false)}
+                      className={`gomo-wiz-method-btn ${fanPrintArtStyle === 'color' ? 'active' : ''}`}
+                      style={{ fontSize: '0.73rem', padding: '7px 4px' }}
+                      onClick={() => {
+                        setFanPrintArtStyle('color');
+                        setFanArtworkOutlineOnly(false);
+                      }}
                     >
                       Colorido
                     </button>
                     <button
                       type="button"
-                      className={`gomo-wiz-method-btn ${fanArtworkOutlineOnly ? 'active' : ''}`}
+                      className={`gomo-wiz-method-btn ${fanPrintArtStyle === 'outline' ? 'active' : ''}`}
+                      style={{ fontSize: '0.73rem', padding: '7px 4px' }}
                       onClick={() => {
-                        setFanArtworkOutlineOnly(true);
+                        setFanPrintArtStyle('outline');
                         setFanArtworkVectorize(true);
                       }}
                     >
-                      Apenas traços
+                      Apenas traço
+                    </button>
+                    <button
+                      type="button"
+                      className={`gomo-wiz-method-btn ${fanPrintArtStyle === 'risk_seams' ? 'active' : ''}`}
+                      style={{ fontSize: '0.73rem', padding: '7px 4px' }}
+                      onClick={() => {
+                        setFanPrintArtStyle('risk_seams');
+                        lastAutoImportSigRef.current = '';
+                        setLequeCadConfig((p) => ({
+                          ...p,
+                          artSeamEnabled: true,
+                          artSeamOnVectorPaths: true,
+                          artSeamSide: p.artSeamSide === 'none' ? 'both' : p.artSeamSide,
+                        }));
+                      }}
+                    >
+                      Apenas risco (bainhas)
                     </button>
                   </div>
-                  {fanArtworkOutlineOnly && (
+                  {fanPrintArtStyle === 'color' && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 7,
+                        cursor: 'pointer',
+                        fontSize: '0.74rem',
+                        color: '#cbd5e1',
+                        marginTop: 2,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={fanPrintIncludeDrawingSeams}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setFanPrintIncludeDrawingSeams(checked);
+                          if (checked) {
+                            lastAutoImportSigRef.current = '';
+                            setLequeCadConfig((p) => ({
+                              ...p,
+                              artSeamEnabled: true,
+                              artSeamOnVectorPaths: true,
+                              artSeamSide: p.artSeamSide === 'none' ? 'both' : p.artSeamSide,
+                            }));
+                          }
+                        }}
+                      />
+                      <span>Incluir contornos e bainhas do desenho por cima</span>
+                    </label>
+                  )}
+                  {fanPrintArtStyle === 'outline' && (
                     <div className="gomo-wiz-field" style={{ marginTop: 2 }}>
                       <label>Espessura do traço: {fanArtworkOutlineWidth}</label>
                       <input
@@ -4066,10 +5341,12 @@ export function GomoWizardWorkspace({
                       />
                     </div>
                   )}
-                  <small style={{ color: '#94a3b8', fontSize: '0.72rem', lineHeight: 1.3 }}>
-                    {fanArtworkOutlineOnly
-                      ? 'Imprime somente as linhas de contorno em preto sobre fundo branco (economia de tinta / risco).'
-                      : 'Imprime o desenho preenchido com as cores.'}
+                  <small style={{ color: '#94a3b8', fontSize: '0.72rem', lineHeight: 1.35 }}>
+                    {fanPrintArtStyle === 'risk_seams'
+                      ? 'Fundo branco limpo com somente os contornos automáticos/manuais, linhas da bainha (divisa + Lado A azul + Lado B laranja), nomes das cores e bainhas do molde.'
+                      : fanPrintArtStyle === 'outline'
+                        ? 'Imprime somente o traço simples em preto sobre fundo branco (sem preenchimento e sem bainhas duplas).'
+                        : 'Imprime o desenho colorido preenchido (com ou sem as linhas da bainha por cima).'}
                   </small>
                 </div>
               )}
@@ -4224,54 +5501,6 @@ export function GomoWizardWorkspace({
               </div>
 
               {/* Marca d'água no molde: Logo do sistema (grátis) ou Logo do cliente (1 crédito/molde) */}
-              {fanArtworkSrc && (
-                <div className="gomo-wiz-card" style={{ gap: 8 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span className="gomo-wiz-card-title" style={{ margin: 0 }}>
-                      Estilo do desenho na impressão
-                    </span>
-                    {vectorizingArtwork && <Loader2 size={13} className="spin" />}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <button
-                      type="button"
-                      className={`gomo-wiz-method-btn ${!fanArtworkOutlineOnly ? 'active' : ''}`}
-                      onClick={() => setFanArtworkOutlineOnly(false)}
-                    >
-                      Colorido
-                    </button>
-                    <button
-                      type="button"
-                      className={`gomo-wiz-method-btn ${fanArtworkOutlineOnly ? 'active' : ''}`}
-                      onClick={() => {
-                        setFanArtworkOutlineOnly(true);
-                        setFanArtworkVectorize(true);
-                      }}
-                    >
-                      Apenas traços
-                    </button>
-                  </div>
-                  {fanArtworkOutlineOnly && (
-                    <div className="gomo-wiz-field" style={{ marginTop: 2 }}>
-                      <label>Espessura do traço: {fanArtworkOutlineWidth}</label>
-                      <input
-                        type="range"
-                        min={1}
-                        max={5}
-                        step={1}
-                        value={fanArtworkOutlineWidth}
-                        onChange={(e) => setFanArtworkOutlineWidth(Number(e.target.value))}
-                      />
-                    </div>
-                  )}
-                  <small style={{ color: '#94a3b8', fontSize: '0.72rem', lineHeight: 1.3 }}>
-                    {fanArtworkOutlineOnly
-                      ? 'Imprime somente as linhas de contorno em preto sobre fundo branco (economia de tinta / risco).'
-                      : 'Imprime o desenho preenchido com as cores.'}
-                  </small>
-                </div>
-              )}
-
               {renderWatermarkCard()}
 
               <button
@@ -4347,7 +5576,7 @@ export function GomoWizardWorkspace({
                   style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                   onClick={() =>
                     step === 'fan' || (step === 'print' && isLeque)
-                      ? lequeCanvasRef.current?.zoomBy(1 / 1.25)
+                      ? lequeCanvasRef.current?.zoomBy(1 / 1.35)
                       : step === 'tacos'
                         ? tacoCanvasRef.current?.zoomBy(1.28)
                         : panZoomRef.current?.zoomBy(1.28)
@@ -4360,12 +5589,12 @@ export function GomoWizardWorkspace({
                   <input
                     type="range"
                     min={50}
-                    max={600}
-                    step={10}
-                    value={Math.max(50, Math.min(600, lequeZoomPct))}
+                    max={5000}
+                    step={25}
+                    value={Math.max(50, Math.min(5000, lequeZoomPct))}
                     onChange={(e) => lequeCanvasRef.current?.setZoomPct(Number(e.target.value))}
                     title={`Zoom do leque (${lequeZoomPct}%)`}
-                    style={{ width: 92, accentColor: '#f59e0b' }}
+                    style={{ width: 98, accentColor: '#f59e0b' }}
                   />
                 )}
                 <button
@@ -4389,7 +5618,7 @@ export function GomoWizardWorkspace({
                   style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                   onClick={() =>
                     step === 'fan' || (step === 'print' && isLeque)
-                      ? lequeCanvasRef.current?.zoomBy(1.25)
+                      ? lequeCanvasRef.current?.zoomBy(1.35)
                       : step === 'tacos'
                         ? tacoCanvasRef.current?.zoomBy(0.78)
                         : panZoomRef.current?.zoomBy(0.78)
@@ -4994,20 +6223,426 @@ export function GomoWizardWorkspace({
             </div>
           )}
 
-          {/* STEP 4 LEQUE VIEWPORT: MONTAGEM DO LEQUE (60 FPS Canvas 2D with scroll zoom) */}
+          {/* STEP 4 LEQUE VIEWPORT: MONTAGEM DO LEQUE (60 FPS Canvas 2D + AutoCAD Curve Editor) */}
           {step === 'fan' && isLeque && (
-            <div className="gomo-wiz-canvas-stage" style={{ padding: 0, overflow: 'hidden' }}>
-              <LequeCanvasViewport
-                ref={lequeCanvasRef}
-                variant="workspace"
-                projectName={projectName}
-                geom={geom}
-                taq={taq}
-                smooth={taqSettings.smooth}
-                layout={lequeLayout}
-                artwork={fanArtwork}
-                onZoomPctChange={setLequeZoomPct}
-              />
+            <div className="gomo-wiz-canvas-stage" style={{ padding: 0, overflow: 'hidden', position: 'relative', display: 'flex', flexDirection: 'column' }}>
+              {/* Barra de Ferramentas AutoCAD sobre o Leque */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '7px 10px',
+                  background: 'rgba(11, 17, 30, 0.96)',
+                  borderBottom: '1px solid rgba(56, 189, 248, 0.24)',
+                  zIndex: 4,
+                }}
+              >
+                {(
+                  [
+                    ['pan', 'Mover', Hand],
+                    ['spline', 'Curva (AutoCAD)', Spline],
+                    ['polyline', 'Linha Reta', PenTool],
+                    ['select', 'Editar Nós', MousePointer2],
+                    ['delete-node', 'Apagar Nó', Scissors],
+                    ['erase', 'Apagar Linha', Eraser],
+                  ] as const
+                ).map(([toolId, toolLabel, IconComp]) => {
+                  const active = lequeCadTool === toolId;
+                  const isDanger = toolId === 'delete-node' || toolId === 'erase';
+                  return (
+                    <button
+                      key={toolId}
+                      type="button"
+                      onClick={() => setLequeCadTool(toolId)}
+                      title={
+                        toolId === 'delete-node'
+                          ? 'Clique em qualquer ponto (nó) da linha para apagar só aquele ponto e unir os vizinhos'
+                          : toolId === 'erase'
+                            ? 'Clique em uma linha inteira para excluí-la'
+                            : undefined
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        padding: '5px 9px',
+                        borderRadius: 7,
+                        border: active
+                          ? isDanger
+                            ? '1px solid #f87171'
+                            : '1px solid #7cf51a'
+                          : '1px solid rgba(148, 163, 184, 0.25)',
+                        background: active
+                          ? isDanger
+                            ? 'rgba(239, 68, 68, 0.24)'
+                            : 'rgba(124, 245, 26, 0.18)'
+                          : 'rgba(30, 41, 59, 0.65)',
+                        color: active ? (isDanger ? '#fecaca' : '#d9f99d') : '#cbd5e1',
+                        fontSize: '0.73rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <IconComp size={13} />
+                      <span>{toolLabel}</span>
+                    </button>
+                  );
+                })}
+
+                <span style={{ width: 1, height: 18, background: 'rgba(148, 163, 184, 0.22)', margin: '0 2px' }} />
+
+                <button
+                  type="button"
+                  onClick={() => setLequeCadConfig((p) => ({ ...p, mirrorEnabled: !p.mirrorEnabled }))}
+                  title="Modo Espelho: o que desenhar no 1º gomo da ponta espelha no último gomo"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '5px 9px',
+                    borderRadius: 7,
+                    border: lequeCadConfig.mirrorEnabled
+                      ? '1px solid #38bdf8'
+                      : '1px solid rgba(148, 163, 184, 0.25)',
+                    background: lequeCadConfig.mirrorEnabled
+                      ? 'rgba(56, 189, 248, 0.2)'
+                      : 'rgba(30, 41, 59, 0.65)',
+                    color: lequeCadConfig.mirrorEnabled ? '#bae6fd' : '#94a3b8',
+                    fontSize: '0.73rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <FlipHorizontal2 size={13} />
+                  <span>Espelho</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={cadUndoStack.length === 0}
+                  onClick={handleCadUndo}
+                  title="Desfazer (Ctrl+Z)"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '5px 7px',
+                    borderRadius: 7,
+                    border: '1px solid rgba(148, 163, 184, 0.25)',
+                    background: 'rgba(30, 41, 59, 0.65)',
+                    color: cadUndoStack.length === 0 ? '#475569' : '#e2e8f0',
+                    cursor: cadUndoStack.length === 0 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <Undo2 size={13} />
+                </button>
+                <button
+                  type="button"
+                  disabled={cadRedoStack.length === 0}
+                  onClick={handleCadRedo}
+                  title="Refazer (Ctrl+Y)"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '5px 7px',
+                    borderRadius: 7,
+                    border: '1px solid rgba(148, 163, 184, 0.25)',
+                    background: 'rgba(30, 41, 59, 0.65)',
+                    color: cadRedoStack.length === 0 ? '#475569' : '#e2e8f0',
+                    cursor: cadRedoStack.length === 0 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <Redo2 size={13} />
+                </button>
+
+                {cadDraftCount >= 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => lequeCanvasRef.current?.undoDraftPoint()}
+                      title="Voltar 1 ponto (Backspace, Z ou Ctrl+Z — pode apertar várias vezes)"
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: 7,
+                        border: '1px solid #facc15',
+                        background: 'rgba(250, 204, 21, 0.16)',
+                        color: '#fef08a',
+                        fontSize: '0.73rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ↩ Voltar ponto ({cadDraftCount})
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => lequeCanvasRef.current?.startSharedBorderJump()}
+                      title="Pular trecho sobre linha já existente sem duplicar linha nem bainha (tecla P)"
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 7,
+                        border: cadPendingJump || cadDraftTouchedCurve
+                          ? '1.5px solid #38bdf8'
+                          : '1px solid rgba(56, 189, 248, 0.45)',
+                        background: cadPendingJump
+                          ? '#0284c7'
+                          : cadDraftTouchedCurve
+                            ? 'rgba(56, 189, 248, 0.32)'
+                            : 'rgba(14, 165, 233, 0.14)',
+                        color: cadPendingJump ? '#ffffff' : '#bae6fd',
+                        fontSize: '0.73rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {cadPendingJump
+                        ? '↪ Clique onde sair na borda...'
+                        : cadDraftTouchedCurve
+                          ? '↪ Encostou na linha! Sair em outro ponto (P)'
+                          : '↪ Pular p/ outra borda (P)'}
+                    </button>
+                  </>
+                )}
+
+                {cadDraftCount >= 2 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => lequeCanvasRef.current?.finishDraft(false)}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 7,
+                        border: 'none',
+                        background: '#22c55e',
+                        color: '#052e16',
+                        fontSize: '0.73rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ✓ Finalizar curva (Enter)
+                    </button>
+                    {cadDraftCount >= 3 && (
+                      <button
+                        type="button"
+                        onClick={() => lequeCanvasRef.current?.finishDraft(true)}
+                        style={{
+                          padding: '5px 9px',
+                          borderRadius: 7,
+                          border: '1px solid #38bdf8',
+                          background: 'rgba(56, 189, 248, 0.2)',
+                          color: '#bae6fd',
+                          fontSize: '0.73rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Fechar contorno
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => lequeCanvasRef.current?.cancelDraft()}
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 7,
+                        border: '1px solid rgba(239, 68, 68, 0.45)',
+                        background: 'rgba(239, 68, 68, 0.14)',
+                        color: '#fca5a5',
+                        fontSize: '0.72rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Cancelar
+                    </button>
+                  </>
+                )}
+
+                {selectedCadCurve && cadDraftCount === 0 && (
+                  <>
+                    <span style={{ width: 1, height: 18, background: 'rgba(148, 163, 184, 0.22)', margin: '0 2px' }} />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCadCurvesChange(
+                          lequeCadConfig.curves.map((c) =>
+                            c.id === selectedCadCurve.id
+                              ? { ...c, kind: c.kind === 'polyline' ? 'bezier' : 'polyline' }
+                              : c
+                          ),
+                          true
+                        )
+                      }
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 7,
+                        border: '1px solid rgba(148, 163, 184, 0.35)',
+                        background: 'rgba(30, 41, 59, 0.8)',
+                        color: '#e2e8f0',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {selectedCadCurve.kind === 'polyline' ? 'Virar Curva' : 'Virar Reta'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateSelectedCadCurveWithMirror(
+                          (c) => ({ ...c, fromAuto: false, closed: !c.closed }),
+                          true
+                        )
+                      }
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 7,
+                        border: '1px solid rgba(148, 163, 184, 0.35)',
+                        background: 'rgba(30, 41, 59, 0.8)',
+                        color: '#e2e8f0',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {selectedCadCurve.closed ? 'Abrir curva' : 'Fechar curva'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCadCurvesChange(
+                          lequeCadConfig.curves.map((c) =>
+                            c.id === selectedCadCurve.id ? { ...c, fromAuto: false, mirror: !c.mirror } : c
+                          ),
+                          true
+                        )
+                      }
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 7,
+                        border: selectedCadCurve.mirror ? '1px solid #38bdf8' : '1px solid rgba(148, 163, 184, 0.35)',
+                        background: selectedCadCurve.mirror ? 'rgba(56, 189, 248, 0.2)' : 'rgba(30, 41, 59, 0.8)',
+                        color: selectedCadCurve.mirror ? '#bae6fd' : '#cbd5e1',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {selectedCadCurve.mirror ? 'Espelho: SIM' : 'Espelho: NÃO'}
+                    </button>
+                    {selectedCadNodeIdx !== null && selectedCadCurve.points.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const idxToRemove = selectedCadNodeIdx;
+                          const sec = lequeLayout.sectors.find(
+                            (s) => s.coneIndex === selectedCadCurve.coneIndex && s.partIndex === 0
+                          );
+                          const nextCurves = applyDeleteNodeWithMirror(
+                            sec,
+                            geom,
+                            lequeCadConfig.curves,
+                            selectedCadCurve.id,
+                            idxToRemove,
+                            lequeCadConfig.mirrorEnabled
+                          );
+                          handleCadCurvesChange(nextCurves, true);
+                          if (!nextCurves.some((c) => c.id === selectedCadCurve.id)) {
+                            setSelectedCadCurveId(null);
+                          }
+                          setSelectedCadNodeIdx(null);
+                        }}
+                        style={{
+                          padding: '5px 8px',
+                          borderRadius: 7,
+                          border: '1px solid #f87171',
+                          background: 'rgba(239, 68, 68, 0.24)',
+                          color: '#fecaca',
+                          fontSize: '0.71rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ✂ Apagar este nó
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const sec = lequeLayout.sectors.find(
+                          (s) => s.coneIndex === selectedCadCurve.coneIndex && s.partIndex === 0
+                        );
+                        const twin =
+                          lequeCadConfig.mirrorEnabled && sec && !selectedCadCurve.mirror
+                            ? findSymmetricMirrorCurve(sec, geom, lequeCadConfig.curves, selectedCadCurve.id)
+                            : null;
+                        handleCadCurvesChange(
+                          lequeCadConfig.curves.filter(
+                            (c) => c.id !== selectedCadCurve.id && c.id !== twin?.id
+                          ),
+                          true
+                        );
+                        setSelectedCadCurveId(null);
+                        setSelectedCadNodeIdx(null);
+                      }}
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 7,
+                        border: '1px solid rgba(239, 68, 68, 0.45)',
+                        background: 'rgba(239, 68, 68, 0.14)',
+                        color: '#fca5a5',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Excluir curva
+                    </button>
+                  </>
+                )}
+
+                <span style={{ marginLeft: 'auto', fontSize: '0.69rem', color: '#94a3b8' }}>
+                  {lequeCadTool === 'spline'
+                    ? 'Clique p/ marcar ponto · Clique e SEGURE arrastando p/ curvar entre os 2 pontos · Backspace / Z / Ctrl+Z volta ponto · Clique no ponto amarelo fecha a cor · Enter finaliza'
+                    : lequeCadTool === 'polyline'
+                      ? 'Clique p/ linha reta · Backspace / Z / Ctrl+Z volta ponto · Clique no ponto amarelo fecha · Enter finaliza'
+                      : lequeCadTool === 'select'
+                        ? 'Arraste os pontos verdes (nós) ou quadrados amarelos (curva) · Clique nos pontos azuis p/ adicionar nó · Botão direito ou "Apagar este nó" remove o ponto'
+                        : lequeCadTool === 'delete-node'
+                          ? 'Clique em qualquer ponto vermelho (nó) para apagar só aquele ponto e unir os vizinhos · Ctrl+Z desfaz'
+                          : lequeCadTool === 'erase'
+                            ? 'Clique em qualquer linha inteira para apagar'
+                            : 'Arraste para mover · Rodinha para dar zoom'}
+                </span>
+              </div>
+
+              <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+                <LequeCanvasViewport
+                  ref={lequeCanvasRef}
+                  variant="workspace"
+                  projectName={projectName}
+                  geom={geom}
+                  taq={taq}
+                  smooth={taqSettings.smooth}
+                  layout={lequeLayout}
+                  artwork={fanArtwork}
+                  onZoomPctChange={setLequeZoomPct}
+                  cadConfig={lequeCadConfig}
+                  cadTool={lequeCadTool}
+                  selectedCurveId={selectedCadCurveId}
+                  selectedNodeIdx={selectedCadNodeIdx}
+                  onCadCurvesChange={handleCadCurvesChange}
+                  onSelectCurve={(cid, nIdx) => {
+                    setSelectedCadCurveId(cid);
+                    setSelectedCadNodeIdx(nIdx);
+                  }}
+                  onDraftCountChange={setCadDraftCount}
+                  onDraftTouchCurve={setCadDraftTouchedCurve}
+                  onPendingJumpChange={setCadPendingJump}
+                />
+              </div>
             </div>
           )}
 
@@ -5054,7 +6689,8 @@ export function GomoWizardWorkspace({
                 sheetPlan={lequeSheetPlan}
                 real1to1Plan={lequeReal1to1Plan}
                 watermarkUrl={activeWatermarkUrl}
-                artwork={fanArtwork}
+                artwork={printFanArtwork}
+                cadConfig={printCadConfig}
                 onZoomPctChange={setLequeZoomPct}
               />
             </div>
@@ -5566,8 +7202,8 @@ export function GomoWizardWorkspace({
                     }
                     const { blob, filename } = isLeque
                       ? fanPrintMode === 'real1to1'
-                        ? await buildLequeReal1to1PdfBlob(projectName, geom, taq, taqSettings.smooth, lequeReal1to1Plan, activeWatermarkUrl, fanArtwork)
-                        : await buildLequePdfBlob(projectName, geom, taq, taqSettings.smooth, lequeSheetPlan, activeWatermarkUrl, fanArtwork)
+                        ? await buildLequeReal1to1PdfBlob(projectName, geom, taq, taqSettings.smooth, lequeReal1to1Plan, activeWatermarkUrl, printFanArtwork, printCadConfig)
+                        : await buildLequePdfBlob(projectName, geom, taq, taqSettings.smooth, lequeSheetPlan, activeWatermarkUrl, printFanArtwork, printCadConfig)
                       : await buildPlotterPdfBlob(
                           projectName,
                           geom,
@@ -5847,8 +7483,26 @@ export function GomoWizardWorkspace({
           goreSpan={readyAlignSpan}
           repeatAround={fanArtworkRepeat}
           warps={fanReadyWarps}
-          onChange={setFanReadyWarps}
-          onClose={() => setReadyAlignOpen(false)}
+          onChange={(nextWarps) => {
+            setFanReadyWarps(nextWarps);
+            const now = Date.now();
+            const snap = buildCurrentDraftSnapshot(nextWarps, now);
+            latestDraftSnapshotRef.current = snap;
+            saveLequeDraftSync(draftStorageKey, snap);
+            setLastAutoSavedTime(
+              new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+            );
+          }}
+          onClose={() => {
+            const now = Date.now();
+            const snap = buildCurrentDraftSnapshot(undefined, now);
+            latestDraftSnapshotRef.current = snap;
+            saveLequeDraftSync(draftStorageKey, snap);
+            setLastAutoSavedTime(
+              new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+            );
+            setReadyAlignOpen(false);
+          }}
         />
       )}
 

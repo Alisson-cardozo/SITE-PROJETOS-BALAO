@@ -7,6 +7,13 @@ import {
 } from './gomoWizardEngine';
 import { coonsPoint, warpEdgesOf, type WarpGrid } from './warpGrid';
 import {
+  drawCadCurvesInSectorPdf,
+  drawCadCurvesInUprightGorePdf,
+  drawGoreSeamAllowancesPdf,
+  drawVectorPathsBilateralSeamInSectorPdf,
+  type LequeCadConfig,
+} from './lequeCadEngine';
+import {
   despeckleLabels,
   filterSpeckleLabels,
   removeAntiAliasHalos,
@@ -66,6 +73,8 @@ export interface LequeArtworkConfig {
   coneArtworks?: Record<number, ConeArtworkSlice>;
   /** When true, render ONLY clean true-vector contour strokes (no color fill) */
   outlineOnly?: boolean;
+  /** When true, hide the base raster/vector artwork so ONLY CAD contours & bilateral seam lines print on white paper */
+  hideBaseArtwork?: boolean;
   /** Stroke thickness level (1..5) for outlineOnly mode */
   outlineWidth?: number;
   /** Optional fast-preview flag for interactive workspace/drag rendering (uses downscaled texture + lighter mesh). */
@@ -220,7 +229,7 @@ function drawImageTriangle(
 }
 
 /** Visual orientation of a template cone sector (so u = left→right, v = top→bottom as seen on screen). */
-function coneOrientation(geom: GomoGeometry, sec: FanSector): { flipU: boolean; flipV: boolean } {
+export function coneOrientation(geom: GomoGeometry, sec: FanSector): { flipU: boolean; flipV: boolean } {
   const span = Math.max(1, sec.goresInSector);
   const ymid = (sec.yStart + sec.yEnd) / 2;
   const hw = halfNetAt(geom, ymid);
@@ -910,15 +919,10 @@ export function drawWarpedArtworkInUprightGore(
     return;
   }
 
-  // READY-FAN MODE ('leque pronto'): unwrap the already-shaped leque image from its 2D fan layout onto this upright 1:1 gore!
-  if (img && artwork.fitMode === 'ready_fan' && artwork.readyFanLayout && artwork.readyFanLayout.sectors.length > 0) {
-    const rfLayout = artwork.readyFanLayout;
-    const pBox = rfLayout.previewBox;
-    const imgBoxW = Math.max(1e-3, pBox.width * scaleX);
-    const imgBoxH = Math.max(1e-3, pBox.height * scaleY);
-    const imgMinX = pBox.minX + pBox.width / 2 - imgBoxW / 2 + offX * pBox.width;
-    const imgMinY = pBox.minY + pBox.height / 2 - imgBoxH / 2 + offY * pBox.height;
-
+  // READY-FAN MODE ('leque pronto'): continuous zero-gap projection across full balloon height (matches cones seamlessly!)
+  if (img && artwork.fitMode === 'ready_fan') {
+    const L = Math.max(1e-3, geom.lengthCm);
+    const maxHw = maxHalfNetOf(geom);
     const drawTri = (
       sx0: number, sy0: number, sx1: number, sy1: number, sx2: number, sy2: number,
       dx0: number, dy0: number, dx1: number, dy1: number, dx2: number, dy2: number
@@ -955,35 +959,25 @@ export function drawWarpedArtworkInUprightGore(
     };
 
     for (let s = 0; s < strips; s++) {
-      const gy0 = (geom.lengthCm * s) / strips;
-      const gy1 = (geom.lengthCm * (s + 1)) / strips;
-      const gyMid = (gy0 + gy1) * 0.5;
-      // Find the matching sector (partIndex 0) that covers gyMid
-      let sIdx = rfLayout.sectors.findIndex(
-        (sec) => sec.partIndex === 0 && gyMid >= sec.yStart - 1e-3 && gyMid <= sec.yEnd + 1e-3
-      );
-      if (sIdx < 0) {
-        sIdx = rfLayout.sectors.findIndex(
-          (sec) => gyMid >= sec.yStart - 1e-3 && gyMid <= sec.yEnd + 1e-3
-        );
-      }
-      if (sIdx < 0) continue;
-      const sec = rfLayout.sectors[sIdx];
-      const gOff = rfLayout.gridOffsets[sIdx] ?? { x: 0, y: 0 };
-      const gInSec = Math.min(sec.goresInSector - 1, localG % Math.max(1, sec.goresInSector));
+      const gy0 = (L * s) / strips;
+      const gy1 = (L * (s + 1)) / strips;
+      const vBot = 1 - gy0 / L;
+      const vTop = 1 - gy1 / L;
+      const svB = (0.5 + (vBot - 0.5) / scaleY - offY) * imgH;
+      const svT = (0.5 + (vTop - 0.5) / scaleY - offY) * imgH;
+      if (svB <= 0 || svT >= imgH) continue;
 
-      const hw0 = halfNetAt(geom, gy0);
-      const hw1 = halfNetAt(geom, gy1);
-      const toSrcUV = (gy: number, lx: number): [number, number] => {
-        const [px, py] = sec.mapPoint(gInSec, gy, lx);
-        const u = (px + gOff.x - imgMinX) / imgBoxW;
-        const v = (py + gOff.y - imgMinY) / imgBoxH;
-        return [u * imgW, v * imgH];
-      };
-      const [sBLx, sBLy] = toSrcUV(gy0, -hw0);
-      const [sBRx, sBRy] = toSrcUV(gy0, hw0);
-      const [sTLx, sTLy] = toSrcUV(gy1, -hw1);
-      const [sTRx, sTRy] = toSrcUV(gy1, hw1);
+      const wr0 = halfNetAt(geom, gy0) / maxHw;
+      const wr1 = halfNetAt(geom, gy1) / maxHw;
+      const uL0 = 0.5 + ((mirrorBlock ? (localG + 1) / span : localG / span) - 0.5) * wr0;
+      const uR0 = 0.5 + ((mirrorBlock ? localG / span : (localG + 1) / span) - 0.5) * wr0;
+      const uL1 = 0.5 + ((mirrorBlock ? (localG + 1) / span : localG / span) - 0.5) * wr1;
+      const uR1 = 0.5 + ((mirrorBlock ? localG / span : (localG + 1) / span) - 0.5) * wr1;
+
+      const sBLx = (0.5 + (uL0 - 0.5) / scaleX - offX) * imgW;
+      const sBRx = (0.5 + (uR0 - 0.5) / scaleX - offX) * imgW;
+      const sTLx = (0.5 + (uL1 - 0.5) / scaleX - offX) * imgW;
+      const sTRx = (0.5 + (uR1 - 0.5) / scaleX - offX) * imgW;
 
       const dBLx = xL(gy0);
       const dBRx = xR(gy0);
@@ -992,8 +986,8 @@ export function drawWarpedArtworkInUprightGore(
       const dTRx = xR(gy1);
       const dTy = yMapFn(gy1);
 
-      drawTri(sTLx, sTLy, sTRx, sTRy, sBRx, sBRy, dTLx, dTy, dTRx, dTy, dBRx, dBy);
-      drawTri(sTLx, sTLy, sBRx, sBRy, sBLx, sBLy, dTLx, dTy, dBRx, dBy, dBLx, dBy);
+      drawTri(sTLx, svT, sTRx, svT, sBRx, svB, dTLx, dTy, dTRx, dTy, dBRx, dBy);
+      drawTri(sTLx, svT, sBRx, svB, sBLx, svB, dTLx, dTy, dBRx, dBy, dBLx, dBy);
     }
     ctx.restore();
     return;
@@ -1114,6 +1108,53 @@ export function drawWarpedArtworkInUprightGore(
   ctx.restore();
 }
 
+export interface LequeSectorBleed {
+  leftCm: number;
+  rightCm: number;
+  bottomCm: number;
+  topCm: number;
+}
+
+export function maxHalfNetOf(geom: GomoGeometry): number {
+  const L = Math.max(1e-3, geom.lengthCm);
+  let mx = 1e-3;
+  const samples = 40;
+  for (let i = 0; i <= samples; i++) {
+    const hw = halfNetAt(geom, (L * i) / samples);
+    if (hw > mx) mx = hw;
+  }
+  return mx;
+}
+
+export function computeSectorBleed(
+  sector: FanSector,
+  totalCones: number,
+  cad?: {
+    goreSeamEnabled: boolean;
+    goreSeamCm: number;
+    goreSeamSide: 'both' | 'left' | 'right' | 'none';
+    coneSeamEnabled: boolean;
+    coneSeamCm: number;
+    coneSeamSide: 'both' | 'top' | 'bottom' | 'none';
+  } | null
+): LequeSectorBleed {
+  if (!cad) return { leftCm: 0, rightCm: 0, bottomCm: 0, topCm: 0 };
+  const gSeam = cad.goreSeamEnabled && cad.goreSeamCm > 0 ? cad.goreSeamCm : 0;
+  const cSeam = cad.coneSeamEnabled && cad.coneSeamCm > 0 && totalCones > 1 ? cad.coneSeamCm : 0;
+  return {
+    leftCm: gSeam > 0 && (cad.goreSeamSide === 'both' || cad.goreSeamSide === 'left') ? gSeam : 0,
+    rightCm: gSeam > 0 && (cad.goreSeamSide === 'both' || cad.goreSeamSide === 'right') ? gSeam : 0,
+    bottomCm:
+      cSeam > 0 && sector.coneIndex > 0 && (cad.coneSeamSide === 'both' || cad.coneSeamSide === 'bottom')
+        ? cSeam
+        : 0,
+    topCm:
+      cSeam > 0 && sector.coneIndex < totalCones - 1 && (cad.coneSeamSide === 'both' || cad.coneSeamSide === 'top')
+        ? cSeam
+        : 0,
+  };
+}
+
 /**
  * Draws a warped artwork slice inside a curved/fan `FanSector` gore `g` using affine strip mapping.
  */
@@ -1126,7 +1167,8 @@ export function drawWarpedArtworkInFanGore(
   artwork: LequeArtworkConfig,
   toScreen: (px: number, py: number) => [number, number],
   strips = 22,
-  coneImgMap?: Record<number, HTMLImageElement>
+  coneImgMap?: Record<number, HTMLImageElement>,
+  bleed?: LequeSectorBleed | null
 ): void {
   const isPerCone = artwork.fitMode === 'ready_fan_cones';
   const span = Math.max(1, Math.round(artwork.goreSpan || 1));
@@ -1145,38 +1187,33 @@ export function drawWarpedArtworkInFanGore(
   const offX = (artwork.offsetXPct || 0) / 100;
   const offY = (artwork.offsetYPct || 0) / 100;
 
-  const u0 = localG / span;
-  const u1 = (localG + 1) / span;
-  const srcU0 = 0.5 + (u0 - 0.5) / scaleX - offX;
-  const srcU1 = 0.5 + (u1 - 0.5) / scaleX - offX;
-  if (srcU1 <= 0 || srcU0 >= 1) return;
+  const gLeftCm = goreInSectorIdx === 0 ? (bleed?.leftCm ?? 0) : 0;
+  const gRightCm = goreInSectorIdx === sector.goresInSector - 1 ? (bleed?.rightCm ?? 0) : 0;
+  const gBotCm = bleed?.bottomCm ?? 0;
+  const gTopCm = bleed?.topCm ?? 0;
+  const L = Math.max(1e-3, geom.lengthCm);
+  const yDraw0 = Math.max(0, sector.yStart - gBotCm);
+  const yDraw1 = Math.min(L, sector.yEnd + gTopCm);
 
-  const cU0 = Math.max(0, Math.min(1, srcU0));
-  const cU1 = Math.max(0, Math.min(1, srcU1));
-  if (cU1 - cU0 <= 1e-5) return;
-
-  const fracU0 = (cU0 - srcU0) / Math.max(1e-6, srcU1 - srcU0);
-  const fracU1 = (cU1 - srcU0) / Math.max(1e-6, srcU1 - srcU0);
-
-  // Clip strictly to the net gore silhouette so 0.75px triangle overlap never bleeds outside
+  // Clip to gore silhouette INCLUDING outward closing seams (left/right) and outward cone union flaps (top/bottom)!
   const clipSteps = Math.max(strips, 48);
   ctx.save();
   ctx.beginPath();
   for (let s = 0; s <= clipSteps; s++) {
-    const gy = sector.yStart + ((sector.yEnd - sector.yStart) * s) / clipSteps;
-    const [x, y] = toScreen(...sector.mapPoint(goreInSectorIdx, gy, -halfNetAt(geom, gy)));
+    const gy = yDraw0 + ((yDraw1 - yDraw0) * s) / clipSteps;
+    const [x, y] = toScreen(...sector.mapPoint(goreInSectorIdx, gy, -halfNetAt(geom, gy) - gLeftCm));
     if (s === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   }
   for (let s = clipSteps; s >= 0; s--) {
-    const gy = sector.yStart + ((sector.yEnd - sector.yStart) * s) / clipSteps;
-    const [x, y] = toScreen(...sector.mapPoint(goreInSectorIdx, gy, halfNetAt(geom, gy)));
+    const gy = yDraw0 + ((yDraw1 - yDraw0) * s) / clipSteps;
+    const [x, y] = toScreen(...sector.mapPoint(goreInSectorIdx, gy, halfNetAt(geom, gy) + gRightCm));
     ctx.lineTo(x, y);
   }
   ctx.closePath();
   ctx.clip();
 
-  // READY-FAN PER-CONE MODE ('cones separados'): project each cone's own uploaded image onto its exact sector bbox!
+  // READY-FAN PER-CONE MODE ('cones separados'): project each cone's own uploaded image onto its exact sector + bleed!
   if (isPerCone && artwork.coneArtworks && coneImgMap) {
     const slice = artwork.coneArtworks[sector.coneIndex];
     const cImg = coneImgMap[sector.coneIndex];
@@ -1192,7 +1229,6 @@ export function drawWarpedArtworkInFanGore(
     const tex = strips <= 24 || artwork.fastPreview ? previewTextureFor(cImg, 640) : cImg;
     const cW = Math.max(1, 'naturalWidth' in tex ? tex.naturalWidth || tex.width : tex.width || 1);
     const cH = Math.max(1, 'naturalHeight' in tex ? tex.naturalHeight || tex.height : tex.height || 1);
-    // Reference (template) sector used when aligning: same cone in the readyFanLayout grid
     const srcSec =
       artwork.readyFanLayout?.sectors.find((s) => s.coneIndex === sector.coneIndex && s.partIndex === 0) ?? sector;
     const gInSrc = Math.min(srcSec.goresInSector - 1, (globalG % cSpan) % Math.max(1, srcSec.goresInSector));
@@ -1205,10 +1241,12 @@ export function drawWarpedArtworkInFanGore(
     const dxBuf = new Float64Array((nStrips + 1) * colsP1);
     const dyBuf = new Float64Array((nStrips + 1) * colsP1);
     for (let s = 0; s <= nStrips; s++) {
-      const gy = sector.yStart + ((sector.yEnd - sector.yStart) * s) / nStrips;
+      const gy = yDraw0 + ((yDraw1 - yDraw0) * s) / nStrips;
       const hw = halfNetAt(geom, gy);
+      const lxMin = -hw - gLeftCm;
+      const lxMax = hw + gRightCm;
       for (let col = 0; col < colsP1; col++) {
-        const lx = (-1 + (2 * col) / nCols) * hw;
+        const lx = lxMin + ((lxMax - lxMin) * col) / nCols;
         const idx = s * colsP1 + col;
         const [sx, sy] = sample(gInSrc, gy, lx);
         const [dx, dy] = toScreen(...sector.mapPoint(goreInSectorIdx, gy, lx));
@@ -1244,54 +1282,10 @@ export function drawWarpedArtworkInFanGore(
     return;
   }
 
-  // READY-FAN MODE ('leque pronto'): project the already-shaped leque image directly onto the 2D fan silhouette!
-  if (img && artwork.fitMode === 'ready_fan' && artwork.readyFanLayout && artwork.readyFanLayout.sectors.length > 0) {
-    const rfLayout = artwork.readyFanLayout;
-    const pBox = rfLayout.previewBox;
-    let sIdx = rfLayout.sectors.findIndex((s) => s.id === sector.id);
-    if (sIdx < 0) {
-      sIdx = rfLayout.sectors.findIndex((s) => s.coneIndex === sector.coneIndex && s.partIndex === 0);
-    }
-    const gOff = sIdx >= 0 ? (rfLayout.gridOffsets[sIdx] ?? { x: 0, y: 0 }) : { x: 0, y: 0 };
+  const isReadyFan = artwork.fitMode === 'ready_fan';
+  const maxHw = isReadyFan ? maxHalfNetOf(geom) : 1;
 
-    const imgBoxW = Math.max(1e-3, pBox.width * scaleX);
-    const imgBoxH = Math.max(1e-3, pBox.height * scaleY);
-    const imgMinX = pBox.minX + pBox.width / 2 - imgBoxW / 2 + offX * pBox.width;
-    const imgMinY = pBox.minY + pBox.height / 2 - imgBoxH / 2 + offY * pBox.height;
-
-    const [dstX0, dstY0] = toScreen(imgMinX - gOff.x, imgMinY - gOff.y);
-    const [dstX1, dstY1] = toScreen(imgMinX + imgBoxW - gOff.x, imgMinY + imgBoxH - gOff.y);
-    const dstW = dstX1 - dstX0;
-    const dstH = dstY1 - dstY0;
-
-    if (artwork.outlineOnly && artwork.vectorPaths && artwork.vectorPaths.length > 0) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = Math.max(0.75, (artwork.outlineWidth ?? 2) * 0.55);
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (const path of artwork.vectorPaths) {
-        if (path.points.length < 2) continue;
-        ctx.beginPath();
-        for (let i = 0; i < path.points.length; i++) {
-          const [u, v] = path.points[i];
-          const px = dstX0 + u * dstW;
-          const py = dstY0 + v * dstH;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        if (path.closed) ctx.closePath();
-        ctx.stroke();
-      }
-    } else if (Math.abs(dstW) > 1 && Math.abs(dstH) > 1) {
-      ctx.drawImage(img, dstX0, dstY0, dstW, dstH);
-    }
-    ctx.restore();
-    return;
-  }
-
-  // TRUE VECTOR STROKE MODE: map traced smooth paths directly into curved fan gore!
+  // TRUE VECTOR STROKE MODE: map traced smooth paths directly into curved fan gore + outward seam flaps!
   if (artwork.outlineOnly && artwork.vectorPaths && artwork.vectorPaths.length > 0) {
     ctx.fillStyle = '#ffffff';
     ctx.fill();
@@ -1299,31 +1293,29 @@ export function drawWarpedArtworkInFanGore(
     ctx.lineWidth = Math.max(0.75, (artwork.outlineWidth ?? 2) * 0.55);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const L = Math.max(1e-3, geom.lengthCm);
 
     for (const path of artwork.vectorPaths) {
       if (path.points.length < 2) continue;
-      let minLx = Infinity;
-      let maxLx = -Infinity;
       let minGy = Infinity;
       let maxGy = -Infinity;
-      for (const [u, v] of path.points) {
-        const lx = (0.5 + (u + offX - 0.5) * scaleX) * span - localG;
+      for (const [, v] of path.points) {
         const gy = (1 - (0.5 + (v + offY - 0.5) * scaleY)) * L;
-        if (lx < minLx) minLx = lx;
-        if (lx > maxLx) maxLx = lx;
         if (gy < minGy) minGy = gy;
         if (gy > maxGy) maxGy = gy;
       }
-      if (maxLx < -0.05 || minLx > 1.05 || maxGy < sector.yStart - 1 || minGy > sector.yEnd + 1) continue;
+      if (maxGy < yDraw0 - 1.5 || minGy > yDraw1 + 1.5) continue;
 
       ctx.beginPath();
       for (let i = 0; i < path.points.length; i++) {
         const [u, v] = path.points[i];
-        const lx = (0.5 + (u + offX - 0.5) * scaleX) * span - localG;
         const gy = (1 - (0.5 + (v + offY - 0.5) * scaleY)) * L;
-        const hw = halfNetAt(geom, Math.max(0, Math.min(L, gy)));
-        const [px, py] = toScreen(...sector.mapPoint(goreInSectorIdx, gy, (lx * 2 - 1) * hw));
+        const gyClamped = Math.max(0, Math.min(L, gy));
+        const hw = halfNetAt(geom, gyClamped);
+        const uNorm = 0.5 + (u + offX - 0.5) * scaleX;
+        const uFlat = isReadyFan ? 0.5 + (uNorm - 0.5) / Math.max(0.05, hw / maxHw) : uNorm;
+        const lx = uFlat * span - localG;
+        const effLx = mirrorBlock ? 1 - lx : lx;
+        const [px, py] = toScreen(...sector.mapPoint(goreInSectorIdx, gy, (effLx * 2 - 1) * hw));
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
@@ -1371,57 +1363,118 @@ export function drawWarpedArtworkInFanGore(
     ctx.restore();
   };
 
-  const bilerp = (
-    fu: number,
-    fv: number,
-    tlx: number, tly: number,
-    trx: number, try_: number,
-    blx: number, bly: number,
-    brx: number, bry: number
-  ): [number, number] => {
-    const tx = tlx + (trx - tlx) * fu;
-    const ty = tly + (try_ - tly) * fu;
-    const bx = blx + (brx - blx) * fu;
-    const by = bly + (bry - bly) * fu;
-    return [tx + (bx - tx) * fv, ty + (by - ty) * fv];
+  /**
+   * Computes exact image source pixel (su, sv) for ANY (globalGore, localFrac, gy) —
+   * 100% continuous across ALL cone joins (ZERO gap loss!) in both `rect` and `ready_fan` modes!
+   */
+  const sampleSrcPx = (gIdxGlobal: number, localFrac: number, gy: number): [number, number] => {
+    const bIdx = Math.floor(gIdxGlobal / span);
+    const rG = ((gIdxGlobal % span) + span) % span;
+    const mir = artwork.repeatPattern === 'mirror' && (((bIdx % 2) + 2) % 2 === 1);
+    const effG = mir ? span - 1 - rG : rG;
+    const effF = mir ? -localFrac : localFrac;
+    const uFlat = (effG + (effF + 1) / 2) / span;
+    const uNorm = isReadyFan
+      ? 0.5 + (uFlat - 0.5) * (halfNetAt(geom, Math.max(0, Math.min(L, gy))) / maxHw)
+      : uFlat;
+    const vNorm = 1 - gy / L;
+    const su = (0.5 + (uNorm - 0.5) / scaleX - offX) * imgW;
+    const sv = (0.5 + (vNorm - 0.5) / scaleY - offY) * imgH;
+    return [su, sv];
   };
 
-  for (let s = 0; s < strips; s++) {
-    const gy0 = sector.yStart + ((sector.yEnd - sector.yStart) * s) / strips;
-    const gy1 = sector.yStart + ((sector.yEnd - sector.yStart) * (s + 1)) / strips;
-    const vBot = 1 - gy0 / Math.max(1e-3, geom.lengthCm);
-    const vTop = 1 - gy1 / Math.max(1e-3, geom.lengthCm);
+  const drawQuadBand = (
+    gy0: number,
+    gy1: number,
+    lx0L: number,
+    lx0R: number,
+    lx1L: number,
+    lx1R: number,
+    sBL: [number, number],
+    sBR: [number, number],
+    sTL: [number, number],
+    sTR: [number, number]
+  ) => {
+    const minSu = Math.min(sBL[0], sBR[0], sTL[0], sTR[0]);
+    const maxSu = Math.max(sBL[0], sBR[0], sTL[0], sTR[0]);
+    const minSv = Math.min(sBL[1], sBR[1], sTL[1], sTR[1]);
+    const maxSv = Math.max(sBL[1], sBR[1], sTL[1], sTR[1]);
+    if (maxSu <= 0 || minSu >= imgW || maxSv <= 0 || minSv >= imgH) return;
 
-    const srcVTop = 0.5 + (vTop - 0.5) / scaleY - offY;
-    const srcVBot = 0.5 + (vBot - 0.5) / scaleY - offY;
-    if (srcVBot <= 0 || srcVTop >= 1) continue;
+    const [pBLx, pBLy] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, lx0L));
+    const [pBRx, pBRy] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, lx0R));
+    const [pTLx, pTLy] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, lx1L));
+    const [pTRx, pTRy] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, lx1R));
 
-    const cVT = Math.max(0, Math.min(1, srcVTop));
-    const cVB = Math.max(0, Math.min(1, srcVBot));
-    if (cVB - cVT <= 1e-5) continue;
+    drawTexturedTri(sTL[0], sTL[1], sTR[0], sTR[1], sBR[0], sBR[1], pTLx, pTLy, pTRx, pTRy, pBRx, pBRy);
+    drawTexturedTri(sTL[0], sTL[1], sBR[0], sBR[1], sBL[0], sBL[1], pTLx, pTLy, pBRx, pBRy, pBLx, pBLy);
+  };
 
-    const fracVT = (cVT - srcVTop) / Math.max(1e-6, srcVBot - srcVTop);
-    const fracVB = (cVB - srcVTop) / Math.max(1e-6, srcVBot - srcVTop);
+  const wrapClosedBalloon = artwork.repeatAround || span >= geom.gomos;
+  const totalStrips = Math.max(strips, gBotCm > 0 || gTopCm > 0 ? strips + 4 : strips);
 
+  for (let s = 0; s < totalStrips; s++) {
+    const gy0 = yDraw0 + ((yDraw1 - yDraw0) * s) / totalStrips;
+    const gy1 = yDraw0 + ((yDraw1 - yDraw0) * (s + 1)) / totalStrips;
     const hw0 = halfNetAt(geom, gy0);
     const hw1 = halfNetAt(geom, gy1);
-      const [blx, bly] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, mirrorBlock ? hw0 : -hw0));
-      const [brx, bry] = toScreen(...sector.mapPoint(goreInSectorIdx, gy0, mirrorBlock ? -hw0 : hw0));
-      const [tlx, tly] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, mirrorBlock ? hw1 : -hw1));
-      const [trx, try_] = toScreen(...sector.mapPoint(goreInSectorIdx, gy1, mirrorBlock ? -hw1 : hw1));
 
-    const [pTLx, pTLy] = bilerp(fracU0, fracVT, tlx, tly, trx, try_, blx, bly, brx, bry);
-    const [pTRx, pTRy] = bilerp(fracU1, fracVT, tlx, tly, trx, try_, blx, bly, brx, bry);
-    const [pBLx, pBLy] = bilerp(fracU0, fracVB, tlx, tly, trx, try_, blx, bly, brx, bry);
-    const [pBRx, pBRy] = bilerp(fracU1, fracVB, tlx, tly, trx, try_, blx, bly, brx, bry);
+    // 1. Main gore body ([-hw, +hw]) extending seamlessly through top/bottom cone union flaps!
+    const sBL = sampleSrcPx(globalG, -1, gy0);
+    const sBR = sampleSrcPx(globalG, 1, gy0);
+    const sTL = sampleSrcPx(globalG, -1, gy1);
+    const sTR = sampleSrcPx(globalG, 1, gy1);
+    drawQuadBand(gy0, gy1, -hw0, hw0, -hw1, hw1, sBL, sBR, sTL, sTR);
 
-    const su0 = cU0 * imgW;
-    const su1 = cU1 * imgW;
-    const svT = cVT * imgH;
-    const svB = cVB * imgH;
+    // 2. Left outward closing seam flap (bainha de fechamento esquerda — continuação do gomo vizinho!)
+    if (gLeftCm > 0) {
+      const f0 = gLeftCm / Math.max(0.25, hw0);
+      const f1 = gLeftCm / Math.max(0.25, hw1);
+      if (wrapClosedBalloon) {
+        const lBL = sampleSrcPx(globalG - 1, 1 - f0, gy0);
+        const lBR = sampleSrcPx(globalG - 1, 1, gy0);
+        const lTL = sampleSrcPx(globalG - 1, 1 - f1, gy1);
+        const lTR = sampleSrcPx(globalG - 1, 1, gy1);
+        drawQuadBand(gy0, gy1, -hw0 - gLeftCm, -hw0, -hw1 - gLeftCm, -hw1, lBL, lBR, lTL, lTR);
+      } else {
+        const rawLBL = sampleSrcPx(globalG, -1 - f0, gy0);
+        const rawLTL = sampleSrcPx(globalG, -1 - f1, gy1);
+        const clampEdgeL = (outer: [number, number], inner: [number, number]): [number, number] => {
+          if (outer[0] < 0 && inner[0] >= 0 && inner[0] <= imgW) {
+            return [Math.min(imgW - 0.5, inner[0] + 1.5), outer[1]];
+          }
+          return outer;
+        };
+        const lBL = clampEdgeL(rawLBL, sBL);
+        const lTL = clampEdgeL(rawLTL, sTL);
+        drawQuadBand(gy0, gy1, -hw0 - gLeftCm, -hw0, -hw1 - gLeftCm, -hw1, lBL, sBL, lTL, sTL);
+      }
+    }
 
-    drawTexturedTri(su0, svT, su1, svT, su1, svB, pTLx, pTLy, pTRx, pTRy, pBRx, pBRy);
-    drawTexturedTri(su0, svT, su1, svB, su0, svB, pTLx, pTLy, pBRx, pBRy, pBLx, pBLy);
+    // 3. Right outward closing seam flap (bainha de fechamento direita — continuação do gomo vizinho!)
+    if (gRightCm > 0) {
+      const f0 = gRightCm / Math.max(0.25, hw0);
+      const f1 = gRightCm / Math.max(0.25, hw1);
+      if (wrapClosedBalloon) {
+        const rBL = sampleSrcPx(globalG + 1, -1, gy0);
+        const rBR = sampleSrcPx(globalG + 1, -1 + f0, gy0);
+        const rTL = sampleSrcPx(globalG + 1, -1, gy1);
+        const rTR = sampleSrcPx(globalG + 1, -1 + f1, gy1);
+        drawQuadBand(gy0, gy1, hw0, hw0 + gRightCm, hw1, hw1 + gRightCm, rBL, rBR, rTL, rTR);
+      } else {
+        const rawRBR = sampleSrcPx(globalG, 1 + f0, gy0);
+        const rawRTR = sampleSrcPx(globalG, 1 + f1, gy1);
+        const clampEdgeR = (outer: [number, number], inner: [number, number]): [number, number] => {
+          if (outer[0] > imgW && inner[0] >= 0 && inner[0] <= imgW) {
+            return [Math.max(0.5, inner[0] - 1.5), outer[1]];
+          }
+          return outer;
+        };
+        const rBR = clampEdgeR(rawRBR, sBR);
+        const rTR = clampEdgeR(rawRTR, sTR);
+        drawQuadBand(gy0, gy1, hw0, hw0 + gRightCm, hw1, hw1 + gRightCm, sBR, rBR, sTR, rTR);
+      }
+    }
   }
   ctx.restore();
 }
@@ -1547,6 +1600,7 @@ export async function vectorizeArtworkImage(
     colorOverrides?: Record<number, string>; // palette index -> hex or 'transparent'
     subtoneCleanup?: SubtoneCleanupLevel;
     highRes?: boolean;
+    extractVectorPaths?: boolean;
   } = {}
 ): Promise<VectorizedArtworkResult | null> {
   const img = await loadImageElement(src);
@@ -1730,7 +1784,7 @@ export async function vectorizeArtworkImage(
 
   const visibleClass = finalRgb.map((c) => c !== null);
   const vectorPaths =
-    outlineOnly || showContours
+    outlineOnly || showContours || options.extractVectorPaths
       ? traceLabelBoundariesToVectorPaths(cleanLabels, visibleClass, w, h, smoothness)
       : [];
 
@@ -2137,6 +2191,8 @@ function drawPdfVectorArtworkInFanGore(
   const offX = (artwork.offsetXPct || 0) / 100;
   const offY = (artwork.offsetYPct || 0) / 100;
   const L = Math.max(1e-3, geom.lengthCm);
+  const isReadyFan = artwork.fitMode === 'ready_fan';
+  const maxHw = isReadyFan ? maxHalfNetOf(geom) : 1;
 
   doc.setDrawColor(12, 12, 12);
   doc.setLineWidth(Math.max(0.1, (artwork.outlineWidth ?? 2) * 0.08));
@@ -2148,12 +2204,16 @@ function drawPdfVectorArtworkInFanGore(
     for (let i = 0; i < segCount; i++) {
       const [u0, v0] = path.points[i];
       const [u1, v1] = path.points[(i + 1) % n];
-      const baseLx0 = (0.5 + (u0 + offX - 0.5) * scaleX) * span - localG;
-      const baseLx1 = (0.5 + (u1 + offX - 0.5) * scaleX) * span - localG;
-      const lx0 = mirrorBlock ? 1 - baseLx0 : baseLx0;
-      const lx1 = mirrorBlock ? 1 - baseLx1 : baseLx1;
       const gy0 = (1 - (0.5 + (v0 + offY - 0.5) * scaleY)) * L;
       const gy1 = (1 - (0.5 + (v1 + offY - 0.5) * scaleY)) * L;
+      const uNorm0 = 0.5 + (u0 + offX - 0.5) * scaleX;
+      const uNorm1 = 0.5 + (u1 + offX - 0.5) * scaleX;
+      const uFlat0 = isReadyFan ? 0.5 + (uNorm0 - 0.5) / Math.max(0.05, halfNetAt(geom, Math.max(0, Math.min(L, gy0))) / maxHw) : uNorm0;
+      const uFlat1 = isReadyFan ? 0.5 + (uNorm1 - 0.5) / Math.max(0.05, halfNetAt(geom, Math.max(0, Math.min(L, gy1))) / maxHw) : uNorm1;
+      const baseLx0 = uFlat0 * span - localG;
+      const baseLx1 = uFlat1 * span - localG;
+      const lx0 = mirrorBlock ? 1 - baseLx0 : baseLx0;
+      const lx1 = mirrorBlock ? 1 - baseLx1 : baseLx1;
       const clipped = clipSegmentToBox(lx0, gy0, lx1, gy1, 0, sector.yStart, 1, sector.yEnd);
       if (!clipped) continue;
       const [clx0, cgy0, clx1, cgy1] = clipped;
@@ -2173,7 +2233,8 @@ async function buildLequePdfDoc(
   smooth: boolean,
   sheetPlan: LequeSheetPlan,
   watermarkUrl: string | null = '/logo-watermark-v3.png',
-  artwork: LequeArtworkConfig | null = null
+  artwork: LequeArtworkConfig | null = null,
+  cad: LequeCadConfig | null = null
 ): Promise<{ doc: jsPDF; filename: string }> {
   const watermarkImg = await getLequeWatermarkDataUrl(watermarkUrl);
   const artworkImg = artwork?.src ? await loadImageElement(artwork.src) : null;
@@ -2201,36 +2262,40 @@ async function buildLequePdfDoc(
     doc.addImage(watermarkImg, 'PNG', (pageWmm - wmMm) / 2, (pageHmm - wmMm) / 2, wmMm, wmMm);
   }
 
-  // If artwork is loaded: true vector CAD lines when `outlineOnly`, else high-res color layer
-  if (artwork?.outlineOnly && artwork.vectorPaths && artwork.vectorPaths.length > 0) {
-    for (const pl of sheetPlan.placements) {
-      const { sector, xCm, yCm, scale } = pl;
-      const toMm = (px: number, py: number): [number, number] => [
-        (xCm + (px - sector.bbox.minX) * scale) * 10,
-        (yCm + (py - sector.bbox.minY) * scale) * 10,
-      ];
-      for (let g = 0; g < sector.goresInSector; g++) {
-        drawPdfVectorArtworkInFanGore(doc, geom, sector, g, artwork, toMm);
-      }
-    }
-  } else if ((artworkImg || hasPerConeImgs) && artwork) {
-    const pxPerCm = Math.max(12, Math.min(28, 2200 / Math.max(sheetPlan.paperWcm, sheetPlan.paperHcm)));
-    const off = document.createElement('canvas');
-    off.width = Math.max(1, Math.round(sheetPlan.paperWcm * pxPerCm));
-    off.height = Math.max(1, Math.round(sheetPlan.paperHcm * pxPerCm));
-    const octx = off.getContext('2d');
-    if (octx) {
+  // If artwork is loaded (and not hidden for "Apenas risco / bainhas"): true vector CAD lines when `outlineOnly`, else high-res color layer
+  if (artwork && !artwork.hideBaseArtwork) {
+    if (artwork.outlineOnly && artwork.vectorPaths && artwork.vectorPaths.length > 0) {
       for (const pl of sheetPlan.placements) {
         const { sector, xCm, yCm, scale } = pl;
-        const toPx = (px: number, py: number): [number, number] => [
-          (xCm + (px - sector.bbox.minX) * scale) * pxPerCm,
-          (yCm + (py - sector.bbox.minY) * scale) * pxPerCm,
+        const toMm = (px: number, py: number): [number, number] => [
+          (xCm + (px - sector.bbox.minX) * scale) * 10,
+          (yCm + (py - sector.bbox.minY) * scale) * 10,
         ];
         for (let g = 0; g < sector.goresInSector; g++) {
-          drawWarpedArtworkInFanGore(octx, artworkImg, geom, sector, g, artwork, toPx, 24, coneImgMap);
+          drawPdfVectorArtworkInFanGore(doc, geom, sector, g, artwork, toMm);
         }
       }
-      doc.addImage(off.toDataURL('image/png'), 'PNG', 0, 0, pageWmm, pageHmm);
+    } else if (artworkImg || hasPerConeImgs) {
+      const pxPerCm = Math.max(12, Math.min(28, 2200 / Math.max(sheetPlan.paperWcm, sheetPlan.paperHcm)));
+      const off = document.createElement('canvas');
+      off.width = Math.max(1, Math.round(sheetPlan.paperWcm * pxPerCm));
+      off.height = Math.max(1, Math.round(sheetPlan.paperHcm * pxPerCm));
+      const octx = off.getContext('2d');
+      if (octx) {
+        const totalConesForPdf = sheetPlan.placements.reduce((m, p) => Math.max(m, p.sector.coneIndex + 1), 1);
+        for (const pl of sheetPlan.placements) {
+          const { sector, xCm, yCm, scale } = pl;
+          const toPx = (px: number, py: number): [number, number] => [
+            (xCm + (px - sector.bbox.minX) * scale) * pxPerCm,
+            (yCm + (py - sector.bbox.minY) * scale) * pxPerCm,
+          ];
+          const bleed = computeSectorBleed(sector, totalConesForPdf, cad);
+          for (let g = 0; g < sector.goresInSector; g++) {
+            drawWarpedArtworkInFanGore(octx, artworkImg, geom, sector, g, artwork, toPx, 24, coneImgMap, bleed);
+          }
+        }
+        doc.addImage(off.toDataURL('image/png'), 'PNG', 0, 0, pageWmm, pageHmm);
+      }
     }
   }
 
@@ -2314,6 +2379,13 @@ async function buildLequePdfDoc(
       }
     }
 
+    if (cad) {
+      const totalCones = sheetPlan.placements.reduce((m, p) => Math.max(m, p.sector.coneIndex + 1), 1);
+      drawGoreSeamAllowancesPdf(doc, sector, geom, cad, toMm, totalCones);
+      drawVectorPathsBilateralSeamInSectorPdf(doc, sector, geom, artwork, cad, toMm);
+      drawCadCurvesInSectorPdf(doc, sector, geom, cad, toMm);
+    }
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(70, 75, 85);
@@ -2336,7 +2408,8 @@ async function buildLequeReal1to1PdfDoc(
   smooth: boolean,
   plan: LequeReal1to1Plan,
   watermarkUrl: string | null = '/logo-watermark-v3.png',
-  artwork: LequeArtworkConfig | null = null
+  artwork: LequeArtworkConfig | null = null,
+  cad: LequeCadConfig | null = null
 ): Promise<{ doc: jsPDF; filename: string }> {
   const watermarkImg = await getLequeWatermarkDataUrl(watermarkUrl);
   const artworkImg = artwork?.src ? await loadImageElement(artwork.src) : null;
@@ -2388,51 +2461,53 @@ async function buildLequeReal1to1PdfDoc(
       // Upright: bico (geom.lengthCm) at TOP, boca (0) at BOTTOM
       const mapY = (gy: number) => (pl.yTopCm + (geom.lengthCm - gy) - offsetYcm) * 10;
 
-      // Artwork inside this gore: TRUE VECTOR CAD lines when `outlineOnly`, else 1:1 raster slice
-      if (artwork?.outlineOnly && artwork.vectorPaths && artwork.vectorPaths.length > 0) {
-        const goreZeroIdx = pl.goreIndex - 1;
-        drawPdfVectorArtworkInUprightGore(
-          doc,
-          geom,
-          artwork,
-          goreZeroIdx,
-          (gy) => (pl.xCenterCm - geom.halfWidthAt(gy) + geom.bainhaLateralCm) * 10,
-          (gy) => (pl.xCenterCm + geom.halfWidthAt(gy)) * 10,
-          mapY
-        );
-      } else if ((artworkImg || hasPerConeImgs) && artwork) {
-        const goreZeroIdx = pl.goreIndex - 1;
-        const span = Math.max(1, Math.round(artwork.goreSpan || 1));
-        if (artwork.fitMode === 'ready_fan_cones' || artwork.repeatAround || goreZeroIdx < span) {
-          const pxPerCm = Math.max(6, Math.min(20, 1800 / Math.max(pl.lengthCm, pl.widthCm)));
-          const cW = Math.max(16, Math.round(pl.widthCm * pxPerCm));
-          const cH = Math.max(32, Math.round(pl.lengthCm * pxPerCm));
-          const off = document.createElement('canvas');
-          off.width = cW;
-          off.height = cH;
-          const octx = off.getContext('2d');
-          if (octx) {
-            const halfBoxCm = pl.widthCm / 2;
-            drawWarpedArtworkInUprightGore(
-              octx,
-              artworkImg,
-              geom,
-              artwork,
-              goreZeroIdx,
-              (gy) => (halfBoxCm - geom.halfWidthAt(gy) + geom.bainhaLateralCm) * pxPerCm,
-              (gy) => (halfBoxCm + geom.halfWidthAt(gy)) * pxPerCm,
-              (gy) => (geom.lengthCm - gy) * pxPerCm,
-              80,
-              coneImgMap
-            );
-            doc.addImage(
-              off.toDataURL('image/png'),
-              'PNG',
-              (pl.xCenterCm - halfBoxCm) * 10,
-              (pl.yTopCm - offsetYcm) * 10,
-              pl.widthCm * 10,
-              pl.lengthCm * 10
-            );
+      // Artwork inside this gore (skipped when hideBaseArtwork is true for "Apenas risco / bainhas")
+      if (artwork && !artwork.hideBaseArtwork) {
+        if (artwork.outlineOnly && artwork.vectorPaths && artwork.vectorPaths.length > 0) {
+          const goreZeroIdx = pl.goreIndex - 1;
+          drawPdfVectorArtworkInUprightGore(
+            doc,
+            geom,
+            artwork,
+            goreZeroIdx,
+            (gy) => (pl.xCenterCm - geom.halfWidthAt(gy) + geom.bainhaLateralCm) * 10,
+            (gy) => (pl.xCenterCm + geom.halfWidthAt(gy)) * 10,
+            mapY
+          );
+        } else if (artworkImg || hasPerConeImgs) {
+          const goreZeroIdx = pl.goreIndex - 1;
+          const span = Math.max(1, Math.round(artwork.goreSpan || 1));
+          if (artwork.fitMode === 'ready_fan_cones' || artwork.repeatAround || goreZeroIdx < span) {
+            const pxPerCm = Math.max(6, Math.min(20, 1800 / Math.max(pl.lengthCm, pl.widthCm)));
+            const cW = Math.max(16, Math.round(pl.widthCm * pxPerCm));
+            const cH = Math.max(32, Math.round(pl.lengthCm * pxPerCm));
+            const off = document.createElement('canvas');
+            off.width = cW;
+            off.height = cH;
+            const octx = off.getContext('2d');
+            if (octx) {
+              const halfBoxCm = pl.widthCm / 2;
+              drawWarpedArtworkInUprightGore(
+                octx,
+                artworkImg,
+                geom,
+                artwork,
+                goreZeroIdx,
+                (gy) => (halfBoxCm - geom.halfWidthAt(gy) + geom.bainhaLateralCm) * pxPerCm,
+                (gy) => (halfBoxCm + geom.halfWidthAt(gy)) * pxPerCm,
+                (gy) => (geom.lengthCm - gy) * pxPerCm,
+                80,
+                coneImgMap
+              );
+              doc.addImage(
+                off.toDataURL('image/png'),
+                'PNG',
+                (pl.xCenterCm - halfBoxCm) * 10,
+                (pl.yTopCm - offsetYcm) * 10,
+                pl.widthCm * 10,
+                pl.lengthCm * 10
+              );
+            }
           }
         }
       }
@@ -2472,20 +2547,66 @@ async function buildLequeReal1to1PdfDoc(
       doc.line(pl.xCenterCm * 10 - hwBot, mapY(0), pl.xCenterCm * 10 + hwBot, mapY(0));
       doc.line(pl.xCenterCm * 10 - hwTop, mapY(geom.lengthCm), pl.xCenterCm * 10 + hwTop, mapY(geom.lengthCm));
 
-      // Lateral seam
-      if (geom.bainhaLateralCm > 0) {
-        doc.setDrawColor(35, 35, 35);
+      // Lateral seam(s)
+      const effectiveGoreSeamCm =
+        cad && cad.goreSeamEnabled && cad.goreSeamCm > 0 && cad.goreSeamSide !== 'none'
+          ? cad.goreSeamCm
+          : geom.bainhaLateralCm;
+      const drawLeftSeam =
+        cad && cad.goreSeamEnabled
+          ? cad.goreSeamSide === 'both' || cad.goreSeamSide === 'left'
+          : geom.bainhaLateralCm > 0;
+      const drawRightSeam =
+        cad && cad.goreSeamEnabled && (cad.goreSeamSide === 'both' || cad.goreSeamSide === 'right');
+
+      if (effectiveGoreSeamCm > 0 && drawLeftSeam) {
+        doc.setDrawColor(2, 132, 199);
         doc.setLineWidth(0.12);
         for (let s = 0; s < steps; s++) {
           const y0 = (geom.lengthCm * s) / steps;
           const y1 = (geom.lengthCm * (s + 1)) / steps;
+          const s0 = Math.min(effectiveGoreSeamCm, geom.halfWidthAt(y0) * 0.75);
+          const s1 = Math.min(effectiveGoreSeamCm, geom.halfWidthAt(y1) * 0.75);
           doc.line(
-            (pl.xCenterCm - geom.halfWidthAt(y0) + geom.bainhaLateralCm) * 10,
+            (pl.xCenterCm - geom.halfWidthAt(y0) + s0) * 10,
             mapY(y0),
-            (pl.xCenterCm - geom.halfWidthAt(y1) + geom.bainhaLateralCm) * 10,
+            (pl.xCenterCm - geom.halfWidthAt(y1) + s1) * 10,
             mapY(y1)
           );
         }
+      }
+      if (effectiveGoreSeamCm > 0 && drawRightSeam) {
+        doc.setDrawColor(217, 119, 6);
+        doc.setLineWidth(0.12);
+        for (let s = 0; s < steps; s++) {
+          const y0 = (geom.lengthCm * s) / steps;
+          const y1 = (geom.lengthCm * (s + 1)) / steps;
+          const s0 = Math.min(effectiveGoreSeamCm, geom.halfWidthAt(y0) * 0.75);
+          const s1 = Math.min(effectiveGoreSeamCm, geom.halfWidthAt(y1) * 0.75);
+          doc.line(
+            (pl.xCenterCm + geom.halfWidthAt(y0) - s0) * 10,
+            mapY(y0),
+            (pl.xCenterCm + geom.halfWidthAt(y1) - s1) * 10,
+            mapY(y1)
+          );
+        }
+      }
+
+      // CAD curves + mirrored twins + bilateral drawing seams in TRUE 1:1 mm!
+      if (cad && cad.curves.length > 0) {
+        const blockSpan = artwork?.goreSpan || plan.placements.length || geom.gomos;
+        drawCadCurvesInUprightGorePdf(
+          doc,
+          geom,
+          cad,
+          pl.goreIndex - 1,
+          blockSpan,
+          Boolean(artwork?.repeatAround),
+          artwork?.repeatPattern ?? 'tile',
+          pl.xCenterCm,
+          pl.yTopCm,
+          offsetYcm
+        );
       }
 
       // Tacos inside gore
@@ -2544,9 +2665,10 @@ export async function exportLequePdf(
   smooth: boolean,
   sheetPlan: LequeSheetPlan,
   watermarkUrl: string | null = '/logo-watermark-v3.png',
-  artwork: LequeArtworkConfig | null = null
+  artwork: LequeArtworkConfig | null = null,
+  cad: LequeCadConfig | null = null
 ): Promise<void> {
-  const { doc, filename } = await buildLequePdfDoc(projectName, geom, taq, smooth, sheetPlan, watermarkUrl, artwork);
+  const { doc, filename } = await buildLequePdfDoc(projectName, geom, taq, smooth, sheetPlan, watermarkUrl, artwork, cad);
   doc.save(filename);
   trackUsageDownload('leque', filename);
 }
@@ -2558,9 +2680,10 @@ export async function buildLequePdfBlob(
   smooth: boolean,
   sheetPlan: LequeSheetPlan,
   watermarkUrl: string | null = '/logo-watermark-v3.png',
-  artwork: LequeArtworkConfig | null = null
+  artwork: LequeArtworkConfig | null = null,
+  cad: LequeCadConfig | null = null
 ): Promise<{ blob: Blob; filename: string }> {
-  const { doc, filename } = await buildLequePdfDoc(projectName, geom, taq, smooth, sheetPlan, watermarkUrl, artwork);
+  const { doc, filename } = await buildLequePdfDoc(projectName, geom, taq, smooth, sheetPlan, watermarkUrl, artwork, cad);
   return { blob: doc.output('blob'), filename };
 }
 
@@ -2571,9 +2694,10 @@ export async function exportLequeReal1to1Pdf(
   smooth: boolean,
   plan: LequeReal1to1Plan,
   watermarkUrl: string | null = '/logo-watermark-v3.png',
-  artwork: LequeArtworkConfig | null = null
+  artwork: LequeArtworkConfig | null = null,
+  cad: LequeCadConfig | null = null
 ): Promise<void> {
-  const { doc, filename } = await buildLequeReal1to1PdfDoc(projectName, geom, taq, smooth, plan, watermarkUrl, artwork);
+  const { doc, filename } = await buildLequeReal1to1PdfDoc(projectName, geom, taq, smooth, plan, watermarkUrl, artwork, cad);
   doc.save(filename);
   trackUsageDownload('leque', filename);
 }
@@ -2585,8 +2709,9 @@ export async function buildLequeReal1to1PdfBlob(
   smooth: boolean,
   plan: LequeReal1to1Plan,
   watermarkUrl: string | null = '/logo-watermark-v3.png',
-  artwork: LequeArtworkConfig | null = null
+  artwork: LequeArtworkConfig | null = null,
+  cad: LequeCadConfig | null = null
 ): Promise<{ blob: Blob; filename: string }> {
-  const { doc, filename } = await buildLequeReal1to1PdfDoc(projectName, geom, taq, smooth, plan, watermarkUrl, artwork);
+  const { doc, filename } = await buildLequeReal1to1PdfDoc(projectName, geom, taq, smooth, plan, watermarkUrl, artwork, cad);
   return { blob: doc.output('blob'), filename };
 }

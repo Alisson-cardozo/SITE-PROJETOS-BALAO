@@ -19,6 +19,7 @@ import {
 import { api } from '../lib/api';
 import { hasPaidAccess } from '../lib/access';
 import { useAuth } from '../lib/auth';
+import { loadActiveWizardSession, saveActiveWizardSession } from '../lib/lequeAutoSave';
 import type { LanternaProject, Notificacao, SystemSettings, Comunicado } from '../types';
 import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 // Tela de planos fica "eager" — e o que o cliente SEM plano ve (caso mais
@@ -367,7 +368,21 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     }
   });
 
-  const [gomoWizardConfig, setGomoWizardConfig] = useState<GomoWizardInitialConfig | null>(null);
+  const [gomoWizardConfig, setGomoWizardConfig] = useState<GomoWizardInitialConfig | null>(() => {
+    const saved = loadActiveWizardSession<GomoWizardInitialConfig>();
+    if (saved && saved.tabId === activeId) {
+      return saved.config;
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    if (gomoWizardConfig && (activeId === 'plotter-tacos' || activeId === 'plotter-riscado' || activeId === 'moldes-tabela')) {
+      saveActiveWizardSession({ tabId: activeId, config: gomoWizardConfig });
+    } else if (!gomoWizardConfig) {
+      saveActiveWizardSession(null);
+    }
+  }, [gomoWizardConfig, activeId]);
   const [initial3dMoldKey, setInitial3dMoldKey] = useState<string | null>(null);
   const [initialFogosSelection, setInitialFogosSelection] = useState<{ id: number; tipo: 'prato' | 'gaiola' | 'biscoito' } | null>(null);
   const [initialCupomCode, setInitialCupomCode] = useState<string | null>(() => {
