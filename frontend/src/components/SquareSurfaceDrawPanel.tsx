@@ -212,20 +212,38 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    if (isSq && surface === 'cesto_cup' && state.showStructuralGrid) {
+    if (isSq && surface === 'cesto_cup') {
       const topD = Math.max(8, cfg.cestoTopDiametroCm ?? 42);
       const botD = Math.max(5, Math.min(topD, cfg.cestoBottomDiametroCm ?? 28));
       const ratio = botD / topD;
-      if (ratio < 0.96) {
+      if (ratio < 0.995) {
         const inset = (1 - ratio) * 0.5;
+        const [ox0, oy0] = squareToCanvasPx([0, 1], canvasW, 0.03, canvasH);
+        const [ox1, oy1] = squareToCanvasPx([1, 0], canvasW, 0.03, canvasH);
         const [tlx, tly] = squareToCanvasPx([0, 1], canvasW, 0.03, canvasH);
         const [trx, try_] = squareToCanvasPx([1, 1], canvasW, 0.03, canvasH);
         const [brx, bry] = squareToCanvasPx([1 - inset, 0], canvasW, 0.03, canvasH);
         const [blx, bly] = squareToCanvasPx([inset, 0], canvasW, 0.03, canvasH);
         ctx.save();
-        ctx.strokeStyle = 'rgba(251, 146, 60, 0.65)';
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([5, 4]);
+        // Escurece suavemente os triângulos externos ao gomo real para deixar claro onde as faces se encostam no 3D
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+        ctx.beginPath();
+        ctx.moveTo(ox0, oy0);
+        ctx.lineTo(blx, bly);
+        ctx.lineTo(ox0, oy1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(ox1, oy0);
+        ctx.lineTo(ox1, oy1);
+        ctx.lineTo(brx, bry);
+        ctx.closePath();
+        ctx.fill();
+
+        // Contorno laranja do trapézio exato do gomo (esquerda encosta na direita do próximo lado no 3D)
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.9)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
         ctx.beginPath();
         ctx.moveTo(tlx, tly);
         ctx.lineTo(blx, bly);
@@ -354,8 +372,25 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
       const sctx = strip.getContext('2d');
       if (sctx) {
         sctx.clearRect(0, 0, strip.width, strip.height);
+        const cestoTopD = Math.max(8, cfg.cestoTopDiametroCm ?? 42);
+        const cestoBotD = Math.max(5, Math.min(cestoTopD, cfg.cestoBottomDiametroCm ?? 28));
+        const cestoInset = surface === 'cesto_cup' ? Math.max(0, (1 - cestoBotD / cestoTopD) * 0.5) : 0;
         for (let i = 0; i < n; i += 1) {
-          sctx.drawImage(tileCanvas, padX, padY, cropW, cropH, i * tileW, 0, tileW, tileH);
+          const dx = i * tileW;
+          if (cestoInset > 0.01) {
+            sctx.save();
+            sctx.beginPath();
+            sctx.moveTo(dx, 0);
+            sctx.lineTo(dx + tileW, 0);
+            sctx.lineTo(dx + tileW * (1 - cestoInset), tileH);
+            sctx.lineTo(dx + tileW * cestoInset, tileH);
+            sctx.closePath();
+            sctx.clip();
+            sctx.drawImage(tileCanvas, padX, padY, cropW, cropH, dx, 0, tileW, tileH);
+            sctx.restore();
+          } else {
+            sctx.drawImage(tileCanvas, padX, padY, cropW, cropH, dx, 0, tileW, tileH);
+          }
         }
       }
     }
@@ -1008,6 +1043,11 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
         </div>
 
         <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '8px', textAlign: 'center' }}>
+          {surface === 'cesto_cup' && (
+            <div style={{ color: '#fdba74', fontWeight: 600, marginBottom: '4px' }}>
+              Dica do Cesto: encoste as laterais da arte nas linhas laranjas (ou passe levemente para fora) para os lados fecharem certinho no 3D sem abertura!
+            </div>
+          )}
           {tool === 'move_image' && 'Arraste a imagem para mover · Barras verdes nas bordas para esticar altura/largura · Cantos azuis para aumentar proporcional.'}
           {tool === 'line' && 'Clique no início e no fim da linha (encaixa sozinho nos pontinhos azuis).'}
           {tool === 'rect' && 'Clique em 1 canto e depois no canto oposto para fazer um quadrado/retângulo.'}

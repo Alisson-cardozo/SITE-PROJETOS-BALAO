@@ -9,6 +9,7 @@ import {
   getBiscoitoLateralBandBounds,
   getCestoCustomTopRatio,
   getCestoPointTipRatio,
+  getCestoTrapezoidBottomInset,
   getEffectivePolarSides,
   getSquareSurfaceCanvasSize,
   isSquareSurface,
@@ -471,7 +472,8 @@ function pushSubdividedQuad(
   vTop0: number,
   vTop1: number,
   colsSub: number,
-  rowsSub: number
+  rowsSub: number,
+  bottomInset = 0
 ) {
   const samplePos = (sx: number, ty: number) => {
     const bx = THREE.MathUtils.lerp(b0.x, b1.x, sx);
@@ -487,10 +489,17 @@ function pushSubdividedQuad(
     ] as const;
   };
   const sampleUv = (sx: number, ty: number) => {
-    const u = THREE.MathUtils.lerp(u0, u1, sx);
     const vTop = THREE.MathUtils.lerp(vTop0, vTop1, sx);
     const v = THREE.MathUtils.lerp(vBot, vTop, ty);
-    return [u, v] as const;
+    const uLocal = THREE.MathUtils.lerp(u0, u1, sx);
+    if (bottomInset > 0) {
+      // Mapeia exatamente dentro do trapezio laranja [inset*(1-v) .. 1 - inset*(1-v)]
+      // eliminando o triangulo vazio/aberto entre faces adjacentes no 3D!
+      const uMin = THREE.MathUtils.lerp(bottomInset, 0, v);
+      const uMax = 1 - uMin;
+      return [THREE.MathUtils.lerp(uMin, uMax, uLocal), v] as const;
+    }
+    return [uLocal, v] as const;
   };
 
   for (let iy = 0; iy < rowsSub; iy += 1) {
@@ -521,7 +530,9 @@ function buildPointedCupGeometry(
   bottomR: number,
   height: number,
   peaks: number,
-  tipRatio: number
+  tipRatio: number,
+  perPeakFullUv = false,
+  bottomInset = 0
 ): { geo: THREE.BufferGeometry; rimPoints: THREE.Vector3[] } {
   const n = Math.max(4, Math.min(24, Math.round(peaks)));
   const segs = n * 2;
@@ -549,7 +560,24 @@ function buildPointedCupGeometry(
     const p0 = ringPoint(i);
     const p1 = ringPoint(i + 1);
     rimPoints.push(p0.t.clone());
-    pushSubdividedQuad(positions, uvs, p0.b, p1.b, p0.t, p1.t, p0.u, p1.u, 0, p0.vTop, p1.vTop, 4, 20);
+    const segU0 = perPeakFullUv ? (i % 2 === 0 ? 0 : 0.5) : p0.u;
+    const segU1 = perPeakFullUv ? (i % 2 === 0 ? 0.5 : 1) : p1.u;
+    pushSubdividedQuad(
+      positions,
+      uvs,
+      p0.b,
+      p1.b,
+      p0.t,
+      p1.t,
+      segU0,
+      segU1,
+      0,
+      p0.vTop,
+      p1.vTop,
+      4,
+      20,
+      perPeakFullUv ? bottomInset : 0
+    );
   }
 
   const geo = new THREE.BufferGeometry();
@@ -574,7 +602,8 @@ function buildSubdividedFrustumGeometry(
   bottomR: number,
   height: number,
   sides: number,
-  perFaceFullUv: boolean
+  perFaceFullUv: boolean,
+  bottomInset = 0
 ): THREE.BufferGeometry {
   const n = Math.max(3, Math.min(24, Math.round(sides)));
   const positions: number[] = [];
@@ -595,9 +624,103 @@ function buildSubdividedFrustumGeometry(
     const u1 = perFaceFullUv ? 1 : (i + 1) / n;
     const vBot = 0;
     const vTop = 1;
-    pushSubdividedQuad(positions, uvs, b0, b1, t0, t1, u0, u1, vBot, vTop, vTop, 8, 22);
+    pushSubdividedQuad(positions, uvs, b0, b1, t0, t1, u0, u1, vBot, vTop, vTop, 8, 22, perFaceFullUv ? bottomInset : 0);
   }
 
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tronco redondo subdividido por repetição com UV trapezoidal (sem abertura/triângulo entre gomos). */
+function buildTiledRoundFrustumGeometry(
+  topR: number,
+  bottomR: number,
+  height: number,
+  reps: number,
+  bottomInset: number
+): THREE.BufferGeometry {
+  const tileCount = Math.max(1, Math.min(24, Math.round(reps)));
+  const colsPerTile = Math.max(6, Math.ceil(48 / tileCount));
+  const rowsSub = 20;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const yBot = -height * 0.5;
+  const yTop = height * 0.5;
+
+  for (let k = 0; k < tileCount; k += 1) {
+    const tStart = (k / tileCount) * Math.PI * 2;
+    const tEnd = ((k + 1) / tileCount) * Math.PI * 2;
+    for (let ix = 0; ix < colsPerTile; ix += 1) {
+      const sx0 = ix / colsPerTile;
+      const sx1 = (ix + 1) / colsPerTile;
+      const a0 = THREE.MathUtils.lerp(tStart, tEnd, sx0);
+      const a1 = THREE.MathUtils.lerp(tStart, tEnd, sx1);
+      const b0 = new THREE.Vector3(Math.sin(a0) * bottomR, yBot, Math.cos(a0) * bottomR);
+      const b1 = new THREE.Vector3(Math.sin(a1) * bottomR, yBot, Math.cos(a1) * bottomR);
+      const t0 = new THREE.Vector3(Math.sin(a0) * topR, yTop, Math.cos(a0) * topR);
+      const t1 = new THREE.Vector3(Math.sin(a1) * topR, yTop, Math.cos(a1) * topR);
+      pushSubdividedQuad(positions, uvs, b0, b1, t0, t1, sx0, sx1, 0, 1, 1, 1, rowsSub, bottomInset);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Tronco poligonal N-lados com qualquer numero de repetições e UV trapezoidal exato (sem costura errada). */
+function buildTiledPolygonFrustumGeometry(
+  topR: number,
+  bottomR: number,
+  height: number,
+  sides: number,
+  reps: number,
+  bottomInset: number
+): THREE.BufferGeometry {
+  const n = Math.max(3, Math.min(24, Math.round(sides)));
+  const rCount = Math.max(1, Math.min(24, Math.round(reps)));
+  if (rCount === n) {
+    return buildSubdividedFrustumGeometry(topR, bottomR, height, n, true, bottomInset);
+  }
+  const polyPt = (t: number, rad: number, y: number) => {
+    const pos = (((t % 1) + 1) % 1) * n;
+    const idx = Math.floor(pos) % n;
+    const frac = pos - Math.floor(pos);
+    const a0 = (idx / n) * Math.PI * 2;
+    const a1 = (((idx + 1) % n) / n) * Math.PI * 2;
+    return new THREE.Vector3(
+      THREE.MathUtils.lerp(Math.sin(a0) * rad, Math.sin(a1) * rad, frac),
+      y,
+      THREE.MathUtils.lerp(Math.cos(a0) * rad, Math.cos(a1) * rad, frac)
+    );
+  };
+  const breakSet = new Set<number>([0, 1]);
+  for (let i = 1; i < n; i += 1) breakSet.add(Number((i / n).toFixed(6)));
+  for (let k = 1; k < rCount; k += 1) breakSet.add(Number((k / rCount).toFixed(6)));
+  const breaks = Array.from(breakSet).sort((a, b) => a - b);
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const yBot = -height * 0.5;
+  const yTop = height * 0.5;
+  for (let i = 0; i < breaks.length - 1; i += 1) {
+    const t0 = breaks[i];
+    const t1 = breaks[i + 1];
+    if (t1 - t0 < 1e-5) continue;
+    const tileIdx = Math.floor(((t0 + t1) * 0.5) * rCount);
+    const u0 = Math.max(0, Math.min(1, t0 * rCount - tileIdx));
+    const u1 = Math.max(0, Math.min(1, t1 * rCount - tileIdx));
+    const b0 = polyPt(t0, bottomR, yBot);
+    const b1 = polyPt(t1, bottomR, yBot);
+    const top0 = polyPt(t0, topR, yTop);
+    const top1 = polyPt(t1, topR, yTop);
+    pushSubdividedQuad(positions, uvs, b0, b1, top0, top1, u0, u1, 0, 1, 1, 4, 20, bottomInset);
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
@@ -866,6 +989,8 @@ export function buildBiscoitoAndCesto3DGroup(params: {
       (cestoCfg.cestoFills?.length ?? 0) > 0;
 
     let attachTopFrac = 1.0;
+    // Recuo horizontal do trapezio na base (para alinhar 1:1 com as linhas laranjas do editor 2D e fechar faces sem triângulo aberto!)
+    const cestoBottomInset = isCestoTaqueado ? 0 : getCestoTrapezoidBottomInset(cestoCfg);
 
     if (cestoShape === 'custom') {
       if (hasCustomArt && !isCestoTaqueado) {
@@ -879,7 +1004,7 @@ export function buildBiscoitoAndCesto3DGroup(params: {
           side: THREE.DoubleSide,
         });
         const customMesh = new THREE.Mesh(
-          buildSubdividedFrustumGeometry(topR, bottomR, cestoH, cestoPolySegs, true),
+          buildSubdividedFrustumGeometry(topR, bottomR, cestoH, cestoPolySegs, true, cestoBottomInset),
           cutoutMat
         );
         customMesh.position.y = cestoCenterY;
@@ -914,10 +1039,10 @@ export function buildBiscoitoAndCesto3DGroup(params: {
       }
     } else if (cestoShape === 'pointed' && designState) {
       const cestoTex = createCanvasTextureFromSurface(designState!, 'cesto_cup', 512, cestoCutout).texture;
-      const cestoReps = isCestoTaqueado ? 1 : Math.max(1, Math.min(24, cestoCfg.cestoRepeats ?? cestoPolySegs));
-      cestoTex.wrapS = THREE.RepeatWrapping;
+      const usePerPeakTrapezoid = !isCestoTaqueado;
+      cestoTex.wrapS = usePerPeakTrapezoid ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
       cestoTex.wrapT = THREE.ClampToEdgeWrapping;
-      cestoTex.repeat.set(cestoReps, 1);
+      cestoTex.repeat.set(1, 1);
 
       const cupMat = new THREE.MeshBasicMaterial({
         map: cestoTex,
@@ -926,7 +1051,15 @@ export function buildBiscoitoAndCesto3DGroup(params: {
         side: THREE.DoubleSide,
       });
       const tipRatio = getCestoPointTipRatio(cestoCfg);
-      const { geo: cupGeo, rimPoints } = buildPointedCupGeometry(topR, bottomR, cestoH, cestoPolySegs, tipRatio);
+      const { geo: cupGeo, rimPoints } = buildPointedCupGeometry(
+        topR,
+        bottomR,
+        cestoH,
+        cestoPolySegs,
+        tipRatio,
+        usePerPeakTrapezoid,
+        cestoBottomInset
+      );
       const cupMesh = new THREE.Mesh(cupGeo, cupMat);
       cupMesh.position.y = cestoCenterY;
       group.add(cupMesh);
@@ -939,12 +1072,13 @@ export function buildBiscoitoAndCesto3DGroup(params: {
       group.add(rimLoop);
     } else {
       let cupMat: THREE.Material;
+      const cestoReps = isCestoTaqueado ? 1 : Math.max(1, Math.min(24, cestoCfg.cestoRepeats ?? 8));
+      const useTrapezoidTiles = Boolean(designState && !isCestoTaqueado);
       if (designState) {
         const cestoTex = createCanvasTextureFromSurface(designState, 'cesto_cup', 512, cestoCutout).texture;
-        const cestoReps = isCestoTaqueado ? 1 : Math.max(1, Math.min(24, cestoCfg.cestoRepeats ?? 8));
-        cestoTex.wrapS = THREE.RepeatWrapping;
+        cestoTex.wrapS = useTrapezoidTiles ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
         cestoTex.wrapT = THREE.ClampToEdgeWrapping;
-        cestoTex.repeat.set(cestoReps, 1);
+        cestoTex.repeat.set(useTrapezoidTiles ? 1 : cestoReps, 1);
 
         cupMat = new THREE.MeshBasicMaterial({
           map: cestoTex,
@@ -960,12 +1094,15 @@ export function buildBiscoitoAndCesto3DGroup(params: {
           side: THREE.DoubleSide,
         });
       }
-      const cupMesh = new THREE.Mesh(
+      const cupGeo =
         cestoShape === 'polygon'
-          ? buildSubdividedFrustumGeometry(topR, bottomR, cestoH, cestoSegs, false)
-          : new THREE.CylinderGeometry(topR, bottomR, cestoH, Math.max(48, cestoSegs), 24, true),
-        cupMat
-      );
+          ? useTrapezoidTiles
+            ? buildTiledPolygonFrustumGeometry(topR, bottomR, cestoH, cestoSegs, cestoReps, cestoBottomInset)
+            : buildSubdividedFrustumGeometry(topR, bottomR, cestoH, cestoSegs, false)
+          : useTrapezoidTiles
+            ? buildTiledRoundFrustumGeometry(topR, bottomR, cestoH, cestoReps, cestoBottomInset)
+            : new THREE.CylinderGeometry(topR, bottomR, cestoH, Math.max(48, cestoSegs), 24, true);
+      const cupMesh = new THREE.Mesh(cupGeo, cupMat);
       cupMesh.position.y = cestoCenterY;
       group.add(cupMesh);
 

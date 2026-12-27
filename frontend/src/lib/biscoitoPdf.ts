@@ -143,18 +143,11 @@ function renderWarpedCestoGomoDataUrl(params: {
   ctx.closePath();
   ctx.clip();
 
+  // O canvas 2D do cesto ja esta no espaco exato do trapezio real (topo = 0..1, base = inset..1-inset),
+  // entao basta desenhar 1:1 recortado no trapezio sem comprimir duas vezes!
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const srcW = srcCanvas.width;
-  const srcH = srcCanvas.height;
-  for (let y = 0; y < outH; y += 1) {
-    const v = 1 - (y + 0.5) / outH;
-    const wAtV = Math.max(1, ((gomoBotW + (gomoTopW - gomoBotW) * v) / Math.max(0.01, gomoTopW)) * outW);
-    const dstX = (outW - wAtV) * 0.5;
-    const sy = Math.max(0, Math.min(srcH - 1, ((y + 0.5) / outH) * srcH - 0.5));
-    const sh = Math.max(1, Math.min(srcH - sy, srcH / outH + 0.5));
-    ctx.drawImage(srcCanvas, 0, sy, srcW, sh, dstX, y, wAtV, 1.35);
-  }
+  ctx.drawImage(srcCanvas, 0, 0, outW, outH);
   ctx.restore();
   return outCanvas.toDataURL('image/png');
 }
@@ -1139,9 +1132,12 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
         applyStrokeStylePdf(doc, stroke.lineStyle);
         for (const poly of strokeToPolylines(stroke, 'cesto_cup', designState?.sides ?? 8)) {
           for (let i = 1; i < poly.length; i += 1) {
-            const pA = mapTrapPt(u2x, u2y, poly[i - 1][0], poly[i - 1][1]);
-            const pB = mapTrapPt(u2x, u2y, poly[i][0], poly[i][1]);
-            doc.line(pA[0], pA[1], pB[0], pB[1]);
+            doc.line(
+              u2x + poly[i - 1][0] * gomoTopW,
+              u2y + (1 - poly[i - 1][1]) * cH,
+              u2x + poly[i][0] * gomoTopW,
+              u2y + (1 - poly[i][1]) * cH
+            );
           }
         }
       }
@@ -1218,9 +1214,12 @@ export function buildBiscoitoPlotterPdf(options: BiscoitoPdfOptions): Blob {
           applyStrokeStylePdf(doc, stroke.lineStyle);
           for (const poly of strokeToPolylines(stroke, 'cesto_cup', designState?.sides ?? 8)) {
             for (let i = 1; i < poly.length; i += 1) {
-              const pA = mapTrapPt(gx, cyStrip, poly[i - 1][0], poly[i - 1][1]);
-              const pB = mapTrapPt(gx, cyStrip, poly[i][0], poly[i][1]);
-              doc.line(pA[0], pA[1], pB[0], pB[1]);
+              doc.line(
+                gx + poly[i - 1][0] * gomoTopW,
+                cyStrip + (1 - poly[i - 1][1]) * cH,
+                gx + poly[i][0] * gomoTopW,
+                cyStrip + (1 - poly[i][1]) * cH
+              );
             }
           }
         }

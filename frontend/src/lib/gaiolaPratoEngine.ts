@@ -197,6 +197,13 @@ export function getCestoPointTipRatio(cfg?: BiscoitoCestoConfig | null): number 
   return Math.max(0.08, Math.min(0.45, p / h));
 }
 
+/** Recuo horizontal normalizado [0..0.46] de cada lado na base (v=0) do trapezio real do gomo do Cesto. */
+export function getCestoTrapezoidBottomInset(cfg?: BiscoitoCestoConfig | null): number {
+  const topD = Math.max(8, cfg?.cestoTopDiametroCm ?? 42);
+  const botD = Math.max(5, Math.min(topD, cfg?.cestoBottomDiametroCm ?? 28));
+  return Math.max(0, Math.min(0.46, (1 - botD / topD) * 0.5));
+}
+
 export function isSquareSurface(surface: EditorSurface): boolean {
   return surface === 'gaiola_side' || surface === 'cesto_cup';
 }
@@ -290,9 +297,9 @@ export function getSquareSurfaceAspectRatio(state: GaiolaPratoState, surface: Ed
       cfg?.cestoShape === 'custom'
         ? geom.gomoCount
         : Math.max(1, Math.min(24, Math.round(cfg?.cestoRepeats ?? geom.gomoCount)));
-    const midPerim = (geom.topPerimCm + geom.botPerimCm) * 0.5;
-    const tileW = midPerim / reps;
-    return Math.max(0.25, Math.min(5.0, tileW / Math.max(4, geom.slantHeightCm)));
+    // O quadro 2D do cesto representa o trapezio real na largura do TOPO (v=1 -> 100%, v=0 -> botD/topD)
+    const tileTopW = geom.topPerimCm / reps;
+    return Math.max(0.25, Math.min(5.0, tileTopW / Math.max(4, geom.slantHeightCm)));
   }
   if (surface === 'gaiola_side' && state.tipo === 'biscoito') {
     const cfg = state.biscoitoConfig;
@@ -2244,9 +2251,11 @@ function drawStructuralLines(
     if (surface === 'cesto_cup' && state.biscoitoConfig?.cestoShape === 'pointed' && state.showStructuralGrid && !forWallMask) {
       const tipRatio = getCestoPointTipRatio(state.biscoitoConfig);
       const valleyV = 1 - tipRatio;
-      const [vx0, vy] = squareToCanvasPx([0, valleyV], widthPx, 0.03, heightPx);
+      const bottomInset = getCestoTrapezoidBottomInset(state.biscoitoConfig);
+      const valleyInset = bottomInset * tipRatio;
+      const [vx0, vy] = squareToCanvasPx([valleyInset, valleyV], widthPx, 0.03, heightPx);
       const [pxMid, pyTop] = squareToCanvasPx([0.5, 1], widthPx, 0.03, heightPx);
-      const [vx1] = squareToCanvasPx([1, valleyV], widthPx, 0.03, heightPx);
+      const [vx1] = squareToCanvasPx([1 - valleyInset, valleyV], widthPx, 0.03, heightPx);
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = Math.max(1.8, lineWidth * 0.9);
