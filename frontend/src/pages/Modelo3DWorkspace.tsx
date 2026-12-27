@@ -3062,6 +3062,28 @@ export function Modelo3DWorkspace({
     });
   }, []);
 
+  const pendingBiscoitoSyncIdRef = useRef<number | null>(null);
+
+  const applyBiscoitoProjectDims = useCallback((proj: GaiolaPratoProject | null | undefined) => {
+    const cfg = proj?.state?.biscoitoConfig;
+    if (!cfg) return;
+    setBiscoitoDiametroCm(Math.round(cfg.diametroBiscoitoCm));
+    setBiscoitoAlturaCm(Math.round(cfg.alturaBiscoitoCm));
+    setCestoTopDiametroCm(Math.round(cfg.cestoTopDiametroCm || 42));
+    setCestoBottomDiametroCm(Math.round(cfg.cestoBottomDiametroCm || 28));
+    setCestoAlturaCm(Math.round(cfg.cestoAlturaCm || 38));
+    setCestoGapCm(Math.round(cfg.cestoGapCm || 22));
+    if (cfg.biscoitoVisible === false && cfg.cestoEnabled) {
+      setThreeDTab('cesto');
+      setCestoActive(true);
+      setBiscoitoActive(false);
+    } else {
+      setThreeDTab('biscoito');
+      setBiscoitoActive(true);
+      setCestoActive(Boolean(cfg.cestoEnabled));
+    }
+  }, []);
+
   const handleRefreshGaiolaPrato = useCallback(() => {
     if (!token) return;
     setLoadingGaiolaPrato(true);
@@ -3074,10 +3096,17 @@ export function Modelo3DWorkspace({
             void preloadStateSurfaceOverlays(p.state, token);
           }
         });
+        if (pendingBiscoitoSyncIdRef.current != null) {
+          const matched = res.data.find((p) => p.id === pendingBiscoitoSyncIdRef.current && p.tipo === 'biscoito');
+          if (matched) {
+            applyBiscoitoProjectDims(matched);
+            pendingBiscoitoSyncIdRef.current = null;
+          }
+        }
       })
       .catch(() => {})
       .finally(() => setLoadingGaiolaPrato(false));
-  }, [token]);
+  }, [token, applyBiscoitoProjectDims]);
 
   useEffect(() => {
     handleRefreshGaiolaPrato();
@@ -3086,24 +3115,13 @@ export function Modelo3DWorkspace({
   useEffect(() => {
     if (!initialFogosSelection) return;
     if (initialFogosSelection.tipo === 'biscoito') {
+      pendingBiscoitoSyncIdRef.current = initialFogosSelection.id;
       const matched = gaiolaPratoProjects.find((p) => p.id === initialFogosSelection.id && p.tipo === 'biscoito');
-      const cfg = matched?.state?.biscoitoConfig;
-      if (cfg) {
-        setBiscoitoDiametroCm(Math.round(cfg.diametroBiscoitoCm));
-        setBiscoitoAlturaCm(Math.round(cfg.alturaBiscoitoCm));
-        setCestoTopDiametroCm(Math.round(cfg.cestoTopDiametroCm || 42));
-        setCestoBottomDiametroCm(Math.round(cfg.cestoBottomDiametroCm || 28));
-        setCestoAlturaCm(Math.round(cfg.cestoAlturaCm || 38));
-        setCestoGapCm(Math.round(cfg.cestoGapCm || 22));
-      }
-      if (cfg && cfg.biscoitoVisible === false && cfg.cestoEnabled) {
-        setThreeDTab('cesto');
-        setCestoActive(true);
-        setBiscoitoActive(false);
+      if (matched) {
+        applyBiscoitoProjectDims(matched);
       } else {
         setThreeDTab('biscoito');
         setBiscoitoActive(true);
-        setCestoActive(Boolean(cfg?.cestoEnabled));
       }
       setSelectedBiscoitoProjectId(initialFogosSelection.id);
     } else {
@@ -3120,7 +3138,7 @@ export function Modelo3DWorkspace({
     }
     handleRefreshGaiolaPrato();
     onInitialFogosSelectionConsumed?.();
-  }, [initialFogosSelection, onInitialFogosSelectionConsumed, handleRefreshGaiolaPrato, fogosGaiolas, fogosPratos]);
+  }, [initialFogosSelection, onInitialFogosSelectionConsumed, handleRefreshGaiolaPrato, applyBiscoitoProjectDims, fogosGaiolas, fogosPratos, gaiolaPratoProjects]);
 
   const handleOpenLanternaPicker = useCallback(() => {
     setShowLanternaPicker(true);

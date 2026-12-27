@@ -590,10 +590,11 @@ function buildSubdividedFrustumGeometry(
     const t0 = new THREE.Vector3(Math.sin(theta0) * topR, yTop, Math.cos(theta0) * topR);
     const t1 = new THREE.Vector3(Math.sin(theta1) * topR, yTop, Math.cos(theta1) * topR);
 
-    const u0 = perFaceFullUv ? 0.03 : i / n;
-    const u1 = perFaceFullUv ? 0.97 : (i + 1) / n;
-    const vBot = perFaceFullUv ? 0.03 : 0;
-    const vTop = perFaceFullUv ? 0.97 : 1;
+    // createCanvasTextureFromSurface ja recorta a margem externa (3%), entao a textura util ocupa [0..1]
+    const u0 = perFaceFullUv ? 0 : i / n;
+    const u1 = perFaceFullUv ? 1 : (i + 1) / n;
+    const vBot = 0;
+    const vTop = 1;
     pushSubdividedQuad(positions, uvs, b0, b1, t0, t1, u0, u1, vBot, vTop, vTop, 8, 22);
   }
 
@@ -773,21 +774,20 @@ export function buildBiscoitoAndCesto3DGroup(params: {
       });
     }
 
-    // 1. Fundo Inferior do Biscoito
+    // 1. Fundo Inferior do Biscoito (mantem vertices alinhados 1:1 com a parede poligonal, sem girar 180° em X)
     const fundoGeo = new THREE.CircleGeometry(biscoitoRadius, biscoitoSegs);
     fundoGeo.rotateX(-Math.PI / 2);
     fundoGeo.rotateY(-Math.PI / 2);
-    remapPolarCapUvs(fundoGeo, biscoitoRadius, false);
+    remapPolarCapUvs(fundoGeo, biscoitoRadius, true);
     const fundoMesh = new THREE.Mesh(fundoGeo, capMat);
-    fundoMesh.rotation.x = Math.PI;
     fundoMesh.position.y = -biscoitoHeight / 2;
     group.add(fundoMesh);
 
-    // 2. Tampo Superior do Biscoito (com furo da boca)
+    // 2. Tampo Superior do Biscoito (com furo da boca e UVs alinhados 1:1 com o editor polar 2D)
     const tampoGeo = new THREE.RingGeometry(holeRadius, biscoitoRadius, biscoitoSegs, 1);
     tampoGeo.rotateX(-Math.PI / 2);
     tampoGeo.rotateY(-Math.PI / 2);
-    remapPolarCapUvs(tampoGeo, biscoitoRadius, false);
+    remapPolarCapUvs(tampoGeo, biscoitoRadius, true);
     const tampoMesh = new THREE.Mesh(tampoGeo, capMat);
     tampoMesh.position.y = biscoitoHeight / 2;
     group.add(tampoMesh);

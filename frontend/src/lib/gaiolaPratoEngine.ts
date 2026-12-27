@@ -201,25 +201,107 @@ export function isSquareSurface(surface: EditorSurface): boolean {
   return surface === 'gaiola_side' || surface === 'cesto_cup';
 }
 
+/** Perimetro fisico real do Biscoito (circular ou poligonal N-lados circunscrito em diamCm). */
+export function computeBiscoitoPerimeterCm(
+  diamCm: number,
+  shape?: BiscoitoCestoConfig['biscoitoShape'],
+  sides?: number
+): { perimeterCm: number; isPolygon: boolean; sides: number; faceWidthCm: number | null } {
+  const d = Math.max(1, diamCm);
+  if (shape === 'polygon') {
+    const n = Math.max(4, Math.min(24, Math.round(sides ?? 8)));
+    const faceW = d * Math.sin(Math.PI / n);
+    return { perimeterCm: faceW * n, isPolygon: true, sides: n, faceWidthCm: faceW };
+  }
+  return { perimeterCm: Math.PI * d, isPolygon: false, sides: 32, faceWidthCm: null };
+}
+
+/** Geometria fisica real (planificacao exata) do Cesto de Golfier (geratriz inclinada + largura real de cada gomo/face). */
+export function computeCestoGeometryCm(params: {
+  topDiamCm: number;
+  bottomDiamCm: number;
+  alturaCm: number;
+  shape?: BiscoitoCestoConfig['cestoShape'];
+  sides?: number;
+  repeats?: number;
+}): {
+  gomoCount: number;
+  gomoTopW: number;
+  gomoBotW: number;
+  topPerimCm: number;
+  botPerimCm: number;
+  slantHeightCm: number;
+  verticalHeightCm: number;
+  isRound: boolean;
+} {
+  const topD = Math.max(8, params.topDiamCm);
+  const botD = Math.max(5, Math.min(topD, params.bottomDiamCm));
+  const h = Math.max(8, params.alturaCm);
+  const shape = params.shape ?? 'round';
+
+  if (shape === 'round') {
+    const gomoCount = Math.max(2, Math.min(24, Math.round(params.repeats ?? 8)));
+    const topPerimCm = Math.PI * topD;
+    const botPerimCm = Math.PI * botD;
+    const slantHeightCm = Math.hypot(h, (topD - botD) * 0.5);
+    return {
+      gomoCount,
+      gomoTopW: topPerimCm / gomoCount,
+      gomoBotW: botPerimCm / gomoCount,
+      topPerimCm,
+      botPerimCm,
+      slantHeightCm,
+      verticalHeightCm: h,
+      isRound: true,
+    };
+  }
+
+  const rawSides = shape === 'custom' ? (params.repeats ?? params.sides ?? 8) : (params.sides ?? params.repeats ?? 8);
+  const gomoCount = Math.max(3, Math.min(24, Math.round(rawSides)));
+  const gomoTopW = topD * Math.sin(Math.PI / gomoCount);
+  const gomoBotW = botD * Math.sin(Math.PI / gomoCount);
+  const deltaApothem = ((topD - botD) * 0.5) * Math.cos(Math.PI / gomoCount);
+  const slantHeightCm = Math.hypot(h, deltaApothem);
+  return {
+    gomoCount,
+    gomoTopW,
+    gomoBotW,
+    topPerimCm: gomoTopW * gomoCount,
+    botPerimCm: gomoBotW * gomoCount,
+    slantHeightCm,
+    verticalHeightCm: h,
+    isRound: false,
+  };
+}
+
 /** Retorna a proporcao fisica real (Largura / Altura) de um modulo de superficie quadrada. */
 export function getSquareSurfaceAspectRatio(state: GaiolaPratoState, surface: EditorSurface): number {
   if (surface === 'cesto_cup') {
     const cfg = state.biscoitoConfig;
-    const topD = Math.max(8, cfg?.cestoTopDiametroCm ?? 42);
-    const botD = Math.max(6, cfg?.cestoBottomDiametroCm ?? 28);
-    const midPerim = Math.PI * ((topD + botD) * 0.5);
-    const reps = Math.max(2, cfg?.cestoRepeats ?? 8);
-    const h = Math.max(8, cfg?.cestoAlturaCm ?? 38);
-    return Math.max(0.55, Math.min(2.2, midPerim / reps / h));
+    const geom = computeCestoGeometryCm({
+      topDiamCm: cfg?.cestoTopDiametroCm ?? 42,
+      bottomDiamCm: cfg?.cestoBottomDiametroCm ?? 28,
+      alturaCm: cfg?.cestoAlturaCm ?? 38,
+      shape: cfg?.cestoShape ?? 'round',
+      sides: cfg?.cestoSides ?? 8,
+      repeats: cfg?.cestoRepeats ?? 8,
+    });
+    const reps =
+      cfg?.cestoShape === 'custom'
+        ? geom.gomoCount
+        : Math.max(1, Math.min(24, Math.round(cfg?.cestoRepeats ?? geom.gomoCount)));
+    const midPerim = (geom.topPerimCm + geom.botPerimCm) * 0.5;
+    const tileW = midPerim / reps;
+    return Math.max(0.25, Math.min(5.0, tileW / Math.max(4, geom.slantHeightCm)));
   }
   if (surface === 'gaiola_side' && state.tipo === 'biscoito') {
     const cfg = state.biscoitoConfig;
     const diam = Math.max(10, cfg?.diametroBiscoitoCm ?? 60);
-    const perim = Math.PI * diam;
-    const reps = Math.max(1, cfg?.biscoitoRepeats ?? 8);
+    const { perimeterCm } = computeBiscoitoPerimeterCm(diam, cfg?.biscoitoShape, cfg?.biscoitoSides);
+    const reps = Math.max(1, Math.min(24, Math.round(cfg?.biscoitoRepeats ?? 8)));
     const bounds = getBiscoitoLateralBandBounds(state);
     const h = Math.max(4, cfg?.alturaBiscoitoCm ?? 15) * bounds.meshHeightMultiplier;
-    return Math.max(0.55, Math.min(2.35, perim / reps / h));
+    return Math.max(0.28, Math.min(6.0, perimeterCm / reps / h));
   }
   if (surface === 'gaiola_side') {
     const sides = state.sides >= 24 ? 8 : Math.max(3, state.sides);
@@ -228,7 +310,7 @@ export function getSquareSurfaceAspectRatio(state: GaiolaPratoState, surface: Ed
         ? (Math.PI * Math.max(10, state.gaiolaLarguraCm)) / sides
         : 2 * (Math.max(10, state.gaiolaLarguraCm) * 0.5) * Math.sin(Math.PI / sides);
     const h = Math.max(10, state.gaiolaAlturaCm);
-    return Math.max(0.55, Math.min(2.2, faceW / h));
+    return Math.max(0.35, Math.min(3.5, faceW / h));
   }
   return 1;
 }

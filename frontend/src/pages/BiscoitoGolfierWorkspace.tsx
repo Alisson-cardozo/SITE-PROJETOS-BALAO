@@ -36,10 +36,13 @@ import {
   isTaqueadoActiveForSurface,
 } from '../lib/biscoitoTaqueadoEngine';
 import {
+  computeBiscoitoPerimeterCm,
+  computeCestoGeometryCm,
   createDefaultBiscoitoConfig,
   createInitialGaiolaPratoState,
   getBiscoitoLateralBandBounds,
   getCestoPointTipRatio,
+  polygonVerticesNormalized,
   remapBiscoitoBandStrokesAndFills,
 } from '../lib/gaiolaPratoEngine';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
@@ -137,12 +140,12 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   const alturaBiscoitoEffective = Math.max(1, alturaBiscoitoCm || 1);
   const tacoCmEffective = Math.max(1, tacoCm || 5);
   const bainhaCmEffective = Math.max(0, bainhaCm || 0);
-  const perimetroBiscoito = Math.PI * diametroBiscoitoEffective;
-
   const bCfg = designState.biscoitoConfig ?? createDefaultBiscoitoConfig();
   const biscoitoVisible = bCfg.biscoitoVisible !== false;
   const biscoitoShape = bCfg.biscoitoShape ?? 'round';
   const biscoitoSides = Math.max(4, Math.min(24, bCfg.biscoitoSides ?? 8));
+  const biscoitoGeom = computeBiscoitoPerimeterCm(diametroBiscoitoEffective, biscoitoShape, biscoitoSides);
+  const perimetroBiscoito = biscoitoGeom.perimeterCm;
   const cestoEnabled = bCfg.cestoEnabled;
   const cestoShape = bCfg.cestoShape ?? 'round';
   const cestoSides = Math.max(4, Math.min(24, bCfg.cestoSides ?? 8));
@@ -252,7 +255,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
           ...baseCfg,
           biscoitoVisible: false,
           cestoEnabled: true,
-          cestoShape: 'custom',
+          cestoShape: 'round',
         },
       });
       setDrawSurface('cesto_cup');
@@ -444,22 +447,36 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
     const tacoPxCircle = ((rExt * 2) / Math.max(1, diametroBiscoitoEffective)) * tacoCmEffective;
     const bainhaPx = Math.max(0.5, (bainhaCmEffective || 1) * scale * 0.4);
 
+    const traceCapPath = (cx: number, cy: number, radius: number, reverse = false) => {
+      if (biscoitoShape !== 'polygon') {
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2, reverse);
+        return;
+      }
+      const verts = polygonVerticesNormalized(biscoitoSides, radius);
+      const list = reverse ? [...verts].reverse() : verts;
+      ctx.moveTo(cx + list[0][0], cy + list[0][1]);
+      for (let i = 1; i < list.length; i += 1) {
+        ctx.lineTo(cx + list[i][0], cy + list[i][1]);
+      }
+      ctx.closePath();
+    };
+
     // 1. Parte 1: Tampo Superior
     ctx.save();
     ctx.fillStyle = 'rgba(59, 130, 246, 0.15)';
     ctx.strokeStyle = '#3b82f6';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(c1x, c1y, rExt, 0, Math.PI * 2, false);
-    ctx.arc(c1x, c1y, rInt, 0, Math.PI * 2, true);
-    ctx.fill();
+    traceCapPath(c1x, c1y, rExt, false);
+    traceCapPath(c1x, c1y, rInt, true);
+    ctx.fill('evenodd');
     ctx.stroke();
 
     ctx.save();
     ctx.beginPath();
-    ctx.arc(c1x, c1y, rExt, 0, Math.PI * 2, false);
-    ctx.arc(c1x, c1y, rInt, 0, Math.PI * 2, true);
-    ctx.clip();
+    traceCapPath(c1x, c1y, rExt, false);
+    traceCapPath(c1x, c1y, rInt, true);
+    ctx.clip('evenodd');
 
     const startX1 = c1x - rExt;
     const startY1 = c1y - rExt;
@@ -550,13 +567,13 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
     ctx.strokeStyle = '#22c55e';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(c2x, c2y, rExt, 0, Math.PI * 2);
+    traceCapPath(c2x, c2y, rExt, false);
     ctx.fill();
     ctx.stroke();
 
     ctx.save();
     ctx.beginPath();
-    ctx.arc(c2x, c2y, rExt, 0, Math.PI * 2);
+    traceCapPath(c2x, c2y, rExt, false);
     ctx.clip();
 
     const startX2 = c2x - rExt;
@@ -673,17 +690,26 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       rectY + rectH + 34
     );
 
-    // 4. Parte 4: Planificacao do Cesto (Trapezio liso ou Pontas Agudas)
+    // 4. Parte 4: Planificacao do Cesto (Trapezio real c/ Geratriz + Fundo sem sobreposicao)
     if (cestoEnabled) {
-      const topPerim = Math.PI * cestoTopEffective;
-      const botPerim = Math.PI * cestoBottomEffective;
-      const cestoScale = Math.min(1.6, (width - 160) / Math.max(20, topPerim));
-      const topW = Math.max(90, topPerim * cestoScale);
-      const botW = Math.max(55, botPerim * cestoScale);
-      const cestoH = Math.max(46, Math.min(76, cestoAlturaEffective * 1.4));
+      const cGeom = computeCestoGeometryCm({
+        topDiamCm: cestoTopEffective,
+        bottomDiamCm: cestoBottomEffective,
+        alturaCm: cestoAlturaEffective,
+        shape: cestoShape,
+        sides: cestoSides,
+        repeats: bCfg.cestoRepeats || 8,
+      });
+      const topPerim = cGeom.topPerimCm;
+      const botPerim = cGeom.botPerimCm;
+      const reps = cGeom.gomoCount;
+      const maxStripW = width * 0.62;
+      const cestoScale = Math.min(1.5, maxStripW / Math.max(20, topPerim));
+      const topW = Math.max(90, Math.min(maxStripW, topPerim * cestoScale));
+      const botW = Math.max(55, Math.min(topW, botPerim * cestoScale));
+      const cestoH = Math.max(46, Math.min(76, cGeom.slantHeightCm * 1.4));
       const cestoY = rectY + rectH + 74;
-      const cxMid = width / 2;
-      const reps = Math.max(2, bCfg.cestoRepeats || 8);
+      const cxStrip = width * 0.38;
       const tipRatio = getCestoPointTipRatio(bCfg);
       const tipPx = cestoShape === 'pointed' ? cestoH * tipRatio : 0;
 
@@ -693,19 +719,19 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       ctx.lineWidth = 2.5;
       ctx.beginPath();
       if (cestoShape === 'pointed') {
-        ctx.moveTo(cxMid - topW / 2, cestoY + tipPx);
+        ctx.moveTo(cxStrip - topW / 2, cestoY + tipPx);
         for (let i = 0; i < reps; i += 1) {
-          const peakX = cxMid - topW / 2 + ((i + 0.5) / reps) * topW;
-          const endX = cxMid - topW / 2 + ((i + 1) / reps) * topW;
+          const peakX = cxStrip - topW / 2 + ((i + 0.5) / reps) * topW;
+          const endX = cxStrip - topW / 2 + ((i + 1) / reps) * topW;
           ctx.lineTo(peakX, cestoY);
           ctx.lineTo(endX, cestoY + tipPx);
         }
       } else {
-        ctx.moveTo(cxMid - topW / 2, cestoY);
-        ctx.lineTo(cxMid + topW / 2, cestoY);
+        ctx.moveTo(cxStrip - topW / 2, cestoY);
+        ctx.lineTo(cxStrip + topW / 2, cestoY);
       }
-      ctx.lineTo(cxMid + botW / 2, cestoY + cestoH);
-      ctx.lineTo(cxMid - botW / 2, cestoY + cestoH);
+      ctx.lineTo(cxStrip + botW / 2, cestoY + cestoH);
+      ctx.lineTo(cxStrip - botW / 2, cestoY + cestoH);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -714,20 +740,16 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       ctx.lineWidth = 1;
       for (let i = 1; i < reps; i += 1) {
         const t = i / reps;
-        const tx = cxMid - topW / 2 + topW * t;
-        const bx = cxMid - botW / 2 + botW * t;
+        const tx = cxStrip - topW / 2 + topW * t;
+        const bx = cxStrip - botW / 2 + botW * t;
         ctx.beginPath();
         ctx.moveTo(tx, cestoY + tipPx);
         ctx.lineTo(bx, cestoY + cestoH);
         ctx.stroke();
       }
 
-      ctx.fillStyle = '#fdba74';
-      ctx.font = 'bold 13px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      // Fundo do Cesto ao lado da faixa (Quadrado/Poligonal ou Redondo conforme cestoShape)
-      const cxStrip = width * 0.41;
-      const fBotX = width * 0.85;
+      // Fundo do Cesto ao lado direito da faixa (sem sobrepor)
+      const fBotX = width * 0.84;
       const fBotY = cestoY + cestoH * 0.5;
       const fR = Math.max(22, Math.min(36, (cestoBottomEffective / 2) * cestoScale * 0.95));
 
@@ -763,21 +785,24 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
       );
       ctx.restore();
 
+      ctx.fillStyle = '#fdba74';
+      ctx.font = 'bold 13px Inter, sans-serif';
+      ctx.textAlign = 'center';
       const shapeTag =
         cestoShape === 'custom'
           ? `Formato do Desenho · ${reps} lados`
           : cestoShape === 'pointed'
             ? `Pontas Agudas · ${reps} gomos`
             : cestoShape === 'polygon'
-              ? `Poligonal (${cestoSides} lados) · ${reps} gomos`
+              ? `Poligonal (${reps} lados)`
               : `Copo Cônico · ${reps} gomos`;
-      ctx.fillText(`4. Cesto de Golfier (${shapeTag})`, cxStrip + 40, cestoY - 12);
+      ctx.fillText(`4. Cesto de Golfier (${shapeTag})`, cxStrip, cestoY - 12);
 
       ctx.font = '12px Inter, sans-serif';
       ctx.fillText(
-        `Boca Superior: Ø ${cestoTopEffective.toFixed(1)} cm (Perím. ${topPerim.toFixed(1)} cm) | Fundo: Ø ${cestoBottomEffective.toFixed(1)} cm | Alt: ${cestoAlturaEffective.toFixed(1)} cm`,
-        cxMid,
-        cestoY + cestoH + 18
+        `Boca: Ø ${cestoTopEffective.toFixed(1)} cm (Perím. ${topPerim.toFixed(1)} cm) | Fundo: Ø ${cestoBottomEffective.toFixed(1)} cm | Geratriz: ${cGeom.slantHeightCm.toFixed(1)} cm`,
+        width / 2,
+        cestoY + cestoH + 22
       );
       ctx.restore();
     }
@@ -788,6 +813,8 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
     diametroBocaEffective,
     alturaBiscoitoEffective,
     perimetroBiscoito,
+    biscoitoShape,
+    biscoitoSides,
     tacoCmEffective,
     bainhaCmEffective,
     cestoEnabled,
@@ -800,6 +827,7 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   ]);
 
   async function handlePlotarMolde() {
+    await preloadStateSurfaceOverlays(syncedDesignState, token);
     const blob = buildBiscoitoPlotterPdf({
       nome: nome.trim() || 'Biscoito de Golfier',
       diametroBiscoitoCm: diametroBiscoitoEffective,

@@ -212,6 +212,30 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    if (isSq && surface === 'cesto_cup' && state.showStructuralGrid) {
+      const topD = Math.max(8, cfg.cestoTopDiametroCm ?? 42);
+      const botD = Math.max(5, Math.min(topD, cfg.cestoBottomDiametroCm ?? 28));
+      const ratio = botD / topD;
+      if (ratio < 0.96) {
+        const inset = (1 - ratio) * 0.5;
+        const [tlx, tly] = squareToCanvasPx([0, 1], canvasW, 0.03, canvasH);
+        const [trx, try_] = squareToCanvasPx([1, 1], canvasW, 0.03, canvasH);
+        const [brx, bry] = squareToCanvasPx([1 - inset, 0], canvasW, 0.03, canvasH);
+        const [blx, bly] = squareToCanvasPx([inset, 0], canvasW, 0.03, canvasH);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.65)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(tlx, tly);
+        ctx.lineTo(blx, bly);
+        ctx.lineTo(brx, bry);
+        ctx.lineTo(trx, try_);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     if (tool === 'move_image' && hasActiveUrlImage) {
       const pad = isSq ? 0.03 : 0.06;
       const box = getSurfaceOverlayDrawBox(surface, state, canvasW, canvasH, pad);
@@ -253,10 +277,19 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
           Math.abs(ph[1] - p0[1])
         );
       } else if (tool === 'circle') {
-        const rad = Math.hypot(ph[0] - p0[0], ph[1] - p0[1]);
-        ctx.beginPath();
-        ctx.arc(p0[0], p0[1], rad, 0, Math.PI * 2);
-        ctx.stroke();
+        if (isSq) {
+          const rNorm = Math.hypot(hoverPt[0] - pendingPts[0][0], hoverPt[1] - pendingPts[0][1]);
+          const rx = rNorm * (canvasW * 0.94);
+          const ry = rNorm * (canvasH * 0.94);
+          ctx.beginPath();
+          ctx.ellipse(p0[0], p0[1], Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          const rad = Math.hypot(ph[0] - p0[0], ph[1] - p0[1]);
+          ctx.beginPath();
+          ctx.arc(p0[0], p0[1], rad, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       } else if (tool === 'curve' && pendingPts.length === 2) {
         const p1 = toCanvasPx(pendingPts[1]);
         ctx.beginPath();
@@ -954,8 +987,9 @@ export const SquareSurfaceDrawPanel: React.FC<SquareSurfaceDrawPanelProps> = ({
             }}
             style={{
               width: canvasW >= canvasH ? '100%' : 'auto',
-              maxWidth: '480px',
+              maxWidth: canvasW > canvasH * 1.8 ? '100%' : '520px',
               maxHeight: '480px',
+              minHeight: canvasW > canvasH * 2.2 ? '110px' : undefined,
               aspectRatio: `${canvasW} / ${canvasH}`,
               borderRadius: '8px',
               cursor:
