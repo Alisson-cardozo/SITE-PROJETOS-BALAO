@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Loader2, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { BalloonThumbSvg } from '../components/BalloonThumbSvg';
 import { MoldSilhouettePreview } from '../components/MoldSilhouettePreview';
 import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
@@ -122,6 +122,69 @@ function createPoint(alturaCm = '', larguraMeiaCm = ''): MoldPointRow {
   return { id: Math.random().toString(36).slice(2), alturaCm, larguraMeiaCm };
 }
 
+const NEW_MOLD_DRAFT_KEY = 'cardozo:mold-table-draft:new';
+
+interface NewMoldDraft {
+  nomeMolde: string;
+  modelo: string;
+  quantidadeGomos: string;
+  bainhaCm: string;
+  points: Array<{ alturaCm: string; larguraMeiaCm: string }>;
+  updatedAt: number;
+}
+
+function loadNewMoldDraft(): NewMoldDraft | null {
+  try {
+    const raw = window.localStorage.getItem(NEW_MOLD_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<NewMoldDraft>;
+    if (!parsed || !Array.isArray(parsed.points)) return null;
+    const validPoints = parsed.points
+      .filter((p) => p && typeof p === 'object')
+      .map((p) => ({
+        alturaCm: typeof p.alturaCm === 'string' ? p.alturaCm : String(p.alturaCm ?? ''),
+        larguraMeiaCm: typeof p.larguraMeiaCm === 'string' ? p.larguraMeiaCm : String(p.larguraMeiaCm ?? ''),
+      }));
+    return {
+      nomeMolde: typeof parsed.nomeMolde === 'string' ? parsed.nomeMolde : '',
+      modelo: typeof parsed.modelo === 'string' ? normalizeModelo(parsed.modelo) : MODEL_OPTIONS[0],
+      quantidadeGomos: typeof parsed.quantidadeGomos === 'string' ? parsed.quantidadeGomos : '',
+      bainhaCm: typeof parsed.bainhaCm === 'string' ? parsed.bainhaCm : '',
+      points: validPoints.length > 0 ? validPoints : [{ alturaCm: '', larguraMeiaCm: '' }, { alturaCm: '', larguraMeiaCm: '' }],
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveNewMoldDraft(draft: NewMoldDraft): void {
+  try {
+    window.localStorage.setItem(NEW_MOLD_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearNewMoldDraft(): void {
+  try {
+    window.localStorage.removeItem(NEW_MOLD_DRAFT_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function hasDraftContent(
+  nomeMolde: string,
+  quantidadeGomos: string,
+  bainhaCm: string,
+  points: MoldPointRow[]
+): boolean {
+  if (nomeMolde.trim() || quantidadeGomos.trim() || bainhaCm.trim()) return true;
+  if (points.length > 2) return true;
+  return points.some((p) => p.alturaCm.trim() !== '' || p.larguraMeiaCm.trim() !== '');
+}
+
 function normalizeModelo(raw: string): string {
   const match = MODEL_OPTIONS.find((option) => option.toLowerCase() === raw.trim().toLowerCase());
   return match ?? MODEL_OPTIONS[MODEL_OPTIONS.length - 1];
@@ -139,15 +202,23 @@ export function MoldTableForm({
 }: MoldTableFormProps) {
   const isCatalogDirect = catalogOnly || lequeOnly;
   const { token } = useAuth();
-  const [nomeMolde, setNomeMolde] = useState('');
-  const [modelo, setModelo] = useState(MODEL_OPTIONS[0]);
-  const [quantidadeGomos, setQuantidadeGomos] = useState('');
-  const [bainhaCm, setBainhaCm] = useState('');
-  const [points, setPoints] = useState<MoldPointRow[]>(() => [createPoint(), createPoint()]);
+  const initialDraft = useMemo(() => (editMoldId == null ? loadNewMoldDraft() : null), []);
+  const [nomeMolde, setNomeMolde] = useState(() => initialDraft?.nomeMolde ?? '');
+  const [modelo, setModelo] = useState(() => initialDraft?.modelo ?? MODEL_OPTIONS[0]);
+  const [quantidadeGomos, setQuantidadeGomos] = useState(() => initialDraft?.quantidadeGomos ?? '');
+  const [bainhaCm, setBainhaCm] = useState(() => initialDraft?.bainhaCm ?? '');
+  const [points, setPoints] = useState<MoldPointRow[]>(() =>
+    initialDraft && initialDraft.points.length > 0
+      ? initialDraft.points.map((p) => createPoint(p.alturaCm, p.larguraMeiaCm))
+      : [createPoint(), createPoint()]
+  );
   const [bulkAddCount, setBulkAddCount] = useState('1');
   const [activeFormTab, setActiveFormTab] = useState<'manual' | 'template'>(
     isCatalogDirect ? 'template' : 'manual'
   );
+  const pointInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const pendingFocusRef = useRef<{ index: number; field: 'alturaCm' | 'larguraMeiaCm' } | null>(null);
+  const prevEditMoldIdRef = useRef<number | null>(editMoldId);
 
   useEffect(() => {
     if (isCatalogDirect) {
@@ -207,18 +278,32 @@ export function MoldTableForm({
   const isEditing = editMoldId != null;
 
   useEffect(() => {
-    if (!token || editMoldId == null) {
-      if (editMoldId == null) {
-        setNomeMolde('');
-        setModelo(MODEL_OPTIONS[0]);
-        setQuantidadeGomos('');
-        setBainhaCm('');
-        setPoints([createPoint(), createPoint()]);
+    const prevEditId = prevEditMoldIdRef.current;
+    prevEditMoldIdRef.current = editMoldId;
+
+    if (editMoldId == null) {
+      // Só restaura o rascunho se o usuário saiu de uma edição de molde existente para criar um novo.
+      // Nunca apaga os pontos digitados quando o token atualiza ou o componente remonta.
+      if (prevEditId != null) {
+        const draft = loadNewMoldDraft();
+        setNomeMolde(draft?.nomeMolde ?? '');
+        setModelo(draft?.modelo ?? MODEL_OPTIONS[0]);
+        setQuantidadeGomos(draft?.quantidadeGomos ?? '');
+        setBainhaCm(draft?.bainhaCm ?? '');
+        setPoints(
+          draft && draft.points.length > 0
+            ? draft.points.map((p) => createPoint(p.alturaCm, p.larguraMeiaCm))
+            : [createPoint(), createPoint()]
+        );
         setLoadedEditorName(null);
         setCanEditLoaded(true);
         setFormError(null);
         setFormSuccess(null);
       }
+      return;
+    }
+
+    if (!token) {
       return;
     }
 
@@ -409,6 +494,110 @@ export function MoldTableForm({
   }
 
 
+  // Salva rascunho automaticamente enquanto o cliente digita um molde novo (evita perda ao sair/atualizar)
+  useEffect(() => {
+    if (isEditing || isCatalogDirect) return;
+    if (!hasDraftContent(nomeMolde, quantidadeGomos, bainhaCm, points)) {
+      clearNewMoldDraft();
+      return;
+    }
+    saveNewMoldDraft({
+      nomeMolde,
+      modelo,
+      quantidadeGomos,
+      bainhaCm,
+      points: points.map((p) => ({ alturaCm: p.alturaCm, larguraMeiaCm: p.larguraMeiaCm })),
+      updatedAt: Date.now(),
+    });
+  }, [isEditing, isCatalogDirect, nomeMolde, modelo, quantidadeGomos, bainhaCm, points]);
+
+  // Move foco automaticamente quando Enter adiciona uma nova linha ao final da tabela
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    const row = points[pending.index];
+    if (!row) return;
+    const el = pointInputRefs.current[`${row.id}:${pending.field}`];
+    if (el) {
+      el.focus();
+      el.select();
+      pendingFocusRef.current = null;
+    }
+  }, [points]);
+
+  const draftActive = !isEditing && hasDraftContent(nomeMolde, quantidadeGomos, bainhaCm, points);
+
+  function handleClearDraft() {
+    if (
+      !window.confirm(
+        `Deseja apagar o rascunho atual (${points.length} pontos) e começar um molde do zero?`
+      )
+    ) {
+      return;
+    }
+    clearNewMoldDraft();
+    setNomeMolde('');
+    setModelo(MODEL_OPTIONS[0]);
+    setQuantidadeGomos('');
+    setBainhaCm('');
+    setPoints([createPoint(), createPoint()]);
+    setFormError(null);
+    setFormSuccess(null);
+  }
+
+  function focusPointField(index: number, field: 'alturaCm' | 'larguraMeiaCm') {
+    const target = points[index];
+    if (!target) return;
+    const el = pointInputRefs.current[`${target.id}:${field}`];
+    if (el) {
+      el.focus();
+      el.select();
+    }
+  }
+
+  function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key !== 'Enter') return;
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const tag = target.tagName.toLowerCase();
+    // Bloqueia envio acidental do formulario ao apertar Enter dentro de qualquer campo de texto/numero
+    if (tag === 'input' || tag === 'select') {
+      event.preventDefault();
+    }
+  }
+
+  function handlePointKeyDown(
+    event: KeyboardEvent<HTMLInputElement>,
+    rowIndex: number,
+    field: 'alturaCm' | 'larguraMeiaCm'
+  ) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (field === 'alturaCm') {
+        focusPointField(rowIndex, 'larguraMeiaCm');
+      } else if (rowIndex + 1 < points.length) {
+        focusPointField(rowIndex + 1, 'alturaCm');
+      } else {
+        // Na última linha, Enter cria automaticamente o próximo ponto e já foca a Altura!
+        pendingFocusRef.current = { index: points.length, field: 'alturaCm' };
+        setPoints((prev) => [...prev, createPoint()]);
+      }
+      return;
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (rowIndex + 1 < points.length) {
+        focusPointField(rowIndex + 1, field);
+      }
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (rowIndex > 0) {
+        focusPointField(rowIndex - 1, field);
+      }
+    }
+  }
+
   function addPoints(count: number) {
     const safeCount = Math.max(1, Math.min(500, Math.floor(count) || 1));
     setPoints((prev) => [...prev, ...Array.from({ length: safeCount }, () => createPoint())]);
@@ -447,13 +636,34 @@ export function MoldTableForm({
       return;
     }
 
+    if (points.length < 2) {
+      setFormError('Adicione pelo menos 2 pontos para salvar o molde.');
+      return;
+    }
+
+    const emptyRowIndex = points.findIndex(
+      (point) => point.alturaCm.trim() === '' || point.larguraMeiaCm.trim() === ''
+    );
+    if (emptyRowIndex !== -1) {
+      setFormError(
+        `Preencha Altura e Largura/2 no ponto ${emptyRowIndex + 1} (ou remova linhas vazias antes de salvar).`
+      );
+      const missingField = points[emptyRowIndex].alturaCm.trim() === '' ? 'alturaCm' : 'larguraMeiaCm';
+      focusPointField(emptyRowIndex, missingField);
+      return;
+    }
+
     const pontosPayload = points.map((point) => ({
-      altura_cm: Number(point.alturaCm),
-      largura_meia_cm: Number(point.larguraMeiaCm),
+      altura_cm: Number(point.alturaCm.replace(',', '.')),
+      largura_meia_cm: Number(point.larguraMeiaCm.replace(',', '.')),
     }));
 
-    if (pontosPayload.length < 2 || pontosPayload.some((point) => !Number.isFinite(point.altura_cm) || !Number.isFinite(point.largura_meia_cm))) {
-      setFormError('Preencha altura e largura/2 em pelo menos 2 pontos.');
+    const invalidRowIndex = pontosPayload.findIndex(
+      (point) => !Number.isFinite(point.altura_cm) || !Number.isFinite(point.largura_meia_cm)
+    );
+    if (invalidRowIndex !== -1) {
+      setFormError(`Valor inválido no ponto ${invalidRowIndex + 1}. Informe apenas números.`);
+      focusPointField(invalidRowIndex, 'alturaCm');
       return;
     }
 
@@ -474,6 +684,7 @@ export function MoldTableForm({
         await api.updateMold(editMoldId, payload, token);
       } else {
         await api.createMold(payload, token);
+        clearNewMoldDraft();
       }
 
       onSaved?.();
@@ -503,6 +714,7 @@ export function MoldTableForm({
       className="mold-form-layout"
       style={isCatalogDirect ? { gridTemplateColumns: '1fr' } : undefined}
       onSubmit={(event) => void handleSave(event)}
+      onKeyDown={handleFormKeyDown}
     >
       <div className="mold-form-panel">
         <div className="mold-form-header mold-form-header-row">
@@ -644,8 +856,31 @@ export function MoldTableForm({
             </div>
 
             <div className="mold-points-header" style={{ marginTop: '24px' }}>
-              <h3>Pontos do Molde</h3>
-              <div className="mold-points-actions">
+              <div>
+                <h3>Pontos do Molde ({points.length})</h3>
+                <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#94a3b8' }}>
+                  Dica: aperte <strong>Enter</strong> para pular para o próximo campo (e criar novo ponto no final).
+                  {draftActive ? (
+                    <span style={{ color: '#4ade80', marginLeft: '6px' }}>
+                      ✓ Rascunho salvo automaticamente
+                    </span>
+                  ) : null}
+                </p>
+              </div>
+              <div className="mold-points-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {draftActive && (
+                  <button
+                    type="button"
+                    className="mold-secondary-button"
+                    onClick={handleClearDraft}
+                    disabled={loadingMold || saving}
+                    title="Apagar rascunho atual e começar um molde vazio"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 12px', fontSize: '0.82rem' }}
+                  >
+                    <RotateCcw size={14} />
+                    Limpar rascunho
+                  </button>
+                )}
                 <div className="mold-add-point-group">
                   <input
                     type="number"
@@ -654,6 +889,14 @@ export function MoldTableForm({
                     className="mold-add-point-count"
                     value={bulkAddCount}
                     onChange={(event) => setBulkAddCount(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        addPoints(Number(bulkAddCount));
+                      }
+                    }}
+                    onWheel={(event) => event.currentTarget.blur()}
                     aria-label="Quantidade de pontos para adicionar"
                     disabled={loadingMold}
                   />
@@ -681,26 +924,36 @@ export function MoldTableForm({
                   </tr>
                 </thead>
                 <tbody>
-                  {computedPoints.map((point) => (
+                  {computedPoints.map((point, rowIndex) => (
                     <tr key={point.id}>
                       <td data-label="Ponto">{point.ponto}</td>
                       <td data-label="Altura (cm)">
                         <input
+                          ref={(el) => {
+                            pointInputRefs.current[`${point.id}:alturaCm`] = el;
+                          }}
                           type="number"
                           step="0.1"
                           inputMode="decimal"
                           value={point.alturaCm}
                           onChange={(event) => updatePoint(point.id, 'alturaCm', event.target.value)}
+                          onKeyDown={(event) => handlePointKeyDown(event, rowIndex, 'alturaCm')}
+                          onWheel={(event) => event.currentTarget.blur()}
                           disabled={loadingMold}
                         />
                       </td>
                       <td data-label="Largura/2 (cm)">
                         <input
+                          ref={(el) => {
+                            pointInputRefs.current[`${point.id}:larguraMeiaCm`] = el;
+                          }}
                           type="number"
                           step="0.1"
                           inputMode="decimal"
                           value={point.larguraMeiaCm}
                           onChange={(event) => updatePoint(point.id, 'larguraMeiaCm', event.target.value)}
+                          onKeyDown={(event) => handlePointKeyDown(event, rowIndex, 'larguraMeiaCm')}
+                          onWheel={(event) => event.currentTarget.blur()}
                           disabled={loadingMold}
                         />
                       </td>
