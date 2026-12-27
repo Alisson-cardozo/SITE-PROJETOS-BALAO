@@ -48,6 +48,12 @@ import {
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
 import { preloadStateSurfaceOverlays, sanitizeSurfaceOverlaysForSave } from '../lib/surfaceUrlOverlay';
+import {
+  bindDraftFlushListeners,
+  loadWorkspaceDraftIdb,
+  loadWorkspaceDraftSync,
+  saveWorkspaceDraft,
+} from '../lib/workspaceDraftStore';
 import type { BiscoitoCestoConfig, BiscoitoLateralModelType, GaiolaPratoProject, GaiolaPratoState } from '../types';
 import './BiscoitoGolfierWorkspace.css';
 
@@ -95,36 +101,83 @@ type BiscoitoStudioTab = 'new' | 'editor' | 'molds' | 'saved';
 type EditorSideTab = 'config' | 'save';
 
 const CESTO_SIDES_OPTIONS = [4, 5, 6, 8, 10, 12];
+const BISCOITO_DRAFT_KEY = 'cardozo:draft:biscoito-golfier:v1';
+
+interface BiscoitoWorkspaceDraft {
+  savedAt: number;
+  topTab: BiscoitoStudioTab;
+  editorSideTab: EditorSideTab;
+  previewMode: BiscoitoPreviewMode;
+  drawSurface: SquareDrawSurface;
+  nome: string;
+  projectId: number | null;
+  modoBoca: 'arco' | 'diametro';
+  arcoBocaCm: number;
+  diametroBocaDirectCm: number;
+  diametroBiscoitoCm: number;
+  alturaBiscoitoCm: number;
+  tacoCm: number;
+  bainhaCm: number;
+  tacoSeamCm: number;
+  sheetFormat: 'a4' | 'a3';
+  designState: GaiolaPratoState;
+}
+
+function compactBiscoitoDraftForLocal(d: BiscoitoWorkspaceDraft): BiscoitoWorkspaceDraft {
+  const ovs = d.designState.surfaceOverlays;
+  if (!ovs) return d;
+  const cleanOvs = { ...ovs };
+  (Object.keys(cleanOvs) as Array<keyof typeof cleanOvs>).forEach((k) => {
+    const entry = cleanOvs[k];
+    if (entry?.sourceUrl?.startsWith('data:image/')) {
+      cleanOvs[k] = { ...entry, sourceUrl: '' };
+    }
+  });
+  return { ...d, designState: { ...d.designState, surfaceOverlays: cleanOvs } };
+}
 
 export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspaceProps) {
   const { token } = useAuth();
+  const initialDraft = useMemo(() => loadWorkspaceDraftSync<BiscoitoWorkspaceDraft>(BISCOITO_DRAFT_KEY), []);
 
-  const [topTab, setTopTab] = useState<BiscoitoStudioTab>('new');
-  const [editorSideTab, setEditorSideTab] = useState<EditorSideTab>('config');
-  const [previewMode, setPreviewMode] = useState<BiscoitoPreviewMode>('full');
-  const [drawSurface, setDrawSurface] = useState<SquareDrawSurface>('gaiola_side');
+  const [topTab, setTopTab] = useState<BiscoitoStudioTab>(() => initialDraft?.topTab ?? 'new');
+  const [editorSideTab, setEditorSideTab] = useState<EditorSideTab>(() => initialDraft?.editorSideTab ?? 'config');
+  const [previewMode, setPreviewMode] = useState<BiscoitoPreviewMode>(() => initialDraft?.previewMode ?? 'full');
+  const [drawSurface, setDrawSurface] = useState<SquareDrawSurface>(() => initialDraft?.drawSurface ?? 'gaiola_side');
 
-  const [nome, setNome] = useState('Biscoito de Golfier');
-  const [projectId, setProjectId] = useState<number | null>(null);
+  const [nome, setNome] = useState(() => initialDraft?.nome ?? 'Biscoito de Golfier');
+  const [projectId, setProjectId] = useState<number | null>(() => initialDraft?.projectId ?? null);
   const [savedModels, setSavedModels] = useState<GaiolaPratoProject[]>([]);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
-  const [modoBoca, setModoBoca] = useState<'arco' | 'diametro'>('arco');
-  const [arcoBocaCm, setArcoBocaCm] = useState<number>(40);
-  const [diametroBocaDirectCm, setDiametroBocaDirectCm] = useState<number>(25.5);
+  const [modoBoca, setModoBoca] = useState<'arco' | 'diametro'>(() => initialDraft?.modoBoca ?? 'arco');
+  const [arcoBocaCm, setArcoBocaCm] = useState<number>(() => initialDraft?.arcoBocaCm ?? 40);
+  const [diametroBocaDirectCm, setDiametroBocaDirectCm] = useState<number>(() => initialDraft?.diametroBocaDirectCm ?? 25.5);
 
-  const [diametroBiscoitoCm, setDiametroBiscoitoCm] = useState<number>(60);
-  const [alturaBiscoitoCm, setAlturaBiscoitoCm] = useState<number>(15);
+  const [diametroBiscoitoCm, setDiametroBiscoitoCm] = useState<number>(() => initialDraft?.diametroBiscoitoCm ?? 60);
+  const [alturaBiscoitoCm, setAlturaBiscoitoCm] = useState<number>(() => initialDraft?.alturaBiscoitoCm ?? 15);
 
-  const [tacoCm, setTacoCm] = useState<number>(5);
-  const [bainhaCm, setBainhaCm] = useState<number>(1);
-  const [tacoSeamCm, setTacoSeamCm] = useState<number>(0.5);
-  const [sheetFormat, setSheetFormat] = useState<'a4' | 'a3'>('a4');
+  const [tacoCm, setTacoCm] = useState<number>(() => initialDraft?.tacoCm ?? 5);
+  const [bainhaCm, setBainhaCm] = useState<number>(() => initialDraft?.bainhaCm ?? 1);
+  const [tacoSeamCm, setTacoSeamCm] = useState<number>(() => initialDraft?.tacoSeamCm ?? 0.5);
+  const [sheetFormat, setSheetFormat] = useState<'a4' | 'a3'>(() => initialDraft?.sheetFormat ?? 'a4');
 
   const [designState, setDesignState] = useState<GaiolaPratoState>(() =>
-    createInitialGaiolaPratoState('biscoito')
+    initialDraft?.designState
+      ? {
+          ...createInitialGaiolaPratoState('biscoito'),
+          ...initialDraft.designState,
+          tipo: 'biscoito',
+          biscoitoConfig: {
+            ...createDefaultBiscoitoConfig(),
+            ...(initialDraft.designState.biscoitoConfig ?? {}),
+          },
+        }
+      : createInitialGaiolaPratoState('biscoito')
   );
+  const draftHydratedRef = useRef(false);
+  const latestDraftRef = useRef<BiscoitoWorkspaceDraft | null>(null);
 
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -239,6 +292,113 @@ export function BiscoitoGolfierWorkspace({ onUseIn3D }: BiscoitoGolfierWorkspace
   useEffect(() => {
     void loadSavedModels();
   }, [loadSavedModels]);
+
+  // Hidrata rascunho completo do IndexedDB (inclusive imagens pesadas enviadas do dispositivo) ao abrir/F5
+  useEffect(() => {
+    let cancelled = false;
+    void loadWorkspaceDraftIdb<BiscoitoWorkspaceDraft>(BISCOITO_DRAFT_KEY)
+      .then((idbDraft) => {
+        if (cancelled) return;
+        const localTs = initialDraft?.savedAt ?? 0;
+        if (idbDraft && idbDraft.designState && idbDraft.savedAt >= localTs) {
+          setTopTab(idbDraft.topTab ?? 'new');
+          setEditorSideTab(idbDraft.editorSideTab ?? 'config');
+          setPreviewMode(idbDraft.previewMode ?? 'full');
+          setDrawSurface(idbDraft.drawSurface ?? 'gaiola_side');
+          setNome(idbDraft.nome ?? 'Biscoito de Golfier');
+          setProjectId(idbDraft.projectId ?? null);
+          setModoBoca(idbDraft.modoBoca ?? 'arco');
+          setArcoBocaCm(idbDraft.arcoBocaCm ?? 40);
+          setDiametroBocaDirectCm(idbDraft.diametroBocaDirectCm ?? 25.5);
+          setDiametroBiscoitoCm(idbDraft.diametroBiscoitoCm ?? 60);
+          setAlturaBiscoitoCm(idbDraft.alturaBiscoitoCm ?? 15);
+          setTacoCm(idbDraft.tacoCm ?? 5);
+          setBainhaCm(idbDraft.bainhaCm ?? 1);
+          setTacoSeamCm(idbDraft.tacoSeamCm ?? 0.5);
+          setSheetFormat(idbDraft.sheetFormat ?? 'a4');
+          const restoredState: GaiolaPratoState = {
+            ...createInitialGaiolaPratoState('biscoito'),
+            ...idbDraft.designState,
+            tipo: 'biscoito',
+            biscoitoConfig: {
+              ...createDefaultBiscoitoConfig(),
+              ...(idbDraft.designState.biscoitoConfig ?? {}),
+            },
+          };
+          setDesignState(restoredState);
+          if (restoredState.surfaceOverlays) {
+            void preloadStateSurfaceOverlays(restoredState, token);
+          }
+        } else if (initialDraft?.designState?.surfaceOverlays) {
+          void preloadStateSurfaceOverlays(initialDraft.designState, token);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) draftHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-save contínuo no navegador (localStorage + IndexedDB) + flush imediato no F5/saída
+  useEffect(() => {
+    const snap: BiscoitoWorkspaceDraft = {
+      savedAt: Date.now(),
+      topTab,
+      editorSideTab,
+      previewMode,
+      drawSurface,
+      nome,
+      projectId,
+      modoBoca,
+      arcoBocaCm,
+      diametroBocaDirectCm,
+      diametroBiscoitoCm,
+      alturaBiscoitoCm,
+      tacoCm,
+      bainhaCm,
+      tacoSeamCm,
+      sheetFormat,
+      designState: syncedDesignState,
+    };
+    latestDraftRef.current = snap;
+    if (!draftHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      saveWorkspaceDraft(BISCOITO_DRAFT_KEY, snap, compactBiscoitoDraftForLocal);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [
+    topTab,
+    editorSideTab,
+    previewMode,
+    drawSurface,
+    nome,
+    projectId,
+    modoBoca,
+    arcoBocaCm,
+    diametroBocaDirectCm,
+    diametroBiscoitoCm,
+    alturaBiscoitoCm,
+    tacoCm,
+    bainhaCm,
+    tacoSeamCm,
+    sheetFormat,
+    syncedDesignState,
+  ]);
+
+  useEffect(() => {
+    return bindDraftFlushListeners(() => {
+      if (draftHydratedRef.current && latestDraftRef.current) {
+        saveWorkspaceDraft(
+          BISCOITO_DRAFT_KEY,
+          { ...latestDraftRef.current, savedAt: Date.now() },
+          compactBiscoitoDraftForLocal
+        );
+      }
+    });
+  }, []);
 
   function startPresetCreation(mode: 'cesto' | 'biscoito' | 'full') {
     const fresh = createInitialGaiolaPratoState('biscoito');

@@ -79,6 +79,12 @@ import {
 } from '../lib/gaiolaPratoPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { numericFieldProps } from '../lib/numericInput';
+import {
+  bindDraftFlushListeners,
+  loadWorkspaceDraftIdb,
+  loadWorkspaceDraftSync,
+  saveWorkspaceDraft,
+} from '../lib/workspaceDraftStore';
 import { GaiolaPratoPreview3D } from '../components/GaiolaPratoPreview3D';
 import { TaqueadoSurfacePanel } from '../components/TaqueadoSurfacePanel';
 import type {
@@ -96,23 +102,123 @@ interface GaiolasPratosWorkspaceProps {
 }
 
 const CANVAS_SIZE = 520;
+const GAIOLA_PRATO_DRAFT_KEY = 'cardozo:draft:gaiolas-pratos:v1';
+
+interface GaiolaPratoWorkspaceDraft {
+  savedAt: number;
+  viewMode: 'chooser' | 'editor' | 'export' | 'saved';
+  projectId: number | null;
+  nome: string;
+  gaiolaTab: 'gaiola_side' | 'gaiola_hat';
+  sheetFormat: 'a4' | 'a3';
+  tacoCm: number;
+  tacoSeamCm: number;
+  state: GaiolaPratoState;
+}
+
+function compactGaiolaDraftForLocal(d: GaiolaPratoWorkspaceDraft): GaiolaPratoWorkspaceDraft {
+  const ovs = d.state.surfaceOverlays;
+  if (!ovs) return d;
+  const cleanOvs = { ...ovs };
+  (Object.keys(cleanOvs) as Array<keyof typeof cleanOvs>).forEach((k) => {
+    const entry = cleanOvs[k];
+    if (entry?.sourceUrl?.startsWith('data:image/')) {
+      cleanOvs[k] = { ...entry, sourceUrl: '' };
+    }
+  });
+  return { ...d, state: { ...d.state, surfaceOverlays: cleanOvs } };
+}
 
 export function GaiolasPratosWorkspace({ onUseIn3D }: GaiolasPratosWorkspaceProps) {
   const { token } = useAuth();
-  const [viewMode, setViewMode] = useState<'chooser' | 'editor' | 'export' | 'saved'>('chooser');
-  const [projectId, setProjectId] = useState<number | null>(null);
-  const [nome, setNome] = useState('Meu Modelo');
-  const [state, setState] = useState<GaiolaPratoState>(() => createInitialGaiolaPratoState('prato'));
+  const initialDraft = useMemo(() => loadWorkspaceDraftSync<GaiolaPratoWorkspaceDraft>(GAIOLA_PRATO_DRAFT_KEY), []);
+  const [viewMode, setViewMode] = useState<'chooser' | 'editor' | 'export' | 'saved'>(() => initialDraft?.viewMode ?? 'chooser');
+  const [projectId, setProjectId] = useState<number | null>(() => initialDraft?.projectId ?? null);
+  const [nome, setNome] = useState(() => initialDraft?.nome ?? 'Meu Modelo');
+  const [state, setState] = useState<GaiolaPratoState>(() =>
+    initialDraft?.state
+      ? { ...createInitialGaiolaPratoState(initialDraft.state.tipo || 'prato'), ...initialDraft.state }
+      : createInitialGaiolaPratoState('prato')
+  );
   const [undoStack, setUndoStack] = useState<GaiolaPratoState[]>([]);
 
   // Superficie ativa dentro do editor ('prato' | 'gaiola_side' | 'gaiola_hat')
-  const [gaiolaTab, setGaiolaTab] = useState<'gaiola_side' | 'gaiola_hat'>('gaiola_side');
+  const [gaiolaTab, setGaiolaTab] = useState<'gaiola_side' | 'gaiola_hat'>(() => initialDraft?.gaiolaTab ?? 'gaiola_side');
   const activeSurface: 'prato' | 'gaiola_side' | 'gaiola_hat' = state.tipo === 'prato' ? 'prato' : gaiolaTab;
 
   // Parametros de exportacao de Projeto A4/A3 & Molde Taqueado 1:1
-  const [sheetFormat, setSheetFormat] = useState<'a4' | 'a3'>('a4');
-  const [tacoCm, setTacoCm] = useState<number>(5);
-  const [tacoSeamCm, setTacoSeamCm] = useState<number>(0.5);
+  const [sheetFormat, setSheetFormat] = useState<'a4' | 'a3'>(() => initialDraft?.sheetFormat ?? 'a4');
+  const [tacoCm, setTacoCm] = useState<number>(() => initialDraft?.tacoCm ?? 5);
+  const [tacoSeamCm, setTacoSeamCm] = useState<number>(() => initialDraft?.tacoSeamCm ?? 0.5);
+  const draftHydratedRef = useRef(false);
+  const latestDraftRef = useRef<GaiolaPratoWorkspaceDraft | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadWorkspaceDraftIdb<GaiolaPratoWorkspaceDraft>(GAIOLA_PRATO_DRAFT_KEY)
+      .then((idbDraft) => {
+        if (cancelled) return;
+        const localTs = initialDraft?.savedAt ?? 0;
+        if (idbDraft && idbDraft.state && idbDraft.savedAt >= localTs) {
+          setViewMode(idbDraft.viewMode ?? 'chooser');
+          setProjectId(idbDraft.projectId ?? null);
+          setNome(idbDraft.nome ?? 'Meu Modelo');
+          setGaiolaTab(idbDraft.gaiolaTab ?? 'gaiola_side');
+          setSheetFormat(idbDraft.sheetFormat ?? 'a4');
+          setTacoCm(idbDraft.tacoCm ?? 5);
+          setTacoSeamCm(idbDraft.tacoSeamCm ?? 0.5);
+          const restored: GaiolaPratoState = {
+            ...createInitialGaiolaPratoState(idbDraft.state.tipo || 'prato'),
+            ...idbDraft.state,
+          };
+          setState(restored);
+          if (restored.surfaceOverlays) {
+            void preloadStateSurfaceOverlays(restored, token);
+          }
+        } else if (initialDraft?.state?.surfaceOverlays) {
+          void preloadStateSurfaceOverlays(initialDraft.state, token);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) draftHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const snap: GaiolaPratoWorkspaceDraft = {
+      savedAt: Date.now(),
+      viewMode,
+      projectId,
+      nome,
+      gaiolaTab,
+      sheetFormat,
+      tacoCm,
+      tacoSeamCm,
+      state,
+    };
+    latestDraftRef.current = snap;
+    if (!draftHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      saveWorkspaceDraft(GAIOLA_PRATO_DRAFT_KEY, snap, compactGaiolaDraftForLocal);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [viewMode, projectId, nome, gaiolaTab, sheetFormat, tacoCm, tacoSeamCm, state]);
+
+  useEffect(() => {
+    return bindDraftFlushListeners(() => {
+      if (draftHydratedRef.current && latestDraftRef.current) {
+        saveWorkspaceDraft(
+          GAIOLA_PRATO_DRAFT_KEY,
+          { ...latestDraftRef.current, savedAt: Date.now() },
+          compactGaiolaDraftForLocal
+        );
+      }
+    });
+  }, []);
 
   // Ferramenta ativa e auxiliares de desenho
   const [tool, setTool] = useState<GaiolaPratoTool | 'move_image'>('line');

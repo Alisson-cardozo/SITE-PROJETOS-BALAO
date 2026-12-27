@@ -50,6 +50,12 @@ import { vectorizeArtworkImage } from '../lib/lequeEngine';
 import { buildPipaForma1to1Pdf, buildPipaMolde1to1Pdf, buildPipaProjetoSheetPdf } from '../lib/artePipaPdf';
 import { downloadBlob, downloadCanvasAsPng, slugifyFilename } from '../lib/pdfExport';
 import { COLOR_PALETTE_SWATCHES } from '../lib/gaiolaPratoEngine';
+import {
+  bindDraftFlushListeners,
+  loadWorkspaceDraftIdb,
+  loadWorkspaceDraftSync,
+  saveWorkspaceDraft,
+} from '../lib/workspaceDraftStore';
 import type {
   GaiolaPratoFill,
   GaiolaPratoProject,
@@ -67,13 +73,39 @@ type PipaStep = 'armacao' | 'arte' | 'projeto' | 'salvos';
 const THICKNESS_OPTIONS_MM = [1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.5, 3.0, 3.2, 3.5, 4.0, 4.5];
 const CANVAS_W = 540;
 const CANVAS_H = 600;
+const ARTE_PIPA_DRAFT_KEY = 'cardozo:draft:arte-pipa:v1';
+
+interface ArtePipaWorkspaceDraft {
+  savedAt: number;
+  step: PipaStep;
+  projectId: number | null;
+  nome: string;
+  cfg: PipaConfig;
+  sheetFmt: 'a4' | 'a3';
+  moldeMode: 'whole' | 'a4' | 'a3';
+}
+
+function compactPipaDraftForLocal(d: ArtePipaWorkspaceDraft): ArtePipaWorkspaceDraft {
+  const ov = d.cfg.artworkOverlay;
+  if (!ov) return d;
+  const slimOv = { ...ov };
+  if (slimOv.sourceUrl?.startsWith('data:image/')) slimOv.sourceUrl = '';
+  if (slimOv.originalDataUrl?.startsWith('data:image/')) slimOv.originalDataUrl = '';
+  if (slimOv.displayDataUrl?.startsWith('data:image/')) slimOv.displayDataUrl = '';
+  return { ...d, cfg: { ...d.cfg, artworkOverlay: slimOv } };
+}
 
 export function ArtePipaWorkspace() {
   const { token } = useAuth();
-  const [step, setStep] = useState<PipaStep>('armacao');
-  const [projectId, setProjectId] = useState<number | null>(null);
-  const [nome, setNome] = useState<string>('Minha Pipa Murcha 55 cm');
-  const [cfg, setCfg] = useState<PipaConfig>(() => createInitialPipaConfig('pipa'));
+  const initialDraft = useMemo(() => loadWorkspaceDraftSync<ArtePipaWorkspaceDraft>(ARTE_PIPA_DRAFT_KEY), []);
+  const [step, setStep] = useState<PipaStep>(() => initialDraft?.step ?? 'armacao');
+  const [projectId, setProjectId] = useState<number | null>(() => initialDraft?.projectId ?? null);
+  const [nome, setNome] = useState<string>(() => initialDraft?.nome ?? 'Minha Pipa Murcha 55 cm');
+  const [cfg, setCfg] = useState<PipaConfig>(() =>
+    initialDraft?.cfg
+      ? { ...createInitialPipaConfig(initialDraft.cfg.modelType || 'pipa'), ...initialDraft.cfg }
+      : createInitialPipaConfig('pipa')
+  );
   const [undoStack, setUndoStack] = useState<PipaConfig[]>([]);
 
   // Ferramentas no passo 2 (Geometrico ou Taqueado)
@@ -98,8 +130,81 @@ export function ArtePipaWorkspace() {
   const dragImgStartRef = useRef<{ norm: [number, number]; offX: number; offY: number } | null>(null);
 
   // Opcoes de exportacao PDF
-  const [sheetFmt, setSheetFmt] = useState<'a4' | 'a3'>('a4');
-  const [moldeMode, setMoldeMode] = useState<'whole' | 'a4' | 'a3'>('whole');
+  const [sheetFmt, setSheetFmt] = useState<'a4' | 'a3'>(() => initialDraft?.sheetFmt ?? 'a4');
+  const [moldeMode, setMoldeMode] = useState<'whole' | 'a4' | 'a3'>(() => initialDraft?.moldeMode ?? 'whole');
+  const draftHydratedRef = useRef(false);
+  const latestDraftRef = useRef<ArtePipaWorkspaceDraft | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadWorkspaceDraftIdb<ArtePipaWorkspaceDraft>(ARTE_PIPA_DRAFT_KEY)
+      .then((idbDraft) => {
+        if (cancelled) return;
+        const localTs = initialDraft?.savedAt ?? 0;
+        if (idbDraft && idbDraft.cfg && idbDraft.savedAt >= localTs) {
+          setStep(idbDraft.step ?? 'armacao');
+          setProjectId(idbDraft.projectId ?? null);
+          setNome(idbDraft.nome ?? 'Minha Pipa Murcha 55 cm');
+          setSheetFmt(idbDraft.sheetFmt ?? 'a4');
+          setMoldeMode(idbDraft.moldeMode ?? 'whole');
+          const restoredCfg: PipaConfig = {
+            ...createInitialPipaConfig(idbDraft.cfg.modelType || 'pipa'),
+            ...idbDraft.cfg,
+          };
+          setCfg(restoredCfg);
+          const imgUrl = restoredCfg.artworkOverlay?.displayDataUrl || restoredCfg.artworkOverlay?.originalDataUrl;
+          if (imgUrl) {
+            void ensurePipaOverlayImageLoaded(imgUrl).then(() =>
+              setImgRenderTick((v) => v + 1)
+            );
+          }
+        } else {
+          const imgUrl = initialDraft?.cfg?.artworkOverlay?.displayDataUrl || initialDraft?.cfg?.artworkOverlay?.originalDataUrl;
+          if (imgUrl) {
+            void ensurePipaOverlayImageLoaded(imgUrl).then(() =>
+              setImgRenderTick((v) => v + 1)
+            );
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) draftHydratedRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const snap: ArtePipaWorkspaceDraft = {
+      savedAt: Date.now(),
+      step,
+      projectId,
+      nome,
+      cfg,
+      sheetFmt,
+      moldeMode,
+    };
+    latestDraftRef.current = snap;
+    if (!draftHydratedRef.current) return;
+    const timer = window.setTimeout(() => {
+      saveWorkspaceDraft(ARTE_PIPA_DRAFT_KEY, snap, compactPipaDraftForLocal);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [step, projectId, nome, cfg, sheetFmt, moldeMode]);
+
+  useEffect(() => {
+    return bindDraftFlushListeners(() => {
+      if (draftHydratedRef.current && latestDraftRef.current) {
+        saveWorkspaceDraft(
+          ARTE_PIPA_DRAFT_KEY,
+          { ...latestDraftRef.current, savedAt: Date.now() },
+          compactPipaDraftForLocal
+        );
+      }
+    });
+  }, []);
 
   // Persistencia
   const [savedProjects, setSavedProjects] = useState<GaiolaPratoProject[]>([]);

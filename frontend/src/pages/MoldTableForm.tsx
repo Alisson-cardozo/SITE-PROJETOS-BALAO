@@ -123,6 +123,37 @@ function createPoint(alturaCm = '', larguraMeiaCm = ''): MoldPointRow {
 }
 
 const NEW_MOLD_DRAFT_KEY = 'cardozo:mold-table-draft:new';
+const MOLD_TABLE_UI_KEY = 'cardozo:mold-table-ui:v1';
+
+function getEditMoldDraftKey(moldId: number): string {
+  return `cardozo:mold-table-draft:edit:${moldId}`;
+}
+
+interface MoldTableUiDraft {
+  activeFormTab?: 'manual' | 'template';
+  selectedBaseModelKey?: string;
+  catalogCategory?: string;
+  catalogSearch?: string;
+}
+
+function loadMoldTableUiDraft(): MoldTableUiDraft | null {
+  try {
+    const raw = window.localStorage.getItem(MOLD_TABLE_UI_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MoldTableUiDraft;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveMoldTableUiDraft(ui: MoldTableUiDraft): void {
+  try {
+    window.localStorage.setItem(MOLD_TABLE_UI_KEY, JSON.stringify(ui));
+  } catch {
+    // ignore
+  }
+}
 
 interface NewMoldDraft {
   nomeMolde: string;
@@ -133,9 +164,9 @@ interface NewMoldDraft {
   updatedAt: number;
 }
 
-function loadNewMoldDraft(): NewMoldDraft | null {
+function loadMoldDraftByKey(key: string): NewMoldDraft | null {
   try {
-    const raw = window.localStorage.getItem(NEW_MOLD_DRAFT_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<NewMoldDraft>;
     if (!parsed || !Array.isArray(parsed.points)) return null;
@@ -158,20 +189,32 @@ function loadNewMoldDraft(): NewMoldDraft | null {
   }
 }
 
-function saveNewMoldDraft(draft: NewMoldDraft): void {
+function loadNewMoldDraft(): NewMoldDraft | null {
+  return loadMoldDraftByKey(NEW_MOLD_DRAFT_KEY);
+}
+
+function saveMoldDraftByKey(key: string, draft: NewMoldDraft): void {
   try {
-    window.localStorage.setItem(NEW_MOLD_DRAFT_KEY, JSON.stringify(draft));
+    window.localStorage.setItem(key, JSON.stringify(draft));
   } catch {
     // ignore storage quota errors
   }
 }
 
-function clearNewMoldDraft(): void {
+function saveNewMoldDraft(draft: NewMoldDraft): void {
+  saveMoldDraftByKey(NEW_MOLD_DRAFT_KEY, draft);
+}
+
+function clearMoldDraftByKey(key: string): void {
   try {
-    window.localStorage.removeItem(NEW_MOLD_DRAFT_KEY);
+    window.localStorage.removeItem(key);
   } catch {
     // ignore
   }
+}
+
+function clearNewMoldDraft(): void {
+  clearMoldDraftByKey(NEW_MOLD_DRAFT_KEY);
 }
 
 function hasDraftContent(
@@ -202,7 +245,11 @@ export function MoldTableForm({
 }: MoldTableFormProps) {
   const isCatalogDirect = catalogOnly || lequeOnly;
   const { token } = useAuth();
-  const initialDraft = useMemo(() => (editMoldId == null ? loadNewMoldDraft() : null), []);
+  const initialDraft = useMemo(
+    () => (editMoldId == null ? loadNewMoldDraft() : loadMoldDraftByKey(getEditMoldDraftKey(editMoldId))),
+    []
+  );
+  const initialUi = useMemo(() => loadMoldTableUiDraft(), []);
   const [nomeMolde, setNomeMolde] = useState(() => initialDraft?.nomeMolde ?? '');
   const [modelo, setModelo] = useState(() => initialDraft?.modelo ?? MODEL_OPTIONS[0]);
   const [quantidadeGomos, setQuantidadeGomos] = useState(() => initialDraft?.quantidadeGomos ?? '');
@@ -213,12 +260,13 @@ export function MoldTableForm({
       : [createPoint(), createPoint()]
   );
   const [bulkAddCount, setBulkAddCount] = useState('1');
-  const [activeFormTab, setActiveFormTab] = useState<'manual' | 'template'>(
-    isCatalogDirect ? 'template' : 'manual'
+  const [activeFormTab, setActiveFormTab] = useState<'manual' | 'template'>(() =>
+    isCatalogDirect ? 'template' : (initialUi?.activeFormTab ?? 'manual')
   );
   const pointInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const pendingFocusRef = useRef<{ index: number; field: 'alturaCm' | 'larguraMeiaCm' } | null>(null);
   const prevEditMoldIdRef = useRef<number | null>(editMoldId);
+  const editHydratedRef = useRef<boolean>(editMoldId == null);
 
   useEffect(() => {
     if (isCatalogDirect) {
@@ -228,9 +276,18 @@ export function MoldTableForm({
 
   // Base models states
   const [baseModelsData, setBaseModelsData] = useState<Record<string, BaseMoldData> | null>(null);
-  const [selectedBaseModelKey, setSelectedBaseModelKey] = useState<string>('');
-  const [catalogCategory, setCatalogCategory] = useState<string>('');
-  const [catalogSearch, setCatalogSearch] = useState<string>('');
+  const [selectedBaseModelKey, setSelectedBaseModelKey] = useState<string>(() => initialUi?.selectedBaseModelKey ?? '');
+  const [catalogCategory, setCatalogCategory] = useState<string>(() => initialUi?.catalogCategory ?? '');
+  const [catalogSearch, setCatalogSearch] = useState<string>(() => initialUi?.catalogSearch ?? '');
+
+  useEffect(() => {
+    saveMoldTableUiDraft({
+      activeFormTab: isCatalogDirect ? undefined : activeFormTab,
+      selectedBaseModelKey,
+      catalogCategory,
+      catalogSearch,
+    });
+  }, [isCatalogDirect, activeFormTab, selectedBaseModelKey, catalogCategory, catalogSearch]);
   const [catalogLimit, setCatalogLimit] = useState<number>(40);
   const [loadingBaseModels, setLoadingBaseModels] = useState(false);
   const [calculatedSpecs, setCalculatedSpecs] = useState<MoldSpecs | null>(null);
@@ -326,16 +383,26 @@ export function MoldTableForm({
           return;
         }
         setCanEditLoaded(true);
-        setNomeMolde(mold.nome);
-        setModelo(normalizeModelo(mold.modelo));
-        setQuantidadeGomos(String(mold.quantidade_gomos));
-        setBainhaCm(String(mold.bainha_cm));
-        setPoints(
-          mold.pontos.length > 0
-            ? mold.pontos.map((point) => createPoint(String(point.altura_cm), String(point.largura_meia_cm)))
-            : [createPoint(), createPoint()]
-        );
+        const editDraft = loadMoldDraftByKey(getEditMoldDraftKey(editMoldId));
+        if (editDraft) {
+          setNomeMolde(editDraft.nomeMolde);
+          setModelo(editDraft.modelo);
+          setQuantidadeGomos(editDraft.quantidadeGomos);
+          setBainhaCm(editDraft.bainhaCm);
+          setPoints(editDraft.points.map((p) => createPoint(p.alturaCm, p.larguraMeiaCm)));
+        } else {
+          setNomeMolde(mold.nome);
+          setModelo(normalizeModelo(mold.modelo));
+          setQuantidadeGomos(String(mold.quantidade_gomos));
+          setBainhaCm(String(mold.bainha_cm));
+          setPoints(
+            mold.pontos.length > 0
+              ? mold.pontos.map((point) => createPoint(String(point.altura_cm), String(point.largura_meia_cm)))
+              : [createPoint(), createPoint()]
+          );
+        }
         setLoadedEditorName(mold.updated_by.name || mold.created_by.name || null);
+        editHydratedRef.current = true;
       })
       .catch((error) => {
         if (!cancelled) {
@@ -494,9 +561,21 @@ export function MoldTableForm({
   }
 
 
-  // Salva rascunho automaticamente enquanto o cliente digita um molde novo (evita perda ao sair/atualizar)
+  // Salva rascunho automaticamente enquanto o cliente digita um molde novo OU edita um existente (evita perda ao atualizar!)
   useEffect(() => {
-    if (isEditing || isCatalogDirect) return;
+    if (isCatalogDirect) return;
+    if (isEditing && editMoldId != null) {
+      if (!editHydratedRef.current || loadingMold || !canEditLoaded) return;
+      saveMoldDraftByKey(getEditMoldDraftKey(editMoldId), {
+        nomeMolde,
+        modelo,
+        quantidadeGomos,
+        bainhaCm,
+        points: points.map((p) => ({ alturaCm: p.alturaCm, larguraMeiaCm: p.larguraMeiaCm })),
+        updatedAt: Date.now(),
+      });
+      return;
+    }
     if (!hasDraftContent(nomeMolde, quantidadeGomos, bainhaCm, points)) {
       clearNewMoldDraft();
       return;
@@ -509,7 +588,7 @@ export function MoldTableForm({
       points: points.map((p) => ({ alturaCm: p.alturaCm, larguraMeiaCm: p.larguraMeiaCm })),
       updatedAt: Date.now(),
     });
-  }, [isEditing, isCatalogDirect, nomeMolde, modelo, quantidadeGomos, bainhaCm, points]);
+  }, [isEditing, editMoldId, loadingMold, canEditLoaded, isCatalogDirect, nomeMolde, modelo, quantidadeGomos, bainhaCm, points]);
 
   // Move foco automaticamente quando Enter adiciona uma nova linha ao final da tabela
   useEffect(() => {
@@ -682,6 +761,7 @@ export function MoldTableForm({
 
       if (isEditing && editMoldId != null) {
         await api.updateMold(editMoldId, payload, token);
+        clearMoldDraftByKey(getEditMoldDraftKey(editMoldId));
       } else {
         await api.createMold(payload, token);
         clearNewMoldDraft();
@@ -734,7 +814,15 @@ export function MoldTableForm({
           </div>
           <div className="mold-form-header-actions">
             {isEditing && onCancelEdit ? (
-              <button type="button" className="mold-secondary-button" onClick={onCancelEdit} disabled={saving}>
+              <button
+                type="button"
+                className="mold-secondary-button"
+                onClick={() => {
+                  if (editMoldId != null) clearMoldDraftByKey(getEditMoldDraftKey(editMoldId));
+                  onCancelEdit();
+                }}
+                disabled={saving}
+              >
                 Cancelar
               </button>
             ) : null}

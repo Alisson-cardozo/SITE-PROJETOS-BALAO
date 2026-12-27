@@ -300,12 +300,13 @@ export function GomoWizardWorkspace({
   // Step 2: Diagnostic
   const [showDiagWarnings, setShowDiagWarnings] = useState(true);
 
-  // Step 3: Taqueamento
+  // Step 3: Taqueamento (restaura do rascunho automaticamente para nao perder ajustes de molde/taco!)
   const [taqSettings, setTaqSettings] = useState<TaqueamentoSettings>(() => ({
     ...createDefaultTaqueamentoSettings(),
     smooth: Boolean(initialConfig.initialSmooth),
     bainhaTacoCm: initialConfig.mode === 'leque' ? 0 : 0.5,
     ...(initialConfig.initialTaqSettings || {}),
+    ...(savedDraft?.taqSettings || {}),
   }));
   const [editingModules, setEditingModules] = useState(false);
   const [patternEditorOpen, setPatternEditorOpen] = useState(false);
@@ -323,12 +324,16 @@ export function GomoWizardWorkspace({
   const [fanPrintIncludeDrawingSeams, setFanPrintIncludeDrawingSeams] = useState<boolean>(
     savedDraft?.fanPrintIncludeDrawingSeams ?? true
   );
-  const [fanPaper, setFanPaper] = useState<FanPaperPreset>('A1');
-  const [fanCustomW, setFanCustomW] = useState<number>(60);
-  const [fanCustomH, setFanCustomH] = useState<number>(90);
-  const [fanScalePct, setFanScalePct] = useState<number>(100);
-  const [fanGapCm, setFanGapCm] = useState<number>(0.8);
-  const [fanRealGapCm, setFanRealGapCm] = useState<number>(2.0);
+  const [fanPaper, setFanPaper] = useState<FanPaperPreset>(savedDraft?.fanPaper ?? 'A1');
+  const [fanCustomW, setFanCustomW] = useState<number>(savedDraft?.fanCustomW ?? 60);
+  const [fanCustomH, setFanCustomH] = useState<number>(savedDraft?.fanCustomH ?? 90);
+  const [fanScalePct, setFanScalePct] = useState<number>(savedDraft?.fanScalePct ?? 100);
+  const [fanGapCm, setFanGapCm] = useState<number>(savedDraft?.fanGapCm ?? 0.8);
+  const [fanRealGapCm, setFanRealGapCm] = useState<number>(savedDraft?.fanRealGapCm ?? 2.0);
+  const [printByModules, setPrintByModules] = useState<boolean>(savedDraft?.printByModules ?? false);
+  const [rollWidthCm, setRollWidthCm] = useState<number>(savedDraft?.rollWidthCm ?? 90);
+  const [joinAllowanceCm, setJoinAllowanceCm] = useState<number>(savedDraft?.joinAllowanceCm ?? 1);
+  const [printMode, setPrintMode] = useState<PlotPrintMode>(savedDraft?.printMode ?? 'economy');
   const [fanArtworkSrc, setFanArtworkSrc] = useState<string | null>(null);
   const lastAutoImportSigRef = useRef<string>('');
   const [fanArtworkFitMode, setFanArtworkFitMode] = useState<'rect' | 'ready_fan' | 'ready_fan_cones'>(
@@ -400,17 +405,13 @@ export function GomoWizardWorkspace({
   const latestDraftSnapshotRef = useRef<LequeDraftSnapshot | null>(null);
 
   // Restore saved full draft (unlimited IndexedDB), reference image, AND per-cone images automatically after F5 / reopen
+  // Funciona tanto para Gomo/Taqueamento quanto para Leque (nunca perde nada ao atualizar!).
   useEffect(() => {
-    if (!isLeque) {
-      draftImageHydratedRef.current = true;
-      draftConeImagesHydratedRef.current = true;
-      return;
-    }
     let cancelled = false;
     void Promise.all([
       loadLequeDraftIdb(draftStorageKey),
-      loadDraftImage(draftStorageKey),
-      loadDraftConeImages(draftStorageKey),
+      isLeque ? loadDraftImage(draftStorageKey) : Promise.resolve(null),
+      isLeque ? loadDraftConeImages(draftStorageKey) : Promise.resolve({}),
     ])
       .then(([idbDraft, img, coneImgs]) => {
         if (cancelled) return;
@@ -424,6 +425,17 @@ export function GomoWizardWorkspace({
             if (idbDraft.gomos) setGomos(idbDraft.gomos);
             if (idbDraft.bainhaLateralCm != null) setBainhaLateralCm(idbDraft.bainhaLateralCm);
             if (idbDraft.comprimentoRealCm) setComprimentoRealCm(idbDraft.comprimentoRealCm);
+            if (idbDraft.taqSettings) setTaqSettings((cur) => ({ ...cur, ...idbDraft.taqSettings }));
+            if (idbDraft.printByModules != null) setPrintByModules(idbDraft.printByModules);
+            if (idbDraft.rollWidthCm != null) setRollWidthCm(idbDraft.rollWidthCm);
+            if (idbDraft.joinAllowanceCm != null) setJoinAllowanceCm(idbDraft.joinAllowanceCm);
+            if (idbDraft.printMode) setPrintMode(idbDraft.printMode);
+            if (idbDraft.fanPaper) setFanPaper(idbDraft.fanPaper);
+            if (idbDraft.fanCustomW != null) setFanCustomW(idbDraft.fanCustomW);
+            if (idbDraft.fanCustomH != null) setFanCustomH(idbDraft.fanCustomH);
+            if (idbDraft.fanScalePct != null) setFanScalePct(idbDraft.fanScalePct);
+            if (idbDraft.fanGapCm != null) setFanGapCm(idbDraft.fanGapCm);
+            if (idbDraft.fanRealGapCm != null) setFanRealGapCm(idbDraft.fanRealGapCm);
             if (idbDraft.fanType) setFanType(idbDraft.fanType);
             if (idbDraft.partsPerCone) setPartsPerCone(idbDraft.partsPerCone);
             if (idbDraft.coneCount >= 1 && idbDraft.coneHeights?.length >= 1) {
@@ -765,6 +777,17 @@ export function GomoWizardWorkspace({
       fanPrintMode,
       fanPrintArtStyle,
       fanPrintIncludeDrawingSeams,
+      fanPaper,
+      fanCustomW,
+      fanCustomH,
+      fanScalePct,
+      fanGapCm,
+      fanRealGapCm,
+      taqSettings,
+      printByModules,
+      rollWidthCm,
+      joinAllowanceCm,
+      printMode,
       hasArtworkImage:
         Boolean(fanArtworkSrc) || (!draftImageHydratedRef.current && Boolean(savedDraft?.hasArtworkImage)),
       fanReadyWarps: overrideWarps ?? fanReadyWarps,
@@ -773,14 +796,11 @@ export function GomoWizardWorkspace({
     };
   };
 
-  if (isLeque) {
-    latestDraftSnapshotRef.current = buildCurrentDraftSnapshot();
-  }
+  latestDraftSnapshotRef.current = buildCurrentDraftSnapshot();
 
-  // Auto-save complete editing state to localStorage (compact, quota-proof) + IndexedDB (full unlimited!)
+  // Auto-save complete editing state (Gomo/Taqueamento E Leque!) to localStorage + IndexedDB
   // Debounced 150ms + immediate flush on pagehide/beforeunload/visibilitychange so F5 NEVER loses a single edit!
   useEffect(() => {
-    if (!isLeque) return;
     const timer = window.setTimeout(() => {
       const now = Date.now();
       const snap = buildCurrentDraftSnapshot(undefined, now);
@@ -793,13 +813,17 @@ export function GomoWizardWorkspace({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    isLeque,
     draftStorageKey,
     step,
     projectName,
     comprimentoRealCm,
     gomos,
     bainhaLateralCm,
+    taqSettings,
+    printByModules,
+    rollWidthCm,
+    joinAllowanceCm,
+    printMode,
     fanType,
     partsPerCone,
     coneCount,
@@ -825,6 +849,12 @@ export function GomoWizardWorkspace({
     fanPrintMode,
     fanPrintArtStyle,
     fanPrintIncludeDrawingSeams,
+    fanPaper,
+    fanCustomW,
+    fanCustomH,
+    fanScalePct,
+    fanGapCm,
+    fanRealGapCm,
     fanArtworkSrc,
     fanReadyWarps,
     fanConeArtworks,
@@ -832,7 +862,6 @@ export function GomoWizardWorkspace({
   ]);
 
   useEffect(() => {
-    if (!isLeque) return;
     const flushNow = () => {
       const snap = latestDraftSnapshotRef.current;
       if (snap) {
@@ -850,8 +879,7 @@ export function GomoWizardWorkspace({
       window.removeEventListener('pagehide', flushNow);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isLeque, draftStorageKey]);
-  const [printByModules, setPrintByModules] = useState(false);
+  }, [draftStorageKey]);
 
   // Step 5: 3D Preview
   const [style3dId, setStyle3dId] = useState('petrol');
@@ -868,10 +896,7 @@ export function GomoWizardWorkspace({
   const controls3dRef = useRef<OrbitControls | null>(null);
 
   // Step 6: Print
-  const [rollWidthCm, setRollWidthCm] = useState<number>(90);
   const [rollWidthError, setRollWidthError] = useState<string | null>(null);
-  const [joinAllowanceCm, setJoinAllowanceCm] = useState<number>(1);
-  const [printMode, setPrintMode] = useState<PlotPrintMode>('economy');
   const [mailModalOpen, setMailModalOpen] = useState(false);
   const [mailGrafica, setMailGrafica] = useState('');
   const [mailRecipientName, setMailRecipientName] = useState('');

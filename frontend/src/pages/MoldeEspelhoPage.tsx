@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FlipHorizontal2, Loader2, Search } from 'lucide-react';
 import { trackUsageDownload } from '../lib/pdfExport';
+import { loadWorkspaceDraftSync, saveWorkspaceDraft } from '../lib/workspaceDraftStore';
 
 interface MoldData {
   name?: string;
@@ -95,23 +96,52 @@ function pathGomo(pts: Array<{ y: number; halfW: number }>, cx: number, flipY: b
   return d + ' Z';
 }
 
+const MOLDE_ESPELHO_DRAFT_KEY = 'cardozo:draft:molde-espelho:v1';
+
+interface MoldeEspelhoDraft {
+  selectedKey?: string;
+  search?: string;
+  category?: string | null;
+  heightCm?: number;
+  gomos?: number;
+  bainhaCm?: number;
+  gapCm?: number;
+  showCenter?: boolean;
+  showBainha?: boolean;
+}
+
 export function MoldeEspelhoPage() {
+  const initialDraft = useMemo(() => loadWorkspaceDraftSync<MoldeEspelhoDraft>(MOLDE_ESPELHO_DRAFT_KEY), []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [currentData, setCurrentData] = useState<Record<string, MoldData> | null>(null);
   const [allModels, setAllModels] = useState<MoldModel[]>([]);
   const [modelsByCategory, setModelsByCategory] = useState<Record<string, MoldModel[]>>({});
-  const [selectedKey, setSelectedKey] = useState('');
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState(() => initialDraft?.selectedKey ?? '');
+  const [search, setSearch] = useState(() => initialDraft?.search ?? '');
+  const [category, setCategory] = useState<string | null>(() => initialDraft?.category ?? null);
   const [listOpen, setListOpen] = useState(false);
 
-  const [heightCm, setHeightCm] = useState(300);
-  const [gomos, setGomos] = useState(16);
-  const [bainhaCm, setBainhaCm] = useState(1);
-  const [gapCm, setGapCm] = useState(2);
-  const [showCenter, setShowCenter] = useState(true);
-  const [showBainha, setShowBainha] = useState(true);
+  const [heightCm, setHeightCm] = useState(() => initialDraft?.heightCm ?? 300);
+  const [gomos, setGomos] = useState(() => initialDraft?.gomos ?? 16);
+  const [bainhaCm, setBainhaCm] = useState(() => initialDraft?.bainhaCm ?? 1);
+  const [gapCm, setGapCm] = useState(() => initialDraft?.gapCm ?? 2);
+  const [showCenter, setShowCenter] = useState(() => initialDraft?.showCenter ?? true);
+  const [showBainha, setShowBainha] = useState(() => initialDraft?.showBainha ?? true);
+
+  useEffect(() => {
+    saveWorkspaceDraft<MoldeEspelhoDraft>(MOLDE_ESPELHO_DRAFT_KEY, {
+      selectedKey,
+      search,
+      category,
+      heightCm,
+      gomos,
+      bainhaCm,
+      gapCm,
+      showCenter,
+      showBainha,
+    });
+  }, [selectedKey, search, category, heightCm, gomos, bainhaCm, gapCm, showCenter, showBainha]);
 
   const pickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -133,7 +163,9 @@ export function MoldeEspelhoPage() {
           (byCat[m.category] = byCat[m.category] || []).push(m);
         });
         setModelsByCategory(byCat);
-        setSelectedKey(models.find((m) => m.key === 'Piao3')?.key || models[0]?.key || '');
+        setSelectedKey((prev) =>
+          prev && data[prev] ? prev : models.find((m) => m.key === 'Piao3')?.key || models[0]?.key || ''
+        );
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Falha ao carregar moldes');
       } finally {

@@ -1,5 +1,6 @@
+import type { PlotPrintMode, TaqueamentoSettings } from './gomoWizardEngine';
 import type { LequeCadConfig, LequeCadCurve } from './lequeCadEngine';
-import type { ConeArtworkSlice, FanType, SubtoneCleanupLevel } from './lequeEngine';
+import type { ConeArtworkSlice, FanPaperPreset, FanType, SubtoneCleanupLevel } from './lequeEngine';
 import type { WarpGrid } from './warpGrid';
 
 const DRAFT_PREFIX = 'alisson_leque_draft_v1:';
@@ -43,6 +44,17 @@ export interface LequeDraftSnapshot {
   fanPrintMode?: 'sheet' | 'real1to1';
   fanPrintArtStyle?: 'color' | 'outline' | 'risk_seams';
   fanPrintIncludeDrawingSeams?: boolean;
+  fanPaper?: FanPaperPreset;
+  fanCustomW?: number;
+  fanCustomH?: number;
+  fanScalePct?: number;
+  fanGapCm?: number;
+  fanRealGapCm?: number;
+  taqSettings?: TaqueamentoSettings;
+  printByModules?: boolean;
+  rollWidthCm?: number;
+  joinAllowanceCm?: number;
+  printMode?: PlotPrintMode;
   hasArtworkImage: boolean;
   fanReadyWarps?: Record<number, WarpGrid>;
   fanConeArtworksMeta?: Record<number, ConeArtworkSliceMeta>;
