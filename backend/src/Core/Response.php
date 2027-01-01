@@ -35,6 +35,11 @@ final class Response
     public function send(): void
     {
         http_response_code($this->status);
+        // Cabeçalhos básicos de endurecimento HTTP (ALISSON SECURITY SHIELD)
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: SAMEORIGIN');
+        header('Referrer-Policy: strict-origin-when-cross-origin');
+        header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
         foreach ($this->headers as $name => $value) {
             header($name . ': ' . $value);
         }

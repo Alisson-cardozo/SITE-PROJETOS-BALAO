@@ -66,18 +66,32 @@ import type {
   TutorialConfig,
   User,
   UserStatus,
+  SecurityAiResponse,
+  SecurityAuditLogItem,
+  SecurityEventItem,
+  SecurityHoneypotItem,
+  SecurityIncidentItem,
+  SecurityIncidentStatus,
+  SecurityIpBlockItem,
+  SecurityOverviewData,
+  SecurityRuleItem,
+  SecuritySessionItem,
+  SecuritySettingsData,
 } from '../types';
+import { getDeviceSignature } from './securitySensor';
 
 const API_BASE = '/api';
 
 export class ApiError extends Error {
   status: number;
   errors?: Record<string, string>;
+  data?: Record<string, unknown>;
 
-  constructor(message: string, status: number, errors?: Record<string, string>) {
+  constructor(message: string, status: number, errors?: Record<string, string>, data?: Record<string, unknown>) {
     super(message);
     this.status = status;
     this.errors = errors;
+    this.data = data;
   }
 }
 
@@ -90,6 +104,10 @@ interface RequestOptions {
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, token } = options;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const dsig = getDeviceSignature();
+  if (dsig) {
+    headers['X-Device-Sig'] = dsig;
+  }
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
@@ -109,8 +127,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!response.ok) {
-    const payload = (data ?? {}) as { error?: string; errors?: Record<string, string> };
-    throw new ApiError(payload.error ?? 'Nao foi possivel completar a operacao.', response.status, payload.errors);
+    const payload = (data ?? {}) as Record<string, unknown> & { error?: string; errors?: Record<string, string> };
+    throw new ApiError(payload.error ?? 'Nao foi possivel completar a operacao.', response.status, payload.errors, payload);
   }
 
   return data as T;
@@ -123,7 +141,7 @@ export const api = {
     request<AuthResponse>('/auth/register/confirm', { method: 'POST', body: payload }),
   resendRegisterCode: (email: string) =>
     request<{ sent: boolean; expires_at: string; message?: string }>('/auth/register/resend', { method: 'POST', body: { email } }),
-  login: (payload: { email: string; password: string }) =>
+  login: (payload: { email: string; password: string; totp_code?: string }) =>
     request<AuthResponse>('/auth/login', { method: 'POST', body: payload }),
   forgotPassword: (email: string) =>
     request<{ ok: boolean; message?: string }>('/auth/forgot-password', { method: 'POST', body: { email } }),
@@ -961,6 +979,113 @@ export const api = {
     payload: { status: 'paid' | 'rejected'; admin_note?: string; receipt_data?: string | null },
     token: string
   ) => request<{ ok: boolean }>(`/admin/afiliados/withdrawals/${id}/status`, { method: 'PUT', body: payload, token }),
+
+  // ALISSON SECURITY SHIELD (exclusivo do superadministrador)
+  adminSecurityOverview: (token: string, days = 7) =>
+    request<{ data: SecurityOverviewData }>(`/admin/security/overview?days=${days}`, { token }),
+  adminSecurityEvents: (
+    token: string,
+    params: {
+      page?: number;
+      limit?: number;
+      risk_level?: string;
+      category?: string;
+      ip?: string;
+      search?: string;
+      include_fp?: boolean;
+    } = {}
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.page) qs.set('page', String(params.page));
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.risk_level) qs.set('risk_level', params.risk_level);
+    if (params.category) qs.set('category', params.category);
+    if (params.ip) qs.set('ip', params.ip);
+    if (params.search) qs.set('search', params.search);
+    if (params.include_fp) qs.set('include_fp', '1');
+    const q = qs.toString();
+    return request<{
+      data: SecurityEventItem[];
+      meta: { page: number; limit: number; total: number; pages: number };
+    }>(`/admin/security/events${q ? `?${q}` : ''}`, { token });
+  },
+  adminSecurityMarkFalsePositive: (id: number, isFalsePositive: boolean, token: string) =>
+    request<{ ok: boolean }>(`/admin/security/events/${id}/false-positive`, {
+      method: 'PUT',
+      body: { is_false_positive: isFalsePositive },
+      token,
+    }),
+  adminSecurityIncidents: (token: string) =>
+    request<{ data: SecurityIncidentItem[] }>('/admin/security/incidents', { token }),
+  adminSecurityUpdateIncident: (
+    id: number,
+    payload: { status: SecurityIncidentStatus; resolution_note?: string },
+    token: string
+  ) => request<{ ok: boolean }>(`/admin/security/incidents/${id}`, { method: 'PUT', body: payload, token }),
+  adminSecurityBlocks: (token: string) =>
+    request<{ data: SecurityIpBlockItem[] }>('/admin/security/blocks', { token }),
+  adminSecurityCreateBlock: (
+    payload: {
+      ip_address: string;
+      list_type: 'block' | 'allow';
+      reason?: string;
+      is_permanent?: boolean;
+      duration_minutes?: number;
+    },
+    token: string
+  ) => request<{ data: { id: number; ip_address: string; list_type: string } }>('/admin/security/blocks', {
+    method: 'POST',
+    body: payload,
+    token,
+  }),
+  adminSecurityDeleteBlock: (id: number, token: string) =>
+    request<{ ok: boolean }>(`/admin/security/blocks/${id}`, { method: 'DELETE', token }),
+  adminSecuritySessions: (token: string) =>
+    request<{ data: SecuritySessionItem[] }>('/admin/security/sessions', { token }),
+  adminSecurityRevokeSession: (id: number, token: string) =>
+    request<{ ok: boolean }>(`/admin/security/sessions/${id}/revoke`, { method: 'POST', token }),
+  adminSecurityRules: (token: string) =>
+    request<{ data: SecurityRuleItem[] }>('/admin/security/rules', { token }),
+  adminSecurityUpdateRule: (
+    id: number,
+    payload: Partial<Pick<SecurityRuleItem, 'enabled' | 'mode' | 'risk_weight' | 'threshold_count' | 'block_minutes'>>,
+    token: string
+  ) => request<{ data: SecurityRuleItem[] }>(`/admin/security/rules/${id}`, { method: 'PUT', body: payload, token }),
+  adminSecurityHoneypots: (token: string) =>
+    request<{ data: SecurityHoneypotItem[] }>('/admin/security/honeypots', { token }),
+  adminSecurityUpdateHoneypot: (id: number, enabled: boolean, token: string) =>
+    request<{ ok: boolean }>(`/admin/security/honeypots/${id}`, { method: 'PUT', body: { enabled }, token }),
+  adminSecuritySettings: (token: string) =>
+    request<{ data: SecuritySettingsData }>('/admin/security/settings', { token }),
+  adminSecurityUpdateSettings: (payload: Partial<SecuritySettingsData>, token: string) =>
+    request<{ data: SecuritySettingsData }>('/admin/security/settings', { method: 'PUT', body: payload, token }),
+  adminSecurityAuditLogs: (token: string) =>
+    request<{ data: SecurityAuditLogItem[] }>('/admin/security/audit-logs', { token }),
+  adminSecuritySetup2fa: (token: string) =>
+    request<{ data: { secret: string; otpauth_url: string } }>('/admin/security/2fa/setup', { method: 'POST', token }),
+  adminSecurityConfirm2fa: (code: string, token: string) =>
+    request<{ ok: boolean; data: SecuritySettingsData }>('/admin/security/2fa/confirm', {
+      method: 'POST',
+      body: { code },
+      token,
+    }),
+  adminSecurityDisable2fa: (token: string) =>
+    request<{ ok: boolean; data: SecuritySettingsData }>('/admin/security/2fa/disable', { method: 'POST', token }),
+  adminSecurityAskAi: (question: string, token: string) =>
+    request<{ data: SecurityAiResponse }>('/admin/security/ai/ask', {
+      method: 'POST',
+      body: { question },
+      token,
+    }),
+  adminSecurityCleanup: (retentionDays: number | undefined, token: string) =>
+    request<{ data: { events: number; signals: number; alerts: number; expired_blocks: number } }>(
+      '/admin/security/cleanup',
+      { method: 'POST', body: retentionDays ? { retention_days: retentionDays } : {}, token }
+    ),
+  adminSecurityTestAlert: (token: string) =>
+    request<{ ok: boolean; data: Record<string, unknown> }>('/admin/security/test-alert', { method: 'POST', token }),
+  adminSecurityExportCsv: (token: string) =>
+    request<{ csv: string; filename: string }>('/admin/security/export-csv', { token }),
 };
 
 /** Criacao de rifa manda texto + as 3 fotos juntos (multipart) — primeiro form

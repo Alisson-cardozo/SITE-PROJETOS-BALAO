@@ -7,7 +7,9 @@ namespace App\Http\Controllers\Api;
 use App\Core\Request;
 use App\Core\Response;
 use App\Services\LanternaProjectService;
+use App\Services\SecurityShieldService;
 use App\Services\UserService;
+use Throwable;
 
 final class LanternaProjectController
 {
@@ -47,6 +49,23 @@ final class LanternaProjectController
         $project = $this->projects->findById($id);
         if ($project === null) {
             return Response::json(['error' => 'Projeto de lanternagem nao encontrado.'], 404);
+        }
+
+        $ownerId = (int) ($project['created_by']['id'] ?? 0);
+        if ($ownerId !== (int) $user['id'] && ($user['role'] ?? '') !== 'admin') {
+            try {
+                (new SecurityShieldService())->logEvent($request, [
+                    'category' => 'cross_account_access',
+                    'title' => "Tentativa de acesso a projeto de lanternagem de outro usuário (#{$id})",
+                    'risk_weight' => 85,
+                    'response_code' => 403,
+                    'action_taken' => 'denied_idor',
+                    'user_id' => (int) $user['id'],
+                    'evidence' => ['resource' => 'lanterna_project', 'project_id' => $id, 'owner_id' => $ownerId],
+                ]);
+            } catch (Throwable) {
+            }
+            return Response::json(['error' => 'Acesso negado: este projeto pertence a outro usuario.'], 403);
         }
 
         return Response::json(['data' => $this->withPermissions($project, $user)]);

@@ -15,6 +15,7 @@ import { AdminNotificacoesPage } from './pages/AdminNotificacoesPage';
 import { AdminSuportePage } from './pages/AdminSuportePage';
 import { AdminAvaliacoesPage } from './pages/AdminAvaliacoesPage';
 import { AdminStoragePage } from './pages/AdminStoragePage';
+import { AdminSecurityShieldPage } from './pages/AdminSecurityShieldPage';
 
 export function App() {
   const { user, isLoading } = useAuth();
@@ -49,11 +50,18 @@ export function App() {
           if (activeId === 'admin-plano') return <AdminPlanoPage />;
           if (activeId === 'admin-afiliados') return <AdminAfiliadosPage />;
           if (activeId === 'admin-cupons') return <AdminCuponsPage />;
-          if (activeId === 'admin-notificacoes') return <AdminNotificacoesPage onOpenSupport={() => navigateTo('admin-suporte')} />;
+          if (activeId === 'admin-notificacoes')
+            return (
+              <AdminNotificacoesPage
+                onOpenSupport={() => navigateTo('admin-suporte')}
+                onOpenSecurity={() => navigateTo('admin-security-shield')}
+              />
+            );
           if (activeId === 'admin-comunicacao') return <AdminComunicadosPage />;
           if (activeId === 'admin-suporte') return <AdminSuportePage />;
           if (activeId === 'admin-avaliacoes') return <AdminAvaliacoesPage />;
           if (activeId === 'admin-armazenamento') return <AdminStoragePage />;
+          if (activeId === 'admin-security-shield') return <AdminSecurityShieldPage />;
           return null;
         }}
       />

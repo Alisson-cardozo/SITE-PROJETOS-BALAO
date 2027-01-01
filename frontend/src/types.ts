@@ -975,6 +975,20 @@ export interface NotificacaoDados {
   metodo?: string;
   metodo_label?: string;
   pagamento_id?: number;
+  // Campos de alertas do ALISSON SECURITY SHIELD
+  event_uid?: string;
+  event_id?: number;
+  incident_id?: number | null;
+  category?: string;
+  ip_address?: string;
+  location?: string;
+  device?: string;
+  route?: string;
+  http_method?: string;
+  risk_score?: number;
+  risk_level?: SecurityRiskLevel;
+  action_taken?: string;
+  show_popup?: boolean;
 }
 
 export interface Notificacao {
@@ -1640,4 +1654,211 @@ export interface AdminSystemReviewsData {
     pending: number;
     average_rating: number;
   };
+}
+
+// ==================== ALISSON SECURITY SHIELD ====================
+
+export type SecurityRiskLevel = 'low' | 'moderate' | 'high' | 'critical';
+export type SecurityEnforcementMode = 'monitor' | 'balanced' | 'strict';
+export type SecurityIncidentStatus = 'open' | 'investigating' | 'resolved' | 'false_positive';
+
+export interface SecurityEventItem {
+  id: number;
+  event_uid: string;
+  ip_address: string;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  isp: string | null;
+  asn: string | null;
+  is_vpn_proxy: boolean;
+  browser: string | null;
+  os: string | null;
+  device_category: string | null;
+  user_agent: string | null;
+  device_fingerprint_hash: string | null;
+  user_id: number | null;
+  user_name: string | null;
+  user_email: string | null;
+  route: string;
+  http_method: string;
+  request_count: number;
+  response_code: number;
+  category: string;
+  title: string;
+  evidence: Record<string, unknown> | null;
+  risk_score: number;
+  risk_level: SecurityRiskLevel;
+  action_taken: string;
+  is_false_positive: boolean;
+  created_at: string;
+}
+
+export interface SecurityRuleItem {
+  id: number;
+  code: string;
+  name: string;
+  category: string;
+  enabled: boolean;
+  mode: 'monitor' | 'block' | 'challenge';
+  risk_weight: number;
+  threshold_count: number;
+  window_seconds: number;
+  block_minutes: number;
+  description: string | null;
+}
+
+export interface SecurityIncidentItem {
+  id: number;
+  incident_uid: string;
+  title: string;
+  category: string;
+  severity: SecurityRiskLevel;
+  status: SecurityIncidentStatus;
+  ip_address: string | null;
+  user_id: number | null;
+  user_email: string | null;
+  events_count: number;
+  max_risk_score: number;
+  summary: string | null;
+  resolution_note: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  resolved_at: string | null;
+}
+
+export interface SecurityIpBlockItem {
+  id: number;
+  ip_address: string;
+  list_type: 'block' | 'allow';
+  reason: string;
+  is_permanent: boolean | number;
+  expires_at: string | null;
+  created_by: number | null;
+  created_by_name?: string | null;
+  unblocked_at: string | null;
+  created_at: string;
+}
+
+export interface SecuritySessionItem {
+  id: number;
+  token_hash_prefix: string;
+  user_id: number;
+  user_name: string;
+  user_email: string;
+  user_role: string;
+  ip_address: string;
+  browser: string | null;
+  os: string | null;
+  device_category: string | null;
+  risk_score: number;
+  revoked_at: string | null;
+  last_seen_at: string;
+  created_at: string;
+}
+
+export interface SecurityHoneypotItem {
+  id: number;
+  slug: string;
+  path_pattern: string;
+  resource_type: string;
+  enabled: boolean | number;
+  hit_count: number;
+  last_hit_at: string | null;
+  description: string | null;
+}
+
+export interface SecurityAuditLogItem {
+  id: number;
+  admin_user_id: number;
+  admin_name: string;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  details_json: string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface SecuritySettingsData {
+  shield_enabled: boolean;
+  enforcement_mode: SecurityEnforcementMode;
+  alert_min_risk: SecurityRiskLevel;
+  notify_panel: boolean;
+  notify_popup: boolean;
+  notify_push: boolean;
+  notify_email: boolean;
+  notify_email_to: string | null;
+  notify_whatsapp_webhook: string | null;
+  alert_group_window_sec: number;
+  retention_days: number;
+  download_limit_per_hour: number;
+  api_rate_limit_per_min: number;
+  admin_2fa_enabled: boolean;
+  has_2fa_secret: boolean;
+}
+
+export interface SecurityAuditCheck {
+  code: string;
+  title: string;
+  status: 'ok' | 'warning' | 'critical';
+  detail: string;
+}
+
+export interface SecurityOpenSourceTool {
+  name: string;
+  license: string;
+  recommendation: string;
+  resource_impact: string;
+  status: string;
+  reason: string;
+}
+
+export interface SecurityAuditReport {
+  generated_at: string;
+  checks: SecurityAuditCheck[];
+  open_source_tools: SecurityOpenSourceTool[];
+}
+
+export interface SecurityOverviewData {
+  kpis: {
+    total_events: number;
+    events_24h: number;
+    invasion_attempts: number;
+    blocked_requests: number;
+    blocked_ips: number;
+    accounts_investigating: number;
+    critical_events: number;
+    high_events: number;
+    open_incidents: number;
+    honeypot_hits: number;
+  };
+  timeline: Array<{ day: string; total: number; high_crit: number; blocked: number }>;
+  by_risk: Record<SecurityRiskLevel, number>;
+  by_category: Array<{ category: string; count: number; max_risk: number }>;
+  geo_stats: Array<{
+    country: string;
+    region: string;
+    city: string;
+    events: number;
+    unique_ips: number;
+    max_risk: number;
+  }>;
+  top_routes: Array<{ route: string; http_method: string; hits: number; max_risk: number }>;
+  top_downloaders: Array<{
+    user_id: number;
+    name: string;
+    email: string;
+    total_actions: number;
+    last_hour: number;
+  }>;
+  recent_critical: SecurityEventItem[];
+  settings: SecuritySettingsData;
+  audit_report: SecurityAuditReport;
+}
+
+export interface SecurityAiResponse {
+  answer: string;
+  engine: string;
+  generated_at: string;
 }

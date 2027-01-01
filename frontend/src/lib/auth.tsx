@@ -92,7 +92,7 @@ interface AuthContextValue {
   user: User | null;
   token: string | null;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, totpCode?: string) => Promise<void>;
   register: (name: string, email: string, password: string, acceptedTerms: boolean, referralCode?: string) => Promise<RegisterPendingResponse | null>;
   confirmRegister: (email: string, code: string, password?: string) => Promise<void>;
   logout: (options?: { skipServer?: boolean }) => Promise<void>;
@@ -178,8 +178,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [token]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const response = await api.login({ email, password });
+  const login = useCallback(async (email: string, password: string, totpCode?: string) => {
+    const response = await api.login({ email, password, totp_code: totpCode?.trim() || undefined });
     saveSessionStorage(response.token, response.user);
     try {
       sessionStorage.setItem('temp_user_pwd', password);

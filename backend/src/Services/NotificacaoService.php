@@ -314,6 +314,51 @@ final class NotificacaoService
         );
     }
 
+    /**
+     * Notifica o superadmin (histórico em `notificacoes`, pop-up em tempo real e Web Push PWA)
+     * sobre eventos detectados pelo ALISSON SECURITY SHIELD.
+     * Retorna o ID inserido na tabela `notificacoes` (ou null se falhar).
+     *
+     * @param array<string,mixed> $dados
+     */
+    public function criarSegurancaNotificacao(
+        string $titulo,
+        string $mensagem,
+        array $dados,
+        bool $sendPush = true
+    ): ?int {
+        $pdo = Db::connection();
+        $pdo->prepare(
+            'INSERT INTO notificacoes (tipo, titulo, mensagem, dados_json)
+             VALUES (:tipo, :titulo, :mensagem, :dados)'
+        )->execute([
+            'tipo' => 'seguranca',
+            'titulo' => mb_strimwidth($titulo, 0, 180, '…'),
+            'mensagem' => mb_strimwidth($mensagem, 0, 480, '…'),
+            'dados' => json_encode($dados, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+        $notifId = (int) $pdo->lastInsertId();
+
+        if ($sendPush) {
+            try {
+                (new WebPushService())->sendToAdmins([
+                    'title' => $titulo,
+                    'body' => $mensagem,
+                    'data' => [
+                        'tipo' => 'seguranca',
+                        'url' => '/',
+                        'notification_id' => $notifId,
+                        'risk_level' => (string) ($dados['risk_level'] ?? 'high'),
+                    ],
+                ]);
+            } catch (Throwable) {
+                // Push e best-effort: o historico e o pop-up ja estao garantidos.
+            }
+        }
+
+        return $notifId > 0 ? $notifId : null;
+    }
+
     /** @param array<string,mixed> $dados @param array<string,mixed> $pushData */
     private function insertAndPush(string $tipo, string $titulo, string $mensagem, array $dados, array $pushData): void
     {

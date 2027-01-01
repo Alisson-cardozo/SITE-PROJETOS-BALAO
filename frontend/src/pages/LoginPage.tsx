@@ -25,6 +25,8 @@ export function LoginPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [requires2fa, setRequires2fa] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [registerStep, setRegisterStep] = useState<'form' | 'verify'>('form');
   const [registerCode, setRegisterCode] = useState('');
@@ -365,7 +367,7 @@ export function LoginPage() {
 
     try {
       if (mode === 'login') {
-        await login(email, password);
+        await login(email, password, requires2fa ? totpCode : undefined);
       } else {
         const pending = await register(name, email, password, acceptedTerms, referralCode);
         if (pending && pending.requires_verification) {
@@ -381,6 +383,9 @@ export function LoginPage() {
       }
     } catch (error) {
       if (error instanceof ApiError) {
+        if (error.data?.requires_2fa === true) {
+          setRequires2fa(true);
+        }
         if (error.errors) {
           setFieldErrors(error.errors);
         }
@@ -595,6 +600,22 @@ export function LoginPage() {
                 minLength={mode !== 'login' ? 8 : undefined}
               />
               {fieldErrors.password && <small className="auth-error">{fieldErrors.password}</small>}
+            </label>
+          )}
+
+          {mode === 'login' && requires2fa && (
+            <label className="auth-field">
+              <span>Código 2FA (6 dígitos do autenticador)</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="000000"
+                value={totpCode}
+                onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                autoComplete="one-time-code"
+                required
+              />
             </label>
           )}
 

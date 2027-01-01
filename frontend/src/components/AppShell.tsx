@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, Bell, CalendarCheck, ChevronDown, CreditCard, LifeBuoy, Lock, Menu, PanelLeftClose, PanelLeftOpen, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
+import { AlertTriangle, Bell, CalendarCheck, ChevronDown, CreditCard, LifeBuoy, Lock, Menu, PanelLeftClose, PanelLeftOpen, ShieldAlert, Sparkles, X, Smartphone, Play, Minimize2, Maximize2 } from 'lucide-react';
 import { EcoCommitmentBanner, SocialLinksRow } from './EcoCommitmentFooter';
 import { LogoCreditsModal, type LogoCreditPackageItem } from './LogoCreditsModal';
 import type { NavItem } from '../config/userNavigation';
@@ -18,6 +18,7 @@ interface AppShellProps {
   socialLinks?: SystemSettings | null;
   adminUnreadNotifs?: number;
   adminUnreadSupport?: number;
+  adminUnreadSecurity?: number;
   clientUnreadComunicados?: number;
   children: ReactNode;
 }
@@ -63,7 +64,7 @@ function findOpenParentId(navGroups: NavItem[][], activeId: string): string | nu
   return null;
 }
 
-export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, adminUnreadNotifs = 0, adminUnreadSupport = 0, clientUnreadComunicados = 0, children }: AppShellProps) {
+export function AppShell({ user, navGroups, activeId, onSelect, onLogout, socialLinks, adminUnreadNotifs = 0, adminUnreadSupport = 0, adminUnreadSecurity = 0, clientUnreadComunicados = 0, children }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_STORAGE_KEY) === '1');
   const [openIds, setOpenIds] = useState<Set<string>>(() => {
@@ -391,6 +392,23 @@ export function AppShell({ user, navGroups, activeId, onSelect, onLogout, social
             >
               <Play size={14} fill="currentColor" />
               <span>Vídeo Tutorial</span>
+            </button>
+          )}
+
+          {user.role === 'admin' && adminUnreadSecurity > 0 && (
+            <button
+              type="button"
+              className="topbar-chip-btn"
+              onClick={() => handleSelect('admin-security-shield')}
+              title="Há alertas de segurança pendentes no ALISSON SECURITY SHIELD"
+              style={{
+                background: 'rgba(220, 38, 38, 0.24)',
+                border: '1px solid rgba(248, 113, 113, 0.72)',
+                color: '#fecaca',
+              }}
+            >
+              <ShieldAlert size={14} />
+              <span>Segurança ({adminUnreadSecurity})</span>
             </button>
           )}
 

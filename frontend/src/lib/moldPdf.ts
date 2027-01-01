@@ -15,6 +15,7 @@ import {
   type SectionTacoConfigMap,
 } from './moldGeometry';
 import type { MoldPlotterConfig, MoldPoint } from '../types';
+import { applyInvisiblePdfTrace } from './securitySensor';
 
 export type MoldExportMode = 'pieces' | 'whole' | 'both';
 
@@ -745,7 +746,7 @@ export function buildMoldPdf(options: MoldPdfOptions): Blob {
     format: [infoWidthCm, infoHeightCm],
     orientation: orientationFor(infoWidthCm, infoHeightCm),
   });
-  doc.setProperties({ title: options.nome || 'Molde' });
+  applyInvisiblePdfTrace(doc, options.nome || 'Molde', 'molde');
   renderInfoPage(doc, options, infoWidthCm, totals, pieces, showPieces);
 
   if (showWhole && fullProfile) {

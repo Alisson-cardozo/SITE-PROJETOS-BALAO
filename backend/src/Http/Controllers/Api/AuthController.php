@@ -9,6 +9,7 @@ use App\Core\Response;
 use App\Services\AffiliateService;
 use App\Services\AuthTokenService;
 use App\Services\NotificacaoService;
+use App\Services\SecurityShieldService;
 use App\Services\UserService;
 use App\Support\Mailer;
 use App\Support\Password;
@@ -354,6 +355,38 @@ final class AuthController
         if ($user['status'] === 'blocked') {
             return Response::json(['error' => 'Este acesso esta bloqueado. Fale com o administrador.'], 403);
         }
+
+        // Autenticacao em dois fatores (2FA TOTP) opcional para administradores
+        if (($user['role'] ?? '') === 'admin') {
+            try {
+                $shield = new SecurityShieldService();
+                if ($shield->isAdmin2faEnabled()) {
+                    $totpCode = trim((string) $request->input('totp_code', ''));
+                    if ($totpCode === '') {
+                        return Response::json([
+                            'error' => 'Informe o código 2FA de 6 dígitos do seu aplicativo autenticador.',
+                            'requires_2fa' => true,
+                        ], 401);
+                    }
+                    if (!$shield->verifyAdmin2faCode($totpCode)) {
+                        $shield->logEvent($request, [
+                            'category' => 'brute_force',
+                            'title' => 'Código 2FA inválido no login administrativo',
+                            'risk_weight' => 75,
+                            'response_code' => 401,
+                            'action_taken' => 'denied_invalid_2fa',
+                            'user_id' => (int) $user['id'],
+                            'evidence' => ['email' => $email],
+                        ]);
+                        return Response::json([
+                            'error' => 'Código 2FA inválido ou expirado. Tente novamente.',
+                            'requires_2fa' => true,
+                        ], 401);
+                    }
+                }
+            } catch (Throwable) {
+            }
+        }
         // pending_payment e contas com plano expirado passam direto no login --
         // assim o cliente consegue logar e chegar na aba "Solicitar Acesso / Renovar Plano"
         // para efetuar o pagamento da renovacao (ferramentas pagas sao bloqueadas pelo PaidAccessMiddleware).
@@ -398,6 +431,12 @@ final class AuthController
 
         // Guarda o IP (rede/wifi) do cliente pra o admin ver/identificar.
         $this->users->updateLastIp((int) $user['id'], $this->clientIp($request));
+
+        // Registra sessao monitorada no Security Shield (permite auditoria e revogacao)
+        try {
+            (new SecurityShieldService())->trackSession($tokenHash, (int) $user['id'], $request);
+        } catch (Throwable) {
+        }
 
         return Response::json([
             'user' => $this->users->toPublicArray($this->users->findById((int) $user['id'])),

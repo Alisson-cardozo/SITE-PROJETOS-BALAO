@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Http\Middleware\SecurityWafMiddleware;
+use Throwable;
+
 final class Application
 {
     private static ?Application $instance = null;
@@ -41,7 +44,30 @@ final class Application
     public function run(): void
     {
         $request = Request::capture();
+        $waf = null;
+        $blockedResponse = null;
+
+        try {
+            $waf = new SecurityWafMiddleware();
+            $blockedResponse = $waf->before($request);
+        } catch (Throwable) {
+            // Security Shield jamais derruba uma requisicao legitima por falha interna.
+        }
+
+        if ($blockedResponse !== null) {
+            $blockedResponse->send();
+            return;
+        }
+
         $response = $this->router->dispatch($request);
+
+        if ($waf !== null) {
+            try {
+                $waf->after($request, $response);
+            } catch (Throwable) {
+            }
+        }
+
         $response->send();
     }
 }

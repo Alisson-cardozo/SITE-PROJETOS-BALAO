@@ -938,4 +938,214 @@ try {
 } catch (Throwable $e) {
 }
 
+// =========================================================================
+// ALISSON SECURITY SHIELD — 10 tabelas dedicadas de monitoramento e defesa
+// =========================================================================
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_events (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        event_uid VARCHAR(40) NOT NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        country VARCHAR(80) NULL,
+        region VARCHAR(80) NULL,
+        city VARCHAR(80) NULL,
+        isp VARCHAR(160) NULL,
+        asn VARCHAR(60) NULL,
+        is_vpn_proxy TINYINT(1) NOT NULL DEFAULT 0,
+        browser VARCHAR(80) NULL,
+        os VARCHAR(80) NULL,
+        device_category VARCHAR(30) NULL,
+        user_agent VARCHAR(400) NULL,
+        device_fingerprint_hash VARCHAR(64) NULL,
+        user_id BIGINT UNSIGNED NULL,
+        user_name VARCHAR(120) NULL,
+        user_email VARCHAR(180) NULL,
+        route VARCHAR(255) NOT NULL,
+        http_method VARCHAR(12) NOT NULL DEFAULT 'GET',
+        request_count INT UNSIGNED NOT NULL DEFAULT 1,
+        response_code SMALLINT UNSIGNED NOT NULL DEFAULT 200,
+        category VARCHAR(60) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        evidence_json MEDIUMTEXT NULL,
+        risk_score TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        risk_level ENUM('low', 'moderate', 'high', 'critical') NOT NULL DEFAULT 'low',
+        action_taken VARCHAR(80) NOT NULL DEFAULT 'logged',
+        is_false_positive TINYINT(1) NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_sec_events_uid (event_uid),
+        KEY idx_sec_events_created (created_at),
+        KEY idx_sec_events_ip_created (ip_address, created_at),
+        KEY idx_sec_events_risk (risk_level, created_at),
+        KEY idx_sec_events_cat (category, created_at),
+        KEY idx_sec_events_user (user_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_rules (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        code VARCHAR(64) NOT NULL,
+        name VARCHAR(160) NOT NULL,
+        category VARCHAR(60) NOT NULL,
+        description VARCHAR(400) NULL,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        mode ENUM('monitor', 'block', 'challenge') NOT NULL DEFAULT 'monitor',
+        risk_weight TINYINT UNSIGNED NOT NULL DEFAULT 30,
+        threshold_count INT UNSIGNED NOT NULL DEFAULT 1,
+        window_seconds INT UNSIGNED NOT NULL DEFAULT 300,
+        block_minutes INT UNSIGNED NOT NULL DEFAULT 30,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_sec_rules_code (code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_incidents (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        incident_uid VARCHAR(40) NOT NULL,
+        title VARCHAR(220) NOT NULL,
+        category VARCHAR(60) NOT NULL,
+        severity ENUM('low', 'moderate', 'high', 'critical') NOT NULL DEFAULT 'moderate',
+        status ENUM('open', 'investigating', 'resolved', 'false_positive') NOT NULL DEFAULT 'open',
+        primary_ip VARCHAR(45) NOT NULL,
+        user_id BIGINT UNSIGNED NULL,
+        user_email VARCHAR(180) NULL,
+        events_count INT UNSIGNED NOT NULL DEFAULT 1,
+        max_risk_score TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        summary TEXT NULL,
+        resolution_note VARCHAR(500) NULL,
+        first_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        resolved_at DATETIME NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_sec_inc_uid (incident_uid),
+        KEY idx_sec_inc_status (status, last_seen_at),
+        KEY idx_sec_inc_ip (primary_ip, category)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_ip_blocks (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        ip_address VARCHAR(45) NOT NULL,
+        list_type ENUM('block', 'allow') NOT NULL DEFAULT 'block',
+        reason VARCHAR(300) NOT NULL,
+        is_permanent TINYINT(1) NOT NULL DEFAULT 0,
+        expires_at DATETIME NULL,
+        created_by BIGINT UNSIGNED NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        unblocked_at DATETIME NULL,
+        unblocked_by BIGINT UNSIGNED NULL,
+        PRIMARY KEY (id),
+        KEY idx_sec_ip_lookup (ip_address, list_type, unblocked_at),
+        KEY idx_sec_ip_expires (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_sessions (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        token_hash_prefix VARCHAR(32) NOT NULL,
+        token_hash VARCHAR(64) NOT NULL,
+        user_id BIGINT UNSIGNED NOT NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        user_agent VARCHAR(400) NULL,
+        browser VARCHAR(80) NULL,
+        os VARCHAR(80) NULL,
+        device_category VARCHAR(30) NULL,
+        device_fingerprint_hash VARCHAR(64) NULL,
+        risk_score TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        revoked_at DATETIME NULL,
+        last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_sec_sess_hash (token_hash),
+        KEY idx_sec_sess_user (user_id, revoked_at),
+        KEY idx_sec_sess_seen (last_seen_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_device_signals (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        session_hash VARCHAR(64) NULL,
+        user_id BIGINT UNSIGNED NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        signal_type VARCHAR(60) NOT NULL,
+        signal_value_json TEXT NULL,
+        confidence_weight TINYINT UNSIGNED NOT NULL DEFAULT 5,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_sec_sig_ip_time (ip_address, created_at),
+        KEY idx_sec_sig_user_time (user_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_alerts (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        alert_uid VARCHAR(40) NOT NULL,
+        event_id BIGINT UNSIGNED NULL,
+        incident_id BIGINT UNSIGNED NULL,
+        risk_level ENUM('low', 'moderate', 'high', 'critical') NOT NULL DEFAULT 'high',
+        title VARCHAR(220) NOT NULL,
+        body TEXT NOT NULL,
+        group_key VARCHAR(160) NOT NULL,
+        grouped_count INT UNSIGNED NOT NULL DEFAULT 1,
+        channels_json VARCHAR(255) NULL,
+        notification_id BIGINT UNSIGNED NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_sent_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_sec_alert_uid (alert_uid),
+        KEY idx_sec_alert_group (group_key, last_sent_at),
+        KEY idx_sec_alert_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_audit_logs (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        admin_user_id BIGINT UNSIGNED NOT NULL,
+        admin_name VARCHAR(120) NOT NULL,
+        action VARCHAR(80) NOT NULL,
+        target_type VARCHAR(60) NULL,
+        target_id VARCHAR(80) NULL,
+        details_json TEXT NULL,
+        ip_address VARCHAR(45) NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_sec_audit_created (created_at),
+        KEY idx_sec_audit_admin (admin_user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_honeypots (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        slug VARCHAR(80) NOT NULL,
+        path_pattern VARCHAR(180) NOT NULL,
+        resource_type VARCHAR(40) NOT NULL DEFAULT 'endpoint',
+        description VARCHAR(300) NOT NULL,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        hit_count INT UNSIGNED NOT NULL DEFAULT 0,
+        last_hit_at DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_sec_hp_slug (slug)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_settings (
+        id TINYINT UNSIGNED NOT NULL DEFAULT 1,
+        shield_enabled TINYINT(1) NOT NULL DEFAULT 1,
+        enforcement_mode ENUM('monitor', 'balanced', 'strict') NOT NULL DEFAULT 'monitor',
+        alert_min_level ENUM('low', 'moderate', 'high', 'critical') NOT NULL DEFAULT 'high',
+        notify_popup TINYINT(1) NOT NULL DEFAULT 1,
+        notify_panel TINYINT(1) NOT NULL DEFAULT 1,
+        notify_push TINYINT(1) NOT NULL DEFAULT 1,
+        notify_email TINYINT(1) NOT NULL DEFAULT 0,
+        notify_email_to VARCHAR(180) NULL,
+        notify_whatsapp_webhook VARCHAR(300) NULL,
+        alert_group_window_sec INT UNSIGNED NOT NULL DEFAULT 300,
+        retention_days INT UNSIGNED NOT NULL DEFAULT 90,
+        admin_2fa_enabled TINYINT(1) NOT NULL DEFAULT 0,
+        admin_2fa_secret_encrypted TEXT NULL,
+        download_limit_per_hour INT UNSIGNED NOT NULL DEFAULT 40,
+        api_rate_limit_per_min INT UNSIGNED NOT NULL DEFAULT 180,
+        login_max_attempts_15m INT UNSIGNED NOT NULL DEFAULT 10,
+        auto_temp_block_minutes INT UNSIGNED NOT NULL DEFAULT 30,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    echo "Tabelas do Alisson Security Shield aplicadas.\n";
+} catch (Throwable $e) {
+}
+
 echo "Schema aplicado com sucesso.\n";

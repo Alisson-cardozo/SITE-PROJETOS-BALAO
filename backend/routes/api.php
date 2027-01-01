@@ -40,6 +40,7 @@ use App\Http\Controllers\Api\SystemReviewController;
 use App\Http\Controllers\Api\UsageController;
 use App\Http\Controllers\Api\NotificacaoController;
 use App\Http\Controllers\Api\LineArtController;
+use App\Http\Controllers\Api\SecurityShieldController;
 use App\Http\Middleware\AbaAccessMiddleware;
 use App\Http\Middleware\AdminMiddleware;
 use App\Http\Middleware\AuthMiddleware;
@@ -377,3 +378,33 @@ $router->add('POST', '/api/admin/notificacoes/{id}/read', [NotificacaoController
 $router->add('GET', '/api/admin/push/vapid-public-key', [NotificacaoController::class, 'vapidPublicKey'], $adminOnly);
 $router->add('POST', '/api/admin/push/subscribe', [NotificacaoController::class, 'subscribe'], $adminOnly);
 $router->add('POST', '/api/admin/push/unsubscribe', [NotificacaoController::class, 'unsubscribe'], $adminOnly);
+
+// ALISSON SECURITY SHIELD — Central de Seguranca Avancada (exclusiva do superadmin)
+$router->add('GET', '/api/admin/security/overview', [SecurityShieldController::class, 'overview'], $adminOnly);
+$router->add('GET', '/api/admin/security/events', [SecurityShieldController::class, 'events'], $adminOnly);
+$router->add('PUT', '/api/admin/security/events/{id}/false-positive', [SecurityShieldController::class, 'markEventFalsePositive'], $adminOnly);
+$router->add('GET', '/api/admin/security/incidents', [SecurityShieldController::class, 'incidents'], $adminOnly);
+$router->add('PUT', '/api/admin/security/incidents/{id}', [SecurityShieldController::class, 'updateIncident'], $adminOnly);
+$router->add('GET', '/api/admin/security/blocks', [SecurityShieldController::class, 'blocks'], $adminOnly);
+$router->add('POST', '/api/admin/security/blocks', [SecurityShieldController::class, 'createBlock'], $adminOnly);
+$router->add('DELETE', '/api/admin/security/blocks/{id}', [SecurityShieldController::class, 'deleteBlock'], $adminOnly);
+$router->add('GET', '/api/admin/security/sessions', [SecurityShieldController::class, 'sessions'], $adminOnly);
+$router->add('POST', '/api/admin/security/sessions/{id}/revoke', [SecurityShieldController::class, 'revokeSession'], $adminOnly);
+$router->add('GET', '/api/admin/security/rules', [SecurityShieldController::class, 'rules'], $adminOnly);
+$router->add('PUT', '/api/admin/security/rules/{id}', [SecurityShieldController::class, 'updateRule'], $adminOnly);
+$router->add('GET', '/api/admin/security/honeypots', [SecurityShieldController::class, 'honeypots'], $adminOnly);
+$router->add('PUT', '/api/admin/security/honeypots/{id}', [SecurityShieldController::class, 'updateHoneypot'], $adminOnly);
+$router->add('GET', '/api/admin/security/settings', [SecurityShieldController::class, 'settings'], $adminOnly);
+$router->add('PUT', '/api/admin/security/settings', [SecurityShieldController::class, 'updateSettings'], $adminOnly);
+$router->add('GET', '/api/admin/security/audit-logs', [SecurityShieldController::class, 'auditLogs'], $adminOnly);
+$router->add('POST', '/api/admin/security/2fa/setup', [SecurityShieldController::class, 'setup2fa'], $adminOnly);
+$router->add('POST', '/api/admin/security/2fa/confirm', [SecurityShieldController::class, 'confirm2fa'], $adminOnly);
+$router->add('POST', '/api/admin/security/2fa/disable', [SecurityShieldController::class, 'disable2fa'], $adminOnly);
+$router->add('POST', '/api/admin/security/ai/ask', [SecurityShieldController::class, 'askAi'], $adminOnly);
+$router->add('POST', '/api/admin/security/cleanup', [SecurityShieldController::class, 'cleanup'], $adminOnly);
+$router->add('POST', '/api/admin/security/test-alert', [SecurityShieldController::class, 'testAlert'], $adminOnly);
+$router->add('GET', '/api/admin/security/export-csv', [SecurityShieldController::class, 'exportCsv'], $adminOnly);
+
+// Telemetria passiva de seguranca e rastreio invisivel de PDFs exportados
+$router->add('POST', '/api/security/signal', [SecurityShieldController::class, 'recordSignal'], $auth);
+$router->add('GET', '/api/security/export-trace', [SecurityShieldController::class, 'exportTrace'], $auth);

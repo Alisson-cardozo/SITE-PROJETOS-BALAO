@@ -24,6 +24,7 @@ import {
   Settings,
   Shapes,
   Share2,
+  ShieldAlert,
   Star,
   Ticket,
   Users,
@@ -259,6 +260,12 @@ export const adminNavItems: NavItem[] = [
     label: 'Armazenamento (VPS)',
     icon: HardDrive,
     description: 'Veja espaço em disco da VPS, imagens enviadas e apague arquivos sem uso ou antigos.',
+  },
+  {
+    id: 'admin-security-shield',
+    label: 'Security Shield',
+    icon: ShieldAlert,
+    description: 'Central de segurança em tempo real: bloqueios, honeypots, alertas, auditoria, 2FA e IA defensiva.',
   },
 ];
 

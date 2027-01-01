@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { LifeBuoy, Smartphone, X } from 'lucide-react';
+import { LifeBuoy, ShieldAlert, Smartphone, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { SectionPlaceholder } from '../components/SectionPlaceholder';
 import { PushActivationCard } from '../components/PushActivationCard';
@@ -20,6 +20,7 @@ import { api } from '../lib/api';
 import { hasPaidAccess } from '../lib/access';
 import { useAuth } from '../lib/auth';
 import { loadActiveWizardSession, saveActiveWizardSession } from '../lib/lequeAutoSave';
+import { startPassiveSecuritySensor } from '../lib/securitySensor';
 import type { LanternaProject, Notificacao, SystemSettings, Comunicado } from '../types';
 import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 // Tela de planos fica "eager" — e o que o cliente SEM plano ve (caso mais
@@ -75,8 +76,11 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   const [showReviewPrompt, setShowReviewPrompt] = useState(false);
   const [adminUnreadNotifs, setAdminUnreadNotifs] = useState<number>(0);
   const [adminUnreadSupport, setAdminUnreadSupport] = useState<number>(0);
+  const [adminUnreadSecurity, setAdminUnreadSecurity] = useState<number>(0);
   const [supportAlertNotif, setSupportAlertNotif] = useState<Notificacao | null>(null);
   const [dismissedSupportIds, setDismissedSupportIds] = useState<number[]>([]);
+  const [securityAlertNotif, setSecurityAlertNotif] = useState<Notificacao | null>(null);
+  const [dismissedSecurityIds, setDismissedSecurityIds] = useState<number[]>([]);
 
   // Card flutuante "Baixar App & Ativar Notificações" — visivel pra quem ainda nao
   // instalou o app ou nao ativou push. Pode ser minimizado para um atalho discreto no canto.
@@ -509,11 +513,18 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
     activeId !== 'baixar-app' &&
     (locked || isBlockedByPlano(activeId));
 
+  // Sensor passivo de segurança (LGPD-safe: nunca bloqueia, pré-carrega rastreio de PDF 1:1)
+  useEffect(() => {
+    return startPassiveSecuritySensor(token, user?.role === 'admin');
+  }, [token, user?.role]);
+
   useEffect(() => {
     if (!token || user?.role !== 'admin') {
       setAdminUnreadNotifs(0);
       setAdminUnreadSupport(0);
+      setAdminUnreadSecurity(0);
       setSupportAlertNotif(null);
+      setSecurityAlertNotif(null);
       return;
     }
     const fetchPending = () => {
@@ -521,10 +532,19 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
         .adminGetPendingNotificacoes(token)
         .then((res) => {
           setAdminUnreadNotifs(res.count);
-          const supportPending = (res.data ?? []).filter((n) => n.tipo === 'suporte');
+          const list = res.data ?? [];
+          const supportPending = list.filter((n) => n.tipo === 'suporte');
           setAdminUnreadSupport(supportPending.length);
           const latestSupport = supportPending.find((n) => !dismissedSupportIds.includes(n.id)) ?? null;
           setSupportAlertNotif(activeId === 'admin-suporte' ? null : latestSupport);
+
+          const securityPending = list.filter((n) => n.tipo === 'seguranca');
+          setAdminUnreadSecurity(securityPending.length);
+          const latestSecurity =
+            securityPending.find(
+              (n) => n.dados?.show_popup !== false && !dismissedSecurityIds.includes(n.id)
+            ) ?? null;
+          setSecurityAlertNotif(activeId === 'admin-security-shield' ? null : latestSecurity);
         })
         .catch(() => {});
     };
@@ -535,7 +555,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       window.clearInterval(timer);
       window.removeEventListener('admin-notifs-updated', fetchPending);
     };
-  }, [token, user?.role, activeId, dismissedSupportIds]);
+  }, [token, user?.role, activeId, dismissedSupportIds, dismissedSecurityIds]);
 
   return (
     <>
@@ -548,6 +568,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       socialLinks={systemSettings}
       adminUnreadNotifs={adminUnreadNotifs}
       adminUnreadSupport={adminUnreadSupport}
+      adminUnreadSecurity={adminUnreadSecurity}
       clientUnreadComunicados={clientUnreadComunicados}
     >
       <Suspense fallback={<div style={{ padding: '48px', textAlign: 'center', color: '#94a3b8' }}>Carregando…</div>}>
@@ -831,6 +852,152 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
             }}
           >
             <LifeBuoy size={13} /> Abrir Suporte
+          </button>
+        </div>
+      </div>
+    )}
+
+    {/* Pop-up em tempo real do ALISSON SECURITY SHIELD para o administrador */}
+    {user.role === 'admin' && securityAlertNotif && activeId !== 'admin-security-shield' && (
+      <div
+        role="alert"
+        style={{
+          position: 'fixed',
+          top: supportAlertNotif && activeId !== 'admin-suporte' ? '208px' : '76px',
+          right: '18px',
+          zIndex: 9250,
+          width: 'min(385px, calc(100vw - 32px))',
+          background: 'linear-gradient(135deg, #1f0a0f 0%, #450a0a 55%, #0f172a 100%)',
+          border: '1px solid rgba(248, 113, 113, 0.78)',
+          borderRadius: '14px',
+          padding: '14px 16px',
+          boxShadow: '0 22px 50px rgba(2, 6, 23, 0.8), 0 0 0 1px rgba(239, 68, 68, 0.35)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '9px', minWidth: 0 }}>
+            <span
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 9,
+                background: 'rgba(239, 68, 68, 0.25)',
+                border: '1px solid rgba(248, 113, 113, 0.65)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <ShieldAlert size={17} color="#fca5a5" />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '11px', fontWeight: 800, color: '#fca5a5', letterSpacing: '0.04em' }}>
+                  ALISSON SECURITY SHIELD
+                </span>
+                {typeof securityAlertNotif.dados?.risk_score === 'number' && (
+                  <span
+                    style={{
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      padding: '1px 7px',
+                      borderRadius: '999px',
+                      background: 'rgba(239, 68, 68, 0.32)',
+                      color: '#fecaca',
+                      border: '1px solid rgba(248, 113, 113, 0.5)',
+                    }}
+                  >
+                    Risco {securityAlertNotif.dados.risk_score}/100
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#f8fafc', lineHeight: 1.3, marginTop: '3px' }}>
+                {securityAlertNotif.titulo}
+              </div>
+              <div style={{ fontSize: '12px', color: '#fecaca', marginTop: '3px', lineHeight: 1.38 }}>
+                {securityAlertNotif.mensagem}
+              </div>
+              {securityAlertNotif.dados?.ip_address && (
+                <div style={{ fontSize: '11px', color: '#fda4af', marginTop: '4px', opacity: 0.9 }}>
+                  IP: {securityAlertNotif.dados.ip_address}
+                  {securityAlertNotif.dados.location ? ` · ${securityAlertNotif.dados.location}` : ''}
+                </div>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Fechar alerta de segurança"
+            onClick={() => {
+              setDismissedSecurityIds((prev) => [...prev, securityAlertNotif.id]);
+              setSecurityAlertNotif(null);
+            }}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#fca5a5',
+              cursor: 'pointer',
+              padding: '2px',
+              flexShrink: 0,
+            }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setDismissedSecurityIds((prev) => [...prev, securityAlertNotif.id]);
+              setSecurityAlertNotif(null);
+            }}
+            style={{
+              padding: '6px 10px',
+              borderRadius: '8px',
+              border: '1px solid rgba(248, 113, 113, 0.35)',
+              background: 'rgba(15, 23, 42, 0.72)',
+              color: '#e2e8f0',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Depois
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nid = securityAlertNotif.id;
+              setDismissedSecurityIds((prev) => [...prev, nid]);
+              setSecurityAlertNotif(null);
+              if (token) {
+                void api
+                  .adminMarkNotificacaoRead(nid, token)
+                  .then(() => window.dispatchEvent(new CustomEvent('admin-notifs-updated')))
+                  .catch(() => {});
+              }
+              handleSelect('admin-security-shield');
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: 'none',
+              background: '#dc2626',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+            }}
+          >
+            <ShieldAlert size={13} /> Abrir Security Shield
           </button>
         </div>
       </div>

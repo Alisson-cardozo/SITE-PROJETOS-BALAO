@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, BellRing, Check, Coins, CreditCard, Gift, Hammer, LifeBuoy, Loader2, QrCode, ShoppingBag, UserPlus, Wallet, Wrench } from 'lucide-react';
+import { Bell, BellRing, Check, Coins, CreditCard, Gift, Hammer, LifeBuoy, Loader2, QrCode, ShieldAlert, ShoppingBag, UserPlus, Wallet, Wrench } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import type { Notificacao } from '../types';
@@ -25,7 +25,13 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-export function AdminNotificacoesPage({ onOpenSupport }: { onOpenSupport?: () => void } = {}) {
+export function AdminNotificacoesPage({
+  onOpenSupport,
+  onOpenSecurity,
+}: {
+  onOpenSupport?: () => void;
+  onOpenSecurity?: () => void;
+} = {}) {
   const { token } = useAuth();
   const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
   const [loading, setLoading] = useState(true);
@@ -216,6 +222,7 @@ export function AdminNotificacoesPage({ onOpenSupport }: { onOpenSupport?: () =>
             {notificacoes.map((n) => {
               const metodo = n.dados?.metodo;
               const renderIcon = () => {
+                if (n.tipo === 'seguranca') return <ShieldAlert size={18} color="#f87171" />;
                 if (n.tipo === 'suporte') return <LifeBuoy size={18} color="#38bdf8" />;
                 if (n.tipo === 'cadastro') return <UserPlus size={18} color="#38bdf8" />;
                 if (n.tipo === 'credito') return <Coins size={18} color="#fbbf24" />;
@@ -236,7 +243,36 @@ export function AdminNotificacoesPage({ onOpenSupport }: { onOpenSupport?: () =>
                       {n.mensagem}
                     </span>
                     {n.dados?.cliente_email ? <span className="notif-item-sub">{n.dados.cliente_email}</span> : null}
+                    {n.tipo === 'seguranca' && n.dados?.ip_address ? (
+                      <span className="notif-item-sub" style={{ color: '#fca5a5' }}>
+                        IP: {n.dados.ip_address}
+                        {n.dados.location ? ` · ${n.dados.location}` : ''}
+                        {n.dados.route ? ` · ${n.dados.http_method ?? ''} ${n.dados.route}` : ''}
+                        {typeof n.dados.risk_score === 'number' ? ` · Risco ${n.dados.risk_score}/100` : ''}
+                      </span>
+                    ) : null}
                     <span className="notif-item-sub">{formatDataHora(n.created_at)}</span>
+                    {n.tipo === 'seguranca' && onOpenSecurity ? (
+                      <div style={{ marginTop: '6px' }}>
+                        <button
+                          type="button"
+                          className="mold-secondary-button"
+                          style={{
+                            fontSize: '12px',
+                            padding: '5px 10px',
+                            borderColor: 'rgba(248, 113, 113, 0.55)',
+                            color: '#fecaca',
+                            background: 'rgba(185, 28, 28, 0.25)',
+                          }}
+                          onClick={() => {
+                            if (!n.lida) void marcarLida(n.id);
+                            onOpenSecurity();
+                          }}
+                        >
+                          <ShieldAlert size={13} /> Abrir Security Shield
+                        </button>
+                      </div>
+                    ) : null}
                     {n.tipo === 'suporte' && onOpenSupport ? (
                       <div style={{ marginTop: '6px' }}>
                         <button
