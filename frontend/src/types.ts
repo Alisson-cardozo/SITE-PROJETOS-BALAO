@@ -1799,9 +1799,11 @@ export interface SecuritySettingsData {
 }
 
 export interface SecurityAuditCheck {
-  code: string;
+  id?: string;
+  code?: string;
   title: string;
-  status: 'ok' | 'warning' | 'critical';
+  status: 'ok' | 'warning' | 'info' | 'critical';
+  severity?: string;
   detail: string;
 }
 
@@ -1809,15 +1811,18 @@ export interface SecurityOpenSourceTool {
   name: string;
   license: string;
   recommendation: string;
-  resource_impact: string;
-  status: string;
-  reason: string;
+  footprint?: string;
+  resource_impact?: string;
+  status?: string;
+  notes?: string;
+  reason?: string;
 }
 
 export interface SecurityAuditReport {
-  generated_at: string;
+  generated_at?: string;
   checks: SecurityAuditCheck[];
-  open_source_tools: SecurityOpenSourceTool[];
+  opensource_analysis?: SecurityOpenSourceTool[];
+  open_source_tools?: SecurityOpenSourceTool[];
 }
 
 export interface SecurityOverviewData {

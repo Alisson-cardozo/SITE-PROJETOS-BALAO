@@ -179,31 +179,35 @@ export function AdminSecurityShieldPage() {
   const loadTabDetails = useCallback(
     async (targetTab: ShieldTab) => {
       if (!token) return;
-      if (targetTab === 'events') {
-        await loadEvents(1);
-      } else if (targetTab === 'incidents') {
-        const [incRes, sesRes] = await Promise.all([
-          api.adminSecurityIncidents(token),
-          api.adminSecuritySessions(token),
-        ]);
-        setIncidents(incRes.data);
-        setSessions(sesRes.data);
-      } else if (targetTab === 'blocks') {
-        const [blkRes, hpRes] = await Promise.all([
-          api.adminSecurityBlocks(token),
-          api.adminSecurityHoneypots(token),
-        ]);
-        setBlocks(blkRes.data);
-        setHoneypots(hpRes.data);
-      } else if (targetTab === 'settings') {
-        const [rRes, sRes, aRes] = await Promise.all([
-          api.adminSecurityRules(token),
-          api.adminSecuritySettings(token),
-          api.adminSecurityAuditLogs(token),
-        ]);
-        setRules(rRes.data);
-        setSettingsDraft(sRes.data);
-        setAuditLogs(aRes.data);
+      try {
+        if (targetTab === 'events') {
+          await loadEvents(1);
+        } else if (targetTab === 'incidents') {
+          const [incRes, sesRes] = await Promise.all([
+            api.adminSecurityIncidents(token),
+            api.adminSecuritySessions(token),
+          ]);
+          setIncidents(incRes.data ?? []);
+          setSessions(sesRes.data ?? []);
+        } else if (targetTab === 'blocks') {
+          const [blkRes, hpRes] = await Promise.all([
+            api.adminSecurityBlocks(token),
+            api.adminSecurityHoneypots(token),
+          ]);
+          setBlocks(blkRes.data ?? []);
+          setHoneypots(hpRes.data ?? []);
+        } else if (targetTab === 'settings') {
+          const [rRes, sRes, aRes] = await Promise.all([
+            api.adminSecurityRules(token),
+            api.adminSecuritySettings(token),
+            api.adminSecurityAuditLogs(token),
+          ]);
+          setRules(rRes.data ?? []);
+          setSettingsDraft(sRes.data ?? null);
+          setAuditLogs(aRes.data ?? []);
+        }
+      } catch (err) {
+        showMsg('err', err instanceof ApiError ? err.message : 'Falha ao carregar dados desta aba.');
       }
     },
     [token, loadEvents]
@@ -340,7 +344,7 @@ export function AdminSecurityShieldPage() {
     doc.text('Auditoria de Vulnerabilidades', 14, y);
     y += 7;
     doc.setFontSize(9);
-    for (const chk of overview.audit_report.checks) {
+    for (const chk of overview.audit_report?.checks ?? []) {
       if (y > 272) {
         doc.addPage();
         y = 18;
@@ -1786,19 +1790,35 @@ export function AdminSecurityShieldPage() {
           </div>
 
           {/* Relatório de Vulnerabilidades & Ferramentas Open Source */}
-          {overview && (
+          {overview?.audit_report && (
             <div className="shield-grid-2">
               <div className="shield-card">
                 <h3>
                   <ShieldCheck size={16} color="#34d399" /> Relatório Automático de Vulnerabilidades
                 </h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {overview.audit_report.checks.map((chk) => (
-                    <div key={chk.code} style={{ padding: '10px', borderRadius: '9px', background: 'rgba(2,6,23,0.45)', border: '1px solid #1e293b' }}>
+                  {(overview.audit_report.checks ?? []).map((chk, idx) => (
+                    <div key={chk.id ?? chk.code ?? idx} style={{ padding: '10px', borderRadius: '9px', background: 'rgba(2,6,23,0.45)', border: '1px solid #1e293b' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                         <strong style={{ fontSize: '0.82rem' }}>{chk.title}</strong>
-                        <span className={`shield-badge ${chk.status === 'ok' ? 'status-ok' : chk.status === 'warning' ? 'status-warning' : 'risk-critical'}`}>
-                          {chk.status === 'ok' ? 'Protegido' : chk.status === 'warning' ? 'Atenção' : 'Crítico'}
+                        <span
+                          className={`shield-badge ${
+                            chk.status === 'ok'
+                              ? 'status-ok'
+                              : chk.status === 'warning'
+                                ? 'status-warning'
+                                : chk.status === 'info'
+                                  ? 'risk-low'
+                                  : 'risk-critical'
+                          }`}
+                        >
+                          {chk.status === 'ok'
+                            ? 'Protegido'
+                            : chk.status === 'warning'
+                              ? 'Atenção'
+                              : chk.status === 'info'
+                                ? 'Info'
+                                : 'Crítico'}
                         </span>
                       </div>
                       <div style={{ fontSize: '0.76rem', color: '#94a3b8', marginTop: '4px' }}>{chk.detail}</div>
@@ -1812,7 +1832,7 @@ export function AdminSecurityShieldPage() {
                   <Globe size={16} color="#38bdf8" /> Avaliação de Ferramentas Open Source (VPS)
                 </h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {overview.audit_report.open_source_tools.map((t) => (
+                  {(overview.audit_report.opensource_analysis ?? overview.audit_report.open_source_tools ?? []).map((t) => (
                     <div key={t.name} style={{ padding: '10px', borderRadius: '9px', background: 'rgba(2,6,23,0.45)', border: '1px solid #1e293b' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                         <strong style={{ fontSize: '0.82rem' }}>
@@ -1821,9 +1841,10 @@ export function AdminSecurityShieldPage() {
                         <span className="shield-badge risk-low">{t.recommendation}</span>
                       </div>
                       <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '4px' }}>
-                        <strong>Consumo:</strong> {t.resource_impact} · <strong>Status:</strong> {t.status}
+                        <strong>Consumo:</strong> {t.footprint ?? t.resource_impact ?? '-'}
+                        {t.status ? ` · Status: ${t.status}` : ''}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '3px' }}>{t.reason}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: '3px' }}>{t.notes ?? t.reason ?? ''}</div>
                     </div>
                   ))}
                 </div>
