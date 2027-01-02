@@ -412,3 +412,4 @@ $router->add('POST', '/api/security/signal', [SecurityShieldController::class, '
 $router->add('GET', '/api/security/export-trace', [SecurityShieldController::class, 'exportTrace'], $auth);
 $router->add('GET', '/api/security/warnings/pending', [SecurityShieldController::class, 'pendingUserWarning']);
 $router->add('POST', '/api/security/warnings/{id}/ack', [SecurityShieldController::class, 'ackUserWarning']);
+$router->add('POST', '/api/security/warnings/{id}/appeal', [SecurityShieldController::class, 'submitWarningAppeal']);

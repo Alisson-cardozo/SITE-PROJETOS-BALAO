@@ -1169,12 +1169,26 @@ try {
         title VARCHAR(200) NOT NULL,
         message TEXT NOT NULL,
         blocked_account TINYINT(1) NOT NULL DEFAULT 0,
+        appeal_message TEXT NULL,
+        appeal_status ENUM('none', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'none',
+        appeal_submitted_at DATETIME NULL,
         acknowledged_at DATETIME NULL,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
         KEY idx_sec_warn_user (user_id, acknowledged_at, created_at),
         KEY idx_sec_warn_ip (ip_address, acknowledged_at, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    foreach ([
+        'appeal_message TEXT NULL',
+        "appeal_status ENUM('none', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'none'",
+        'appeal_submitted_at DATETIME NULL',
+    ] as $warnCol) {
+        try {
+            $pdo->exec("ALTER TABLE security_user_warnings ADD COLUMN {$warnCol}");
+        } catch (Throwable) {
+        }
+    }
 
     echo "Tabelas do Alisson Security Shield aplicadas.\n";
 } catch (Throwable $e) {

@@ -1813,8 +1813,17 @@ export interface SecurityUserWarning {
   title: string;
   message: string;
   blocked_account: boolean;
+  appeal_message?: string | null;
+  appeal_status?: 'none' | 'pending' | 'approved' | 'rejected';
+  appeal_submitted_at?: string | null;
   acknowledged_at: string | null;
   created_at: string;
+  admin_contact?: {
+    whatsapp?: string | null;
+    instagram?: string | null;
+    telegram?: string | null;
+    email?: string | null;
+  };
   user_name?: string | null;
   user_email?: string | null;
   user_status?: string | null;

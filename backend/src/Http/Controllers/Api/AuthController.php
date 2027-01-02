@@ -353,6 +353,18 @@ final class AuthController
         }
 
         if ($user['status'] === 'blocked') {
+            $blockedWarning = null;
+            try {
+                $blockedWarning = (new SecurityShieldService())->getLatestBlockedWarningForUser((int) $user['id']);
+            } catch (Throwable) {
+            }
+            if ($blockedWarning !== null) {
+                return Response::json([
+                    'error' => 'Seu acesso está temporariamente restrito aguardando análise do administrador.',
+                    'code' => 'SECURITY_STRIKE_BLOCKED',
+                    'security_warning' => $blockedWarning,
+                ], 403);
+            }
             return Response::json(['error' => 'Este acesso esta bloqueado. Fale com o administrador.'], 403);
         }
 

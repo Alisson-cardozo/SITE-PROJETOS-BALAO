@@ -402,6 +402,9 @@ export function LoginPage() {
         if (error.data?.requires_2fa === true) {
           setRequires2fa(true);
         }
+        if (error.data?.security_warning && typeof error.data.security_warning === 'object') {
+          setVisitorWarning(error.data.security_warning as SecurityUserWarning);
+        }
         if (error.errors) {
           setFieldErrors(error.errors);
         }
@@ -836,6 +839,7 @@ export function LoginPage() {
       {visitorWarning && (
         <SecurityWarningModal
           warning={visitorWarning}
+          token={null}
           busy={ackingVisitorWarning}
           isLoggedIn={false}
           onAcknowledge={() => {
@@ -847,6 +851,8 @@ export function LoginPage() {
               .catch(() => setVisitorWarning(null))
               .finally(() => setAckingVisitorWarning(false));
           }}
+          onAppealSubmitted={(updated) => setVisitorWarning(updated)}
+          onCloseBlockedVisitor={() => setVisitorWarning(null)}
         />
       )}
       <header className="lp-nav">

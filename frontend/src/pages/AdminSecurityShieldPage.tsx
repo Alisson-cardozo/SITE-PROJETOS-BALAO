@@ -1303,10 +1303,37 @@ export function AdminSecurityShieldPage() {
                             {w.strike_number} de {w.max_strikes}
                           </span>
                         </td>
-                        <td>{CATEGORY_LABEL[w.category] ?? w.category}</td>
+                        <td>
+                          <div>{CATEGORY_LABEL[w.category] ?? w.category}</div>
+                          {w.appeal_message && (
+                            <div
+                              style={{
+                                marginTop: '6px',
+                                padding: '7px 9px',
+                                borderRadius: '8px',
+                                background: 'rgba(245, 158, 11, 0.12)',
+                                border: '1px solid rgba(251, 191, 36, 0.38)',
+                                fontSize: '0.75rem',
+                                color: '#fef3c7',
+                                lineHeight: 1.4,
+                              }}
+                            >
+                              <strong>Justificativa do cliente:</strong> “{w.appeal_message}”
+                              {w.appeal_submitted_at && (
+                                <div style={{ fontSize: '0.68rem', color: '#fcd34d', marginTop: '2px' }}>
+                                  Enviada em {fmtDate(w.appeal_submitted_at)}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
                         <td>
                           {w.blocked_account ? (
-                            <span className="shield-badge risk-critical">Bloqueado automaticamente</span>
+                            w.appeal_status === 'pending' ? (
+                              <span className="shield-badge status-warning">⏳ Em análise (Justificativa enviada)</span>
+                            ) : (
+                              <span className="shield-badge risk-critical">Acesso restrito (aguardando justificativa)</span>
+                            )
                           ) : w.acknowledged_at ? (
                             <span className="shield-badge status-ok">Ciente em {fmtDate(w.acknowledged_at)}</span>
                           ) : (
@@ -1316,11 +1343,11 @@ export function AdminSecurityShieldPage() {
                         <td>
                           <button
                             type="button"
-                            className="shield-btn sm"
+                            className={`shield-btn sm ${w.blocked_account ? 'success' : ''}`}
                             disabled={busy}
                             onClick={() => void handleResetUserWarnings(w)}
                           >
-                            Zerar alertas / Desbloquear
+                            {w.blocked_account ? 'Liberar Acesso' : 'Zerar alertas'}
                           </button>
                         </td>
                       </tr>

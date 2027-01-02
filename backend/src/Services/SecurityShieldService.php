@@ -301,12 +301,26 @@ final class SecurityShieldService
                 title VARCHAR(200) NOT NULL,
                 message TEXT NOT NULL,
                 blocked_account TINYINT(1) NOT NULL DEFAULT 0,
+                appeal_message TEXT NULL,
+                appeal_status ENUM('none', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'none',
+                appeal_submitted_at DATETIME NULL,
                 acknowledged_at DATETIME NULL,
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (id),
                 KEY idx_sec_warn_user (user_id, acknowledged_at, created_at),
                 KEY idx_sec_warn_ip (ip_address, acknowledged_at, created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+            foreach ([
+                'appeal_message TEXT NULL',
+                "appeal_status ENUM('none', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'none'",
+                'appeal_submitted_at DATETIME NULL',
+            ] as $warnCol) {
+                try {
+                    $pdo->exec("ALTER TABLE security_user_warnings ADD COLUMN {$warnCol}");
+                } catch (Throwable) {
+                }
+            }
 
             $this->seedDefaults($pdo);
         } catch (Throwable) {
@@ -1144,14 +1158,14 @@ final class SecurityShieldService
             $willBlock = $reachedLimit && $autoBlock;
 
             if ($willBlock) {
-                $title = "🔒 Acesso Bloqueado por Segurança ({$strike} de {$maxStrikes})";
-                $message = "O sistema ALISSON SECURITY SHIELD identificou {$maxStrikes} tentativas de acessar informações ou áreas restritas não disponíveis para usuários. Como os avisos anteriores não foram respeitados, seu acesso ao sistema foi bloqueado automaticamente. Caso acredite que houve engano, fale com o administrador.";
+                $title = "🔒 Acesso Temporariamente Restrito ({$strike} de {$maxStrikes})";
+                $message = "Seu acesso ao aplicativo foi temporariamente bloqueado após {$maxStrikes} tentativas de acessar informações ou áreas restritas. Fique tranquilo: você NÃO perdeu sua conta, sua assinatura nem seus projetos. Para liberar seu acesso novamente, descreva abaixo o que você estava fazendo para análise do administrador ou fale diretamente com ele pelos canais de contato abaixo.";
             } elseif ($strike === $maxStrikes - 1 && $maxStrikes >= 2) {
                 $title = "🚨 Último Aviso de Segurança ({$strike} de {$maxStrikes})";
-                $message = "Vimos novamente que você está tentando acessar informações ou recursos restritos do sistema. Este é o seu ÚLTIMO AVISO: se houver mais 1 tentativa indevida, sua conta e seu acesso serão bloqueados automaticamente.";
+                $message = "Vimos novamente o que você está tentando fazer: houve outra tentativa de acessar informações ou áreas restritas que não estão disponíveis para usuários. Este é o seu ÚLTIMO AVISO — se houver mais 1 tentativa, seu acesso ao aplicativo ficará restrito até você enviar uma justificativa e o administrador liberar novamente.";
             } else {
                 $title = "⚠️ Alerta de Segurança ({$strike} de {$maxStrikes})";
-                $message = "O sistema identificou o que você está tentando fazer: uma tentativa de acesso a informações ou áreas não disponíveis para usuários foi detectada e registrada (IP, data, horário e conta). Pare imediatamente — ao atingir {$maxStrikes} alertas sem interromper, seu acesso ao sistema será bloqueado automaticamente.";
+                $message = "Identificamos o que você está tentando fazer: o sistema detectou uma tentativa de acesso a informações ou áreas restritas não disponíveis para usuários e registrou a atividade (conta, IP, data e horário). Caso continue insistindo e complete {$maxStrikes} alertas, seu acesso ao aplicativo será bloqueado temporariamente até liberação do administrador.";
             }
 
             $pdo->prepare(
@@ -1226,11 +1240,138 @@ final class SecurityShieldService
                 'title' => $title,
                 'message' => $message,
                 'blocked_account' => $willBlock,
+                'appeal_message' => null,
+                'appeal_status' => 'none',
+                'appeal_submitted_at' => null,
                 'acknowledged_at' => null,
                 'created_at' => date('Y-m-d H:i:s'),
+                'admin_contact' => $this->getAdminContactInfo(),
             ];
         } catch (Throwable) {
             return null;
+        }
+    }
+
+    /** Retorna os canais de contato do administrador (WhatsApp, Instagram, Telegram, E-mail). @return array<string,?string> */
+    public function getAdminContactInfo(): array
+    {
+        $whatsapp = null;
+        $instagram = null;
+        $telegram = null;
+        try {
+            $socials = (new SystemSettingsService())->publicSocialLinks();
+            $whatsapp = $socials['whatsapp'] ?? null;
+            $instagram = $socials['instagram'] ?? null;
+            $telegram = $socials['telegram'] ?? null;
+        } catch (Throwable) {
+        }
+        $email = trim((string) (Application::instance()->env('MAIL_FROM') ?? ''));
+        return [
+            'whatsapp' => $whatsapp,
+            'instagram' => $instagram,
+            'telegram' => $telegram,
+            'email' => $email !== '' ? $email : null,
+        ];
+    }
+
+    /** Busca o aviso de bloqueio mais recente de um usuario (mesmo apos 24h, enquanto estiver bloqueado). */
+    public function getLatestBlockedWarningForUser(int $userId): ?array
+    {
+        $this->ensureTables();
+        try {
+            $stmt = Db::connection()->prepare(
+                'SELECT * FROM security_user_warnings
+                 WHERE user_id = :uid AND blocked_account = 1
+                 ORDER BY id DESC LIMIT 1'
+            );
+            $stmt->execute(['uid' => $userId]);
+            $row = $stmt->fetch();
+            if (is_array($row)) {
+                return $this->formatUserWarning($row);
+            }
+        } catch (Throwable) {
+        }
+        return null;
+    }
+
+    /**
+     * Registra a justificativa/satisfacao do usuario com acesso restrito
+     * e envia alerta imediato (Pop-up + Notificacoes + Push) ao administrador para analise.
+     *
+     * @return array{ok:bool,error?:string,warning?:array<string,mixed>}
+     */
+    public function submitUserWarningAppeal(int $warningId, ?int $userId, string $ip, string $appealMessage): array
+    {
+        $this->ensureTables();
+        $clean = trim($appealMessage);
+        if (mb_strlen($clean) < 10) {
+            return ['ok' => false, 'error' => 'Descreva com pelo menos 10 caracteres o que você estava fazendo para que o administrador possa analisar e liberar seu acesso.'];
+        }
+        $clean = mb_strimwidth($clean, 0, 1500);
+
+        try {
+            $pdo = Db::connection();
+            $stmt = $pdo->prepare(
+                'SELECT w.*, u.name AS user_name, u.email AS user_email
+                 FROM security_user_warnings w
+                 LEFT JOIN users u ON u.id = w.user_id
+                 WHERE w.id = :id AND w.blocked_account = 1
+                 LIMIT 1'
+            );
+            $stmt->execute(['id' => $warningId]);
+            $row = $stmt->fetch();
+            if (!is_array($row)) {
+                return ['ok' => false, 'error' => 'Registro de bloqueio não encontrado ou já liberado.'];
+            }
+
+            $ownerUid = $row['user_id'] !== null ? (int) $row['user_id'] : null;
+            $matchesOwner = ($userId !== null && $ownerUid !== null && $userId === $ownerUid)
+                || ((string) $row['ip_address'] === $ip)
+                || ($ownerUid !== null); // se o usuario logou bloqueado, o id veio da propria validacao de senha
+            if (!$matchesOwner) {
+                return ['ok' => false, 'error' => 'Não foi possível validar o envio desta justificativa.'];
+            }
+
+            $pdo->prepare(
+                "UPDATE security_user_warnings
+                 SET appeal_message = :msg,
+                     appeal_status = 'pending',
+                     appeal_submitted_at = NOW()
+                 WHERE id = :id"
+            )->execute(['msg' => $clean, 'id' => $warningId]);
+
+            // Avisa o administrador via Pop-up + Notificacoes + Push PWA
+            try {
+                $settings = $this->getSettings();
+                $who = !empty($row['user_email'])
+                    ? ((string) ($row['user_name'] ?? 'Cliente') . ' (' . (string) $row['user_email'] . ')')
+                    : ('Visitante IP ' . (string) $row['ip_address']);
+                (new NotificacaoService())->criarSegurancaNotificacao(
+                    "📩 Pedido de liberação em análise — {$who}",
+                    "Justificativa enviada pelo usuário: \"" . mb_strimwidth($clean, 0, 220, '...') . '"',
+                    [
+                        'event_uid' => (string) $row['event_uid'],
+                        'category' => 'appeal_pending',
+                        'ip_address' => (string) $row['ip_address'],
+                        'risk_score' => 60,
+                        'risk_level' => 'high',
+                        'action_taken' => 'awaiting_admin_review',
+                        'cliente_nome' => $row['user_name'] ?? null,
+                        'cliente_email' => $row['user_email'] ?? null,
+                        'show_popup' => true,
+                    ],
+                    !empty($settings['notify_push'])
+                );
+            } catch (Throwable) {
+            }
+
+            $row['appeal_message'] = $clean;
+            $row['appeal_status'] = 'pending';
+            $row['appeal_submitted_at'] = date('Y-m-d H:i:s');
+
+            return ['ok' => true, 'warning' => $this->formatUserWarning($row)];
+        } catch (Throwable) {
+            return ['ok' => false, 'error' => 'Erro ao registrar justificativa. Tente novamente ou fale diretamente com o administrador.'];
         }
     }
 
@@ -1389,8 +1530,12 @@ final class SecurityShieldService
             'title' => (string) $r['title'],
             'message' => (string) $r['message'],
             'blocked_account' => (bool) $r['blocked_account'],
+            'appeal_message' => isset($r['appeal_message']) && $r['appeal_message'] !== null ? (string) $r['appeal_message'] : null,
+            'appeal_status' => (string) ($r['appeal_status'] ?? 'none'),
+            'appeal_submitted_at' => isset($r['appeal_submitted_at']) && $r['appeal_submitted_at'] !== null ? (string) $r['appeal_submitted_at'] : null,
             'acknowledged_at' => $r['acknowledged_at'] !== null ? (string) $r['acknowledged_at'] : null,
             'created_at' => (string) $r['created_at'],
+            'admin_contact' => $this->getAdminContactInfo(),
         ];
     }
 

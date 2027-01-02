@@ -1111,6 +1111,12 @@ export const api = {
     request<{ data: SecurityUserWarning | null }>('/security/warnings/pending', { token }),
   ackSecurityWarning: (id: number, token?: string | null) =>
     request<{ ok: boolean }>(`/security/warnings/${id}/ack`, { method: 'POST', token }),
+  submitSecurityWarningAppeal: (id: number, appealMessage: string, token?: string | null) =>
+    request<{ ok: boolean; data: SecurityUserWarning | null }>(`/security/warnings/${id}/appeal`, {
+      method: 'POST',
+      body: { appeal_message: appealMessage },
+      token,
+    }),
 };
 
 /** Criacao de rifa manda texto + as 3 fotos juntos (multipart) — primeiro form

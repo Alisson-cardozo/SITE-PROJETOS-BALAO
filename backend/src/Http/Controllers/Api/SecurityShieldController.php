@@ -605,6 +605,20 @@ final class SecurityShieldController
         return Response::json(['ok' => $ok]);
     }
 
+    /** Recebe a justificativa do usuario com acesso restrito (3/3) para analise e liberacao pelo ADM. */
+    public function submitWarningAppeal(Request $request): Response
+    {
+        $id = (int) ($request->param('id') ?? 0);
+        $userId = $this->shield->resolveUserIdFromBearer($request);
+        $ip = $this->shield->resolveClientIp($request);
+        $message = (string) ($request->input('appeal_message') ?? '');
+        $res = $this->shield->submitUserWarningAppeal($id, $userId > 0 ? $userId : null, $ip, $message);
+        if (!$res['ok']) {
+            return Response::json(['error' => $res['error'] ?? 'Não foi possível enviar a justificativa.'], 422);
+        }
+        return Response::json(['ok' => true, 'data' => $res['warning'] ?? null]);
+    }
+
     /** Lista todos os alertas progressivos (3-strikes) enviados para telas de usuarios/visitantes. */
     public function adminWarnings(Request $request): Response
     {

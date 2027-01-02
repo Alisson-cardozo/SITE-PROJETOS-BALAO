@@ -1031,10 +1031,11 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
       </div>
     )}
 
-    {/* Modal de Alerta Progressivo na tela do usuário (1/3, 2/3, 3/3 Bloqueio) */}
+    {/* Modal de Alerta Progressivo na tela do usuário (1/3, 2/3, 3/3 Bloqueio com justificativa) */}
     {user.role !== 'admin' && userSecurityWarning && (
       <SecurityWarningModal
         warning={userSecurityWarning}
+        token={token}
         busy={ackingWarning}
         isLoggedIn
         onAcknowledge={() => {
@@ -1046,6 +1047,7 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
             .catch(() => setUserSecurityWarning(null))
             .finally(() => setAckingWarning(false));
         }}
+        onAppealSubmitted={(updated) => setUserSecurityWarning(updated)}
         onLogoutBlocked={() => {
           setUserSecurityWarning(null);
           void logout({ skipServer: true });
