@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Services\SecurityShieldService;
+
 final class Response
 {
     /** @param array<string,string> $headers */
@@ -40,6 +42,10 @@ final class Response
         header('X-Frame-Options: SAMEORIGIN');
         header('Referrer-Policy: strict-origin-when-cross-origin');
         header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+        if (SecurityShieldService::$lastIssuedWarning !== null) {
+            header('X-Security-Warning: 1');
+            header('Access-Control-Expose-Headers: X-Security-Warning');
+        }
         foreach ($this->headers as $name => $value) {
             header($name . ': ' . $value);
         }

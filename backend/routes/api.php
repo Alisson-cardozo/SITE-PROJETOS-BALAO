@@ -404,7 +404,11 @@ $router->add('POST', '/api/admin/security/ai/ask', [SecurityShieldController::cl
 $router->add('POST', '/api/admin/security/cleanup', [SecurityShieldController::class, 'cleanup'], $adminOnly);
 $router->add('POST', '/api/admin/security/test-alert', [SecurityShieldController::class, 'testAlert'], $adminOnly);
 $router->add('GET', '/api/admin/security/export-csv', [SecurityShieldController::class, 'exportCsv'], $adminOnly);
+$router->add('GET', '/api/admin/security/warnings', [SecurityShieldController::class, 'adminWarnings'], $adminOnly);
+$router->add('POST', '/api/admin/security/warnings/reset', [SecurityShieldController::class, 'adminResetWarnings'], $adminOnly);
 
-// Telemetria passiva de seguranca e rastreio invisivel de PDFs exportados
+// Telemetria passiva, rastreio invisivel de PDFs e avisos progressivos (3 alertas) na tela do usuario
 $router->add('POST', '/api/security/signal', [SecurityShieldController::class, 'recordSignal'], $auth);
 $router->add('GET', '/api/security/export-trace', [SecurityShieldController::class, 'exportTrace'], $auth);
+$router->add('GET', '/api/security/warnings/pending', [SecurityShieldController::class, 'pendingUserWarning']);
+$router->add('POST', '/api/security/warnings/{id}/ack', [SecurityShieldController::class, 'ackUserWarning']);

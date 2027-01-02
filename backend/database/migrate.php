@@ -1140,8 +1140,40 @@ try {
         api_rate_limit_per_min INT UNSIGNED NOT NULL DEFAULT 180,
         login_max_attempts_15m INT UNSIGNED NOT NULL DEFAULT 10,
         auto_temp_block_minutes INT UNSIGNED NOT NULL DEFAULT 30,
+        user_warning_enabled TINYINT(1) NOT NULL DEFAULT 1,
+        user_warning_max_strikes TINYINT UNSIGNED NOT NULL DEFAULT 3,
+        user_warning_auto_block TINYINT(1) NOT NULL DEFAULT 1,
         updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    foreach ([
+        'user_warning_enabled TINYINT(1) NOT NULL DEFAULT 1',
+        'user_warning_max_strikes TINYINT UNSIGNED NOT NULL DEFAULT 3',
+        'user_warning_auto_block TINYINT(1) NOT NULL DEFAULT 1',
+    ] as $colDef) {
+        try {
+            $pdo->exec("ALTER TABLE security_settings ADD COLUMN {$colDef}");
+        } catch (Throwable) {
+        }
+    }
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS security_user_warnings (
+        id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        user_id BIGINT UNSIGNED NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        strike_number TINYINT UNSIGNED NOT NULL DEFAULT 1,
+        max_strikes TINYINT UNSIGNED NOT NULL DEFAULT 3,
+        category VARCHAR(60) NOT NULL,
+        event_uid VARCHAR(40) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        message TEXT NOT NULL,
+        blocked_account TINYINT(1) NOT NULL DEFAULT 0,
+        acknowledged_at DATETIME NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_sec_warn_user (user_id, acknowledged_at, created_at),
+        KEY idx_sec_warn_ip (ip_address, acknowledged_at, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
     echo "Tabelas do Alisson Security Shield aplicadas.\n";

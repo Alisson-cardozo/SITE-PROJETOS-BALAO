@@ -8,10 +8,12 @@ import type {
   Comunicado,
   PlanoPublic,
   PublicSystemReviewsData,
+  SecurityUserWarning,
   ServiceProviderProfile,
 } from '../types';
 import { PushActivationCard } from '../components/PushActivationCard';
 import { ComunicadoPopupModal } from '../components/ComunicadoPopupModal';
+import { SecurityWarningModal } from '../components/SecurityWarningModal';
 import { LandingShowcase } from '../components/LandingShowcase';
 import { AiHologramSpotlight } from '../components/AiHologramSpotlight';
 import type { PublicSocialLinksData } from '../components/EcoCommitmentFooter';
@@ -52,6 +54,8 @@ export function LoginPage() {
   const [socialLinks, setSocialLinks] = useState<PublicSocialLinksData | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [visitorWarning, setVisitorWarning] = useState<SecurityUserWarning | null>(null);
+  const [ackingVisitorWarning, setAckingVisitorWarning] = useState(false);
   const [referralCode, setReferralCode] = useState<string>(() => {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -106,6 +110,18 @@ export function LoginPage() {
         setPublicReviewsData(res.data);
       })
       .catch(() => {});
+
+    const checkVisitorWarning = () => {
+      api
+        .getPendingSecurityWarning(null)
+        .then((res) => setVisitorWarning(res.data ?? null))
+        .catch(() => {});
+    };
+    checkVisitorWarning();
+    window.addEventListener('security-user-warning-check', checkVisitorWarning);
+    return () => {
+      window.removeEventListener('security-user-warning-check', checkVisitorWarning);
+    };
   }, []);
 
   const markPublicSeen = useCallback((id: number) => {
@@ -817,6 +833,22 @@ export function LoginPage() {
       <div className="auth-glow auth-glow-c" aria-hidden="true" />
 
       {/* Top Navigation */}
+      {visitorWarning && (
+        <SecurityWarningModal
+          warning={visitorWarning}
+          busy={ackingVisitorWarning}
+          isLoggedIn={false}
+          onAcknowledge={() => {
+            const wid = visitorWarning.id;
+            setAckingVisitorWarning(true);
+            void api
+              .ackSecurityWarning(wid, null)
+              .then(() => setVisitorWarning(null))
+              .catch(() => setVisitorWarning(null))
+              .finally(() => setAckingVisitorWarning(false));
+          }}
+        />
+      )}
       <header className="lp-nav">
         <div className="lp-nav-inner">
           <a href="#topo" className="lp-brand">

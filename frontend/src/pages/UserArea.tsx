@@ -5,6 +5,7 @@ import { SectionPlaceholder } from '../components/SectionPlaceholder';
 import { PushActivationCard } from '../components/PushActivationCard';
 import { ComunicadoPopupModal } from '../components/ComunicadoPopupModal';
 import { ReviewPromptModal } from '../components/ReviewPromptModal';
+import { SecurityWarningModal } from '../components/SecurityWarningModal';
 import {
   accountNavItems,
   filterHiddenNavItems,
@@ -21,7 +22,7 @@ import { hasPaidAccess } from '../lib/access';
 import { useAuth } from '../lib/auth';
 import { loadActiveWizardSession, saveActiveWizardSession } from '../lib/lequeAutoSave';
 import { startPassiveSecuritySensor } from '../lib/securitySensor';
-import type { LanternaProject, Notificacao, SystemSettings, Comunicado } from '../types';
+import type { LanternaProject, Notificacao, SecurityUserWarning, SystemSettings, Comunicado } from '../types';
 import type { GomoWizardInitialConfig } from './GomoWizardWorkspace';
 // Tela de planos fica "eager" — e o que o cliente SEM plano ve (caso mais
 // comum), entao nao vale a pena separar num pedaco a parte.
@@ -81,6 +82,8 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   const [dismissedSupportIds, setDismissedSupportIds] = useState<number[]>([]);
   const [securityAlertNotif, setSecurityAlertNotif] = useState<Notificacao | null>(null);
   const [dismissedSecurityIds, setDismissedSecurityIds] = useState<number[]>([]);
+  const [userSecurityWarning, setUserSecurityWarning] = useState<SecurityUserWarning | null>(null);
+  const [ackingWarning, setAckingWarning] = useState(false);
 
   // Card flutuante "Baixar App & Ativar Notificações" — visivel pra quem ainda nao
   // instalou o app ou nao ativou push. Pode ser minimizado para um atalho discreto no canto.
@@ -517,6 +520,31 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
   useEffect(() => {
     return startPassiveSecuritySensor(token, user?.role === 'admin');
   }, [token, user?.role]);
+
+  // Avisos progressivos na tela do usuário (sistema 3 alertas + bloqueio automático no 3º)
+  useEffect(() => {
+    if (!token || !user || user.role === 'admin') {
+      setUserSecurityWarning(null);
+      return;
+    }
+    const checkWarning = () => {
+      api
+        .getPendingSecurityWarning(token)
+        .then((res) => {
+          setUserSecurityWarning(res.data ?? null);
+        })
+        .catch(() => {});
+    };
+    checkWarning();
+    const timer = window.setInterval(checkWarning, 15000);
+    window.addEventListener('focus', checkWarning);
+    window.addEventListener('security-user-warning-check', checkWarning);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkWarning);
+      window.removeEventListener('security-user-warning-check', checkWarning);
+    };
+  }, [token, user]);
 
   useEffect(() => {
     if (!token || user?.role !== 'admin') {
@@ -1001,6 +1029,28 @@ export function UserArea({ extraNavGroups = [], extraRoutes }: UserAreaProps) {
           </button>
         </div>
       </div>
+    )}
+
+    {/* Modal de Alerta Progressivo na tela do usuário (1/3, 2/3, 3/3 Bloqueio) */}
+    {user.role !== 'admin' && userSecurityWarning && (
+      <SecurityWarningModal
+        warning={userSecurityWarning}
+        busy={ackingWarning}
+        isLoggedIn
+        onAcknowledge={() => {
+          const wid = userSecurityWarning.id;
+          setAckingWarning(true);
+          void api
+            .ackSecurityWarning(wid, token)
+            .then(() => setUserSecurityWarning(null))
+            .catch(() => setUserSecurityWarning(null))
+            .finally(() => setAckingWarning(false));
+        }}
+        onLogoutBlocked={() => {
+          setUserSecurityWarning(null);
+          void logout({ skipServer: true });
+        }}
+      />
     )}
 
     {/* Pop-up de Comunicado */}

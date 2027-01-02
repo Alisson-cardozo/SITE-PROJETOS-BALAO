@@ -67,8 +67,12 @@ final class SecurityWafMiddleware
     {
         try {
             $path = $request->path;
-            // Nunca interfere em health check ou webhook oficial do Mercado Pago
-            if ($path === '/api/health' || $path === '/api/public/mercado-pago/webhook') {
+            // Nunca interfere em health check, webhook oficial do Mercado Pago ou leitura do proprio aviso na tela
+            if (
+                $path === '/api/health'
+                || $path === '/api/public/mercado-pago/webhook'
+                || str_starts_with($path, '/api/security/warnings')
+            ) {
                 return null;
             }
 
@@ -89,9 +93,11 @@ final class SecurityWafMiddleware
             if ($ipStatus['status'] === 'blocked') {
                 $row = $ipStatus['row'];
                 $expires = !empty($row['expires_at']) ? ' até ' . (string) $row['expires_at'] : '';
+                $pendingWarn = $this->shield->getPendingUserWarning(null, $ip);
                 return Response::json([
                     'error' => 'Acesso temporariamente bloqueado por medidas de segurança' . $expires . '.',
-                    'code' => 'SECURITY_IP_BLOCKED',
+                    'code' => $pendingWarn && !empty($pendingWarn['blocked_account']) ? 'SECURITY_STRIKE_BLOCKED' : 'SECURITY_IP_BLOCKED',
+                    'security_warning' => $pendingWarn,
                 ], 403);
             }
 

@@ -1783,6 +1783,7 @@ export interface SecurityAuditLogItem {
 export interface SecuritySettingsData {
   shield_enabled: boolean;
   enforcement_mode: SecurityEnforcementMode;
+  alert_min_level?: SecurityRiskLevel;
   alert_min_risk: SecurityRiskLevel;
   notify_panel: boolean;
   notify_popup: boolean;
@@ -1796,6 +1797,27 @@ export interface SecuritySettingsData {
   api_rate_limit_per_min: number;
   admin_2fa_enabled: boolean;
   has_2fa_secret: boolean;
+  user_warning_enabled: boolean;
+  user_warning_max_strikes: number;
+  user_warning_auto_block: boolean;
+}
+
+export interface SecurityUserWarning {
+  id: number;
+  user_id: number | null;
+  ip_address: string;
+  strike_number: number;
+  max_strikes: number;
+  category: string;
+  event_uid: string;
+  title: string;
+  message: string;
+  blocked_account: boolean;
+  acknowledged_at: string | null;
+  created_at: string;
+  user_name?: string | null;
+  user_email?: string | null;
+  user_status?: string | null;
 }
 
 export interface SecurityAuditCheck {

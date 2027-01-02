@@ -32,6 +32,21 @@ final class SecurityShieldService
     private static ?array $settingsCache = null;
     /** @var array<string,array<string,mixed>>|null */
     private static ?array $rulesCache = null;
+    /** Ultimo aviso 3-strikes emitido na requisicao atual (usado para sinalizar header imediato). @var array<string,mixed>|null */
+    public static ?array $lastIssuedWarning = null;
+
+    /** Categorias que contam como alerta progressivo na tela do usuario (nunca inclui devtools_signal). */
+    private const STRIKE_CATEGORIES = [
+        'sql_injection',
+        'xss',
+        'sensitive_file',
+        'honeypot',
+        'unauthorized_admin',
+        'cross_account_access',
+        'automated_scraping',
+        'unauthorized_premium',
+        'excessive_downloads',
+    ];
 
     private const RISK_ORDER = [
         'low' => 1,
@@ -257,8 +272,40 @@ final class SecurityShieldService
                 api_rate_limit_per_min INT UNSIGNED NOT NULL DEFAULT 180,
                 login_max_attempts_15m INT UNSIGNED NOT NULL DEFAULT 10,
                 auto_temp_block_minutes INT UNSIGNED NOT NULL DEFAULT 30,
+                user_warning_enabled TINYINT(1) NOT NULL DEFAULT 1,
+                user_warning_max_strikes TINYINT UNSIGNED NOT NULL DEFAULT 3,
+                user_warning_auto_block TINYINT(1) NOT NULL DEFAULT 1,
                 updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 PRIMARY KEY (id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+            foreach ([
+                'user_warning_enabled TINYINT(1) NOT NULL DEFAULT 1',
+                'user_warning_max_strikes TINYINT UNSIGNED NOT NULL DEFAULT 3',
+                'user_warning_auto_block TINYINT(1) NOT NULL DEFAULT 1',
+            ] as $colDef) {
+                try {
+                    $pdo->exec("ALTER TABLE security_settings ADD COLUMN {$colDef}");
+                } catch (Throwable) {
+                }
+            }
+
+            $pdo->exec("CREATE TABLE IF NOT EXISTS security_user_warnings (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                user_id BIGINT UNSIGNED NULL,
+                ip_address VARCHAR(45) NOT NULL,
+                strike_number TINYINT UNSIGNED NOT NULL DEFAULT 1,
+                max_strikes TINYINT UNSIGNED NOT NULL DEFAULT 3,
+                category VARCHAR(60) NOT NULL,
+                event_uid VARCHAR(40) NOT NULL,
+                title VARCHAR(200) NOT NULL,
+                message TEXT NOT NULL,
+                blocked_account TINYINT(1) NOT NULL DEFAULT 0,
+                acknowledged_at DATETIME NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                KEY idx_sec_warn_user (user_id, acknowledged_at, created_at),
+                KEY idx_sec_warn_ip (ip_address, acknowledged_at, created_at)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
             $this->seedDefaults($pdo);
@@ -333,6 +380,7 @@ final class SecurityShieldService
                     'shield_enabled' => (bool) $row['shield_enabled'],
                     'enforcement_mode' => (string) $row['enforcement_mode'],
                     'alert_min_level' => (string) $row['alert_min_level'],
+                    'alert_min_risk' => (string) $row['alert_min_level'],
                     'notify_popup' => (bool) $row['notify_popup'],
                     'notify_panel' => (bool) $row['notify_panel'],
                     'notify_push' => (bool) $row['notify_push'],
@@ -347,6 +395,9 @@ final class SecurityShieldService
                     'api_rate_limit_per_min' => (int) $row['api_rate_limit_per_min'],
                     'login_max_attempts_15m' => (int) $row['login_max_attempts_15m'],
                     'auto_temp_block_minutes' => (int) $row['auto_temp_block_minutes'],
+                    'user_warning_enabled' => array_key_exists('user_warning_enabled', $row) ? (bool) $row['user_warning_enabled'] : true,
+                    'user_warning_max_strikes' => array_key_exists('user_warning_max_strikes', $row) ? max(1, (int) $row['user_warning_max_strikes']) : 3,
+                    'user_warning_auto_block' => array_key_exists('user_warning_auto_block', $row) ? (bool) $row['user_warning_auto_block'] : true,
                     'updated_at' => (string) ($row['updated_at'] ?? ''),
                 ];
                 return self::$settingsCache;
@@ -358,6 +409,7 @@ final class SecurityShieldService
             'shield_enabled' => true,
             'enforcement_mode' => 'monitor',
             'alert_min_level' => 'high',
+            'alert_min_risk' => 'high',
             'notify_popup' => true,
             'notify_panel' => true,
             'notify_push' => true,
@@ -372,6 +424,9 @@ final class SecurityShieldService
             'api_rate_limit_per_min' => 180,
             'login_max_attempts_15m' => 10,
             'auto_temp_block_minutes' => 30,
+            'user_warning_enabled' => true,
+            'user_warning_max_strikes' => 3,
+            'user_warning_auto_block' => true,
             'updated_at' => '',
         ];
     }
@@ -385,8 +440,9 @@ final class SecurityShieldService
         $mode = in_array($input['enforcement_mode'] ?? '', ['monitor', 'balanced', 'strict'], true)
             ? (string) $input['enforcement_mode']
             : (string) $cur['enforcement_mode'];
-        $minLevel = in_array($input['alert_min_level'] ?? '', ['low', 'moderate', 'high', 'critical'], true)
-            ? (string) $input['alert_min_level']
+        $rawMinLevel = $input['alert_min_level'] ?? $input['alert_min_risk'] ?? '';
+        $minLevel = in_array($rawMinLevel, ['low', 'moderate', 'high', 'critical'], true)
+            ? (string) $rawMinLevel
             : (string) $cur['alert_min_level'];
 
         $emailTo = isset($input['notify_email_to']) ? trim((string) $input['notify_email_to']) : (string) $cur['notify_email_to'];
@@ -414,6 +470,9 @@ final class SecurityShieldService
             'api_rate_limit_per_min' => max(30, min(2000, (int) ($input['api_rate_limit_per_min'] ?? $cur['api_rate_limit_per_min']))),
             'login_max_attempts_15m' => max(3, min(100, (int) ($input['login_max_attempts_15m'] ?? $cur['login_max_attempts_15m']))),
             'auto_temp_block_minutes' => max(5, min(1440, (int) ($input['auto_temp_block_minutes'] ?? $cur['auto_temp_block_minutes']))),
+            'user_warning_enabled' => array_key_exists('user_warning_enabled', $input) ? ((bool) $input['user_warning_enabled'] ? 1 : 0) : ($cur['user_warning_enabled'] ? 1 : 0),
+            'user_warning_max_strikes' => max(1, min(10, (int) ($input['user_warning_max_strikes'] ?? $cur['user_warning_max_strikes'] ?? 3))),
+            'user_warning_auto_block' => array_key_exists('user_warning_auto_block', $input) ? ((bool) $input['user_warning_auto_block'] ? 1 : 0) : ($cur['user_warning_auto_block'] ? 1 : 0),
         ];
 
         Db::connection()->prepare(
@@ -432,7 +491,10 @@ final class SecurityShieldService
                 download_limit_per_hour = :download_limit_per_hour,
                 api_rate_limit_per_min = :api_rate_limit_per_min,
                 login_max_attempts_15m = :login_max_attempts_15m,
-                auto_temp_block_minutes = :auto_temp_block_minutes
+                auto_temp_block_minutes = :auto_temp_block_minutes,
+                user_warning_enabled = :user_warning_enabled,
+                user_warning_max_strikes = :user_warning_max_strikes,
+                user_warning_auto_block = :user_warning_auto_block
              WHERE id = 1'
         )->execute($params);
 
@@ -968,6 +1030,24 @@ final class SecurityShieldService
             ], $settings, $forceAlert);
         }
 
+        // Sistema de 3 Alertas na tela do usuario + bloqueio automatico no limite
+        $userWarning = null;
+        if (!empty($settings['user_warning_enabled']) && in_array($category, self::STRIKE_CATEGORIES, true)) {
+            $userWarning = $this->issueUserWarningStrike(
+                $userId > 0 ? $userId : null,
+                $userName !== null ? (string) $userName : null,
+                $userEmail !== null ? (string) $userEmail : null,
+                $ip,
+                $category,
+                $eventUid,
+                (string) ($eventData['route'] ?? $request->path),
+                $settings
+            );
+            if ($userWarning !== null) {
+                self::$lastIssuedWarning = $userWarning;
+            }
+        }
+
         // Limpeza probabilistica leve (1 em cada 250 eventos) conforme politica de retencao LGPD
         if (random_int(1, 250) === 1) {
             $this->runRetentionCleanup((int) ($settings['retention_days'] ?? 90));
@@ -980,6 +1060,337 @@ final class SecurityShieldService
             'risk_level' => $riskLevel,
             'action_taken' => $actionTaken,
             'incident_id' => $incidentId,
+            'user_warning' => $userWarning,
+        ];
+    }
+
+    /**
+     * Emite alerta progressivo na tela do usuario (1/3, 2/3, 3/3) para tentativas
+     * reais de invasao/acesso indevido e bloqueia automaticamente no 3o alerta.
+     * Nunca aplica strike em administradores, IPs liberados ou sinal isolado de DevTools.
+     *
+     * @param array<string,mixed> $settings
+     * @return array<string,mixed>|null
+     */
+    private function issueUserWarningStrike(
+        ?int $userId,
+        ?string $userName,
+        ?string $userEmail,
+        string $ip,
+        string $category,
+        string $eventUid,
+        string $route,
+        array $settings
+    ): ?array {
+        try {
+            $pdo = Db::connection();
+
+            // Nunca aplica alerta/bloqueio contra contas de administrador
+            if ($userId !== null && $userId > 0) {
+                $rStmt = $pdo->prepare('SELECT role, status FROM users WHERE id = :id LIMIT 1');
+                $rStmt->execute(['id' => $userId]);
+                $uRow = $rStmt->fetch();
+                if (is_array($uRow) && ($uRow['role'] ?? '') === 'admin') {
+                    return null;
+                }
+            }
+
+            // Nunca aplica contra IP na Allowlist
+            if ($this->checkIpStatus($ip)['status'] === 'allowed') {
+                return null;
+            }
+
+            $maxStrikes = max(1, min(10, (int) ($settings['user_warning_max_strikes'] ?? 3)));
+            $autoBlock = !empty($settings['user_warning_auto_block']);
+
+            // Cooldown de 15s para evitar que 2 requisicoes simultaneas da mesma acao contem como 2 ou 3 alertas
+            if ($userId !== null && $userId > 0) {
+                $recentStmt = $pdo->prepare(
+                    'SELECT * FROM security_user_warnings
+                     WHERE user_id = :uid AND created_at >= DATE_SUB(NOW(), INTERVAL 15 SECOND)
+                     ORDER BY id DESC LIMIT 1'
+                );
+                $recentStmt->execute(['uid' => $userId]);
+            } else {
+                $recentStmt = $pdo->prepare(
+                    'SELECT * FROM security_user_warnings
+                     WHERE user_id IS NULL AND ip_address = :ip AND created_at >= DATE_SUB(NOW(), INTERVAL 15 SECOND)
+                     ORDER BY id DESC LIMIT 1'
+                );
+                $recentStmt->execute(['ip' => $ip]);
+            }
+            $recent = $recentStmt->fetch();
+            if (is_array($recent)) {
+                return $this->formatUserWarning($recent);
+            }
+
+            // Conta quantos alertas ja foram emitidos nas ultimas 24h
+            if ($userId !== null && $userId > 0) {
+                $cntStmt = $pdo->prepare(
+                    'SELECT COUNT(*) FROM security_user_warnings
+                     WHERE user_id = :uid AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)'
+                );
+                $cntStmt->execute(['uid' => $userId]);
+            } else {
+                $cntStmt = $pdo->prepare(
+                    'SELECT COUNT(*) FROM security_user_warnings
+                     WHERE user_id IS NULL AND ip_address = :ip AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)'
+                );
+                $cntStmt->execute(['ip' => $ip]);
+            }
+            $prevCount = (int) $cntStmt->fetchColumn();
+            $strike = min($maxStrikes, $prevCount + 1);
+            $reachedLimit = $strike >= $maxStrikes;
+            $willBlock = $reachedLimit && $autoBlock;
+
+            if ($willBlock) {
+                $title = "🔒 Acesso Bloqueado por Segurança ({$strike} de {$maxStrikes})";
+                $message = "O sistema ALISSON SECURITY SHIELD identificou {$maxStrikes} tentativas de acessar informações ou áreas restritas não disponíveis para usuários. Como os avisos anteriores não foram respeitados, seu acesso ao sistema foi bloqueado automaticamente. Caso acredite que houve engano, fale com o administrador.";
+            } elseif ($strike === $maxStrikes - 1 && $maxStrikes >= 2) {
+                $title = "🚨 Último Aviso de Segurança ({$strike} de {$maxStrikes})";
+                $message = "Vimos novamente que você está tentando acessar informações ou recursos restritos do sistema. Este é o seu ÚLTIMO AVISO: se houver mais 1 tentativa indevida, sua conta e seu acesso serão bloqueados automaticamente.";
+            } else {
+                $title = "⚠️ Alerta de Segurança ({$strike} de {$maxStrikes})";
+                $message = "O sistema identificou o que você está tentando fazer: uma tentativa de acesso a informações ou áreas não disponíveis para usuários foi detectada e registrada (IP, data, horário e conta). Pare imediatamente — ao atingir {$maxStrikes} alertas sem interromper, seu acesso ao sistema será bloqueado automaticamente.";
+            }
+
+            $pdo->prepare(
+                'INSERT INTO security_user_warnings
+                    (user_id, ip_address, strike_number, max_strikes, category, event_uid, title, message, blocked_account)
+                 VALUES (:uid, :ip, :strike, :max_s, :cat, :euid, :title, :msg, :blk)'
+            )->execute([
+                'uid' => $userId,
+                'ip' => $ip,
+                'strike' => $strike,
+                'max_s' => $maxStrikes,
+                'cat' => mb_strimwidth($category, 0, 60),
+                'euid' => mb_strimwidth($eventUid, 0, 40),
+                'title' => mb_strimwidth($title, 0, 200),
+                'msg' => $message,
+                'blk' => $willBlock ? 1 : 0,
+            ]);
+            $warnId = (int) $pdo->lastInsertId();
+
+            // Se atingiu o limite (3 de 3) com auto-bloqueio ativo, bloqueia conta + revoga sessoes + bloqueia IP
+            if ($willBlock) {
+                if ($userId !== null && $userId > 0) {
+                    $pdo->prepare("UPDATE users SET status = 'blocked' WHERE id = :uid AND role <> 'admin'")
+                        ->execute(['uid' => $userId]);
+                    $pdo->prepare('DELETE FROM api_tokens WHERE user_id = :uid')->execute(['uid' => $userId]);
+                    $pdo->prepare('UPDATE security_sessions SET revoked_at = NOW() WHERE user_id = :uid AND revoked_at IS NULL')
+                        ->execute(['uid' => $userId]);
+                }
+
+                // Bloqueio temporario do IP (120 min) para impedir novas tentativas imediatas
+                $this->addIpRule(
+                    $ip,
+                    'block',
+                    "Bloqueio automático após {$strike}/{$maxStrikes} alertas de tentativa de invasão ({$category})",
+                    false,
+                    120,
+                    null
+                );
+
+                // Notifica o ADM com Pop-up + Notificacoes + Push PWA
+                try {
+                    $who = $userEmail ? "{$userName} ({$userEmail})" : "Visitante IP {$ip}";
+                    (new NotificacaoService())->criarSegurancaNotificacao(
+                        "🔒 Acesso bloqueado automaticamente ({$strike}/{$maxStrikes} alertas)",
+                        "{$who} insistiu em acessar recursos restritos ({$category}) após os avisos na tela e teve o acesso bloqueado automaticamente.",
+                        [
+                            'event_uid' => $eventUid,
+                            'category' => $category,
+                            'ip_address' => $ip,
+                            'route' => $route,
+                            'risk_score' => 98,
+                            'risk_level' => 'critical',
+                            'action_taken' => 'auto_blocked_3_strikes',
+                            'cliente_nome' => $userName,
+                            'cliente_email' => $userEmail,
+                            'show_popup' => true,
+                        ],
+                        !empty($settings['notify_push'])
+                    );
+                } catch (Throwable) {
+                }
+            }
+
+            return [
+                'id' => $warnId,
+                'user_id' => $userId,
+                'ip_address' => $ip,
+                'strike_number' => $strike,
+                'max_strikes' => $maxStrikes,
+                'category' => $category,
+                'event_uid' => $eventUid,
+                'title' => $title,
+                'message' => $message,
+                'blocked_account' => $willBlock,
+                'acknowledged_at' => null,
+                'created_at' => date('Y-m-d H:i:s'),
+            ];
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /** @return array<string,mixed>|null */
+    public function getPendingUserWarning(?int $userId, string $ip): ?array
+    {
+        $this->ensureTables();
+        try {
+            $pdo = Db::connection();
+            if ($userId !== null && $userId > 0) {
+                // Admin nunca recebe modal de bloqueio
+                $rStmt = $pdo->prepare('SELECT role FROM users WHERE id = :id LIMIT 1');
+                $rStmt->execute(['id' => $userId]);
+                if (($rStmt->fetchColumn() ?: '') === 'admin') {
+                    return null;
+                }
+
+                $stmt = $pdo->prepare(
+                    'SELECT * FROM security_user_warnings
+                     WHERE (user_id = :uid OR (user_id IS NULL AND ip_address = :ip))
+                       AND (acknowledged_at IS NULL OR blocked_account = 1)
+                       AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+                     ORDER BY blocked_account DESC, id DESC
+                     LIMIT 1'
+                );
+                $stmt->execute(['uid' => $userId, 'ip' => $ip]);
+            } else {
+                $stmt = $pdo->prepare(
+                    'SELECT * FROM security_user_warnings
+                     WHERE ip_address = :ip
+                       AND (acknowledged_at IS NULL OR blocked_account = 1)
+                       AND created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR)
+                     ORDER BY blocked_account DESC, id DESC
+                     LIMIT 1'
+                );
+                $stmt->execute(['ip' => $ip]);
+            }
+            $row = $stmt->fetch();
+            return is_array($row) ? $this->formatUserWarning($row) : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    public function acknowledgeUserWarning(int $warningId, ?int $userId, string $ip): bool
+    {
+        $this->ensureTables();
+        try {
+            $pdo = Db::connection();
+            if ($userId !== null && $userId > 0) {
+                $stmt = $pdo->prepare(
+                    'UPDATE security_user_warnings SET acknowledged_at = NOW()
+                     WHERE id = :id AND (user_id = :uid OR ip_address = :ip) AND blocked_account = 0'
+                );
+                $stmt->execute(['id' => $warningId, 'uid' => $userId, 'ip' => $ip]);
+            } else {
+                $stmt = $pdo->prepare(
+                    'UPDATE security_user_warnings SET acknowledged_at = NOW()
+                     WHERE id = :id AND ip_address = :ip AND blocked_account = 0'
+                );
+                $stmt->execute(['id' => $warningId, 'ip' => $ip]);
+            }
+            return $stmt->rowCount() > 0;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /** @return array<int,array<string,mixed>> */
+    public function listRecentWarnings(int $limit = 80): array
+    {
+        $this->ensureTables();
+        try {
+            $stmt = Db::connection()->prepare(
+                'SELECT w.*, u.name AS user_name, u.email AS user_email, u.status AS user_status
+                 FROM security_user_warnings w
+                 LEFT JOIN users u ON u.id = w.user_id
+                 ORDER BY w.id DESC
+                 LIMIT :lim'
+            );
+            $stmt->bindValue('lim', max(10, min(200, $limit)), PDO::PARAM_INT);
+            $stmt->execute();
+            $out = [];
+            foreach ($stmt->fetchAll() as $r) {
+                $item = $this->formatUserWarning($r);
+                $item['user_name'] = $r['user_name'] ?? null;
+                $item['user_email'] = $r['user_email'] ?? null;
+                $item['user_status'] = $r['user_status'] ?? null;
+                $out[] = $item;
+            }
+            return $out;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /** Zera os alertas de um usuario/IP e opcionalmente desbloqueia a conta e o IP (revisao de falso positivo). */
+    public function resetUserWarnings(
+        ?int $userId,
+        ?string $ip,
+        bool $unblockAccount,
+        int $adminId,
+        string $adminName,
+        string $adminIp
+    ): int {
+        $this->ensureTables();
+        $pdo = Db::connection();
+        $deleted = 0;
+
+        if ($userId !== null && $userId > 0) {
+            $stmt = $pdo->prepare('DELETE FROM security_user_warnings WHERE user_id = :uid');
+            $stmt->execute(['uid' => $userId]);
+            $deleted += $stmt->rowCount();
+            if ($unblockAccount) {
+                $pdo->prepare("UPDATE users SET status = 'active' WHERE id = :uid AND status = 'blocked'")
+                    ->execute(['uid' => $userId]);
+            }
+        }
+        if ($ip !== null && trim($ip) !== '') {
+            $cleanIp = trim($ip);
+            $stmt = $pdo->prepare('DELETE FROM security_user_warnings WHERE ip_address = :ip');
+            $stmt->execute(['ip' => $cleanIp]);
+            $deleted += $stmt->rowCount();
+            if ($unblockAccount) {
+                $pdo->prepare(
+                    "UPDATE security_ip_blocks SET unblocked_at = NOW(), unblocked_by = :by
+                     WHERE ip_address = :ip AND list_type = 'block' AND unblocked_at IS NULL"
+                )->execute(['by' => $adminId, 'ip' => $cleanIp]);
+            }
+        }
+
+        $this->recordAuditLog(
+            $adminId,
+            $adminName,
+            'reset_user_warnings',
+            'security_user_warnings',
+            $userId !== null ? (string) $userId : $ip,
+            ['user_id' => $userId, 'ip' => $ip, 'unblock' => $unblockAccount, 'deleted' => $deleted],
+            $adminIp
+        );
+
+        return $deleted;
+    }
+
+    /** @param array<string,mixed> $r @return array<string,mixed> */
+    private function formatUserWarning(array $r): array
+    {
+        return [
+            'id' => (int) $r['id'],
+            'user_id' => $r['user_id'] !== null ? (int) $r['user_id'] : null,
+            'ip_address' => (string) $r['ip_address'],
+            'strike_number' => (int) $r['strike_number'],
+            'max_strikes' => (int) $r['max_strikes'],
+            'category' => (string) $r['category'],
+            'event_uid' => (string) $r['event_uid'],
+            'title' => (string) $r['title'],
+            'message' => (string) $r['message'],
+            'blocked_account' => (bool) $r['blocked_account'],
+            'acknowledged_at' => $r['acknowledged_at'] !== null ? (string) $r['acknowledged_at'] : null,
+            'created_at' => (string) $r['created_at'],
         ];
     }
 
@@ -1415,6 +1826,10 @@ final class SecurityShieldService
 
             $stmt4 = $pdo->exec('UPDATE security_ip_blocks SET unblocked_at = NOW() WHERE list_type = "block" AND is_permanent = 0 AND unblocked_at IS NULL AND expires_at IS NOT NULL AND expires_at <= NOW()');
             $deleted['expired_blocks'] = is_int($stmt4) ? $stmt4 : 0;
+
+            $stmt5 = $pdo->prepare('DELETE FROM security_user_warnings WHERE created_at < DATE_SUB(NOW(), INTERVAL :d DAY)');
+            $stmt5->bindValue('d', $days, PDO::PARAM_INT);
+            $stmt5->execute();
         } catch (Throwable) {
         }
         return $deleted;
@@ -1541,7 +1956,7 @@ final class SecurityShieldService
         $this->recordAuditLog($adminId, $adminName, 'disable_admin_2fa', 'security_settings', '1', ['enabled' => false], $ip);
     }
 
-    private function resolveUserIdFromBearer(Request $request): int
+    public function resolveUserIdFromBearer(Request $request): int
     {
         $token = $request->bearerToken();
         if ($token === null) {

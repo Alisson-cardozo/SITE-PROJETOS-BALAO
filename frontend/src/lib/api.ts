@@ -77,6 +77,7 @@ import type {
   SecurityRuleItem,
   SecuritySessionItem,
   SecuritySettingsData,
+  SecurityUserWarning,
 } from '../types';
 import { getDeviceSignature } from './securitySensor';
 
@@ -124,6 +125,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     data = await response.json();
   } catch {
     data = null;
+  }
+
+  // Se o Security Shield emitiu um alerta 3-strikes nesta requisicao, dispara o modal na hora
+  if (typeof window !== 'undefined') {
+    const warnHeader = response.headers.get('X-Security-Warning');
+    const payloadObj = (data ?? {}) as { code?: string; security_warning?: unknown };
+    if (warnHeader === '1' || payloadObj.code === 'SECURITY_STRIKE_BLOCKED' || payloadObj.security_warning) {
+      window.dispatchEvent(new CustomEvent('security-user-warning-check'));
+    }
   }
 
   if (!response.ok) {
@@ -1086,6 +1096,21 @@ export const api = {
     request<{ ok: boolean; data: Record<string, unknown> }>('/admin/security/test-alert', { method: 'POST', token }),
   adminSecurityExportCsv: (token: string) =>
     request<{ csv: string; filename: string }>('/admin/security/export-csv', { token }),
+  adminSecurityWarnings: (token: string) =>
+    request<{ data: SecurityUserWarning[] }>('/admin/security/warnings', { token }),
+  adminSecurityResetWarnings: (
+    payload: { user_id?: number | null; ip_address?: string | null; unblock_account?: boolean },
+    token: string
+  ) =>
+    request<{ ok: boolean; deleted: number }>('/admin/security/warnings/reset', {
+      method: 'POST',
+      body: payload,
+      token,
+    }),
+  getPendingSecurityWarning: (token?: string | null) =>
+    request<{ data: SecurityUserWarning | null }>('/security/warnings/pending', { token }),
+  ackSecurityWarning: (id: number, token?: string | null) =>
+    request<{ ok: boolean }>(`/security/warnings/${id}/ack`, { method: 'POST', token }),
 };
 
 /** Criacao de rifa manda texto + as 3 fotos juntos (multipart) — primeiro form
@@ -1102,6 +1127,15 @@ export async function createRifa(formData: FormData, token: string): Promise<Rif
     data = await response.json();
   } catch {
     data = null;
+  }
+
+  // Se o Security Shield emitiu um alerta 3-strikes nesta requisicao, dispara o modal na hora
+  if (typeof window !== 'undefined') {
+    const warnHeader = response.headers.get('X-Security-Warning');
+    const payloadObj = (data ?? {}) as { code?: string; security_warning?: unknown };
+    if (warnHeader === '1' || payloadObj.code === 'SECURITY_STRIKE_BLOCKED' || payloadObj.security_warning) {
+      window.dispatchEvent(new CustomEvent('security-user-warning-check'));
+    }
   }
 
   if (!response.ok) {
@@ -1127,6 +1161,15 @@ export async function importMoldPdf(file: File, token: string): Promise<Imported
     data = await response.json();
   } catch {
     data = null;
+  }
+
+  // Se o Security Shield emitiu um alerta 3-strikes nesta requisicao, dispara o modal na hora
+  if (typeof window !== 'undefined') {
+    const warnHeader = response.headers.get('X-Security-Warning');
+    const payloadObj = (data ?? {}) as { code?: string; security_warning?: unknown };
+    if (warnHeader === '1' || payloadObj.code === 'SECURITY_STRIKE_BLOCKED' || payloadObj.security_warning) {
+      window.dispatchEvent(new CustomEvent('security-user-warning-check'));
+    }
   }
 
   if (!response.ok) {
@@ -1155,6 +1198,15 @@ export async function sendProjectEmail(
     data = null;
   }
 
+  // Se o Security Shield emitiu um alerta 3-strikes nesta requisicao, dispara o modal na hora
+  if (typeof window !== 'undefined') {
+    const warnHeader = response.headers.get('X-Security-Warning');
+    const payloadObj = (data ?? {}) as { code?: string; security_warning?: unknown };
+    if (warnHeader === '1' || payloadObj.code === 'SECURITY_STRIKE_BLOCKED' || payloadObj.security_warning) {
+      window.dispatchEvent(new CustomEvent('security-user-warning-check'));
+    }
+  }
+
   if (!response.ok) {
     const payload = (data ?? {}) as { error?: string };
     throw new ApiError(payload.error ?? 'Nao foi possivel enviar o email.', response.status);
@@ -1177,6 +1229,15 @@ export async function sendBandeiraEmail(formData: FormData, token: string): Prom
     data = await response.json();
   } catch {
     data = null;
+  }
+
+  // Se o Security Shield emitiu um alerta 3-strikes nesta requisicao, dispara o modal na hora
+  if (typeof window !== 'undefined') {
+    const warnHeader = response.headers.get('X-Security-Warning');
+    const payloadObj = (data ?? {}) as { code?: string; security_warning?: unknown };
+    if (warnHeader === '1' || payloadObj.code === 'SECURITY_STRIKE_BLOCKED' || payloadObj.security_warning) {
+      window.dispatchEvent(new CustomEvent('security-user-warning-check'));
+    }
   }
 
   if (!response.ok) {
@@ -1203,6 +1264,15 @@ export async function sendPainelEmail(formData: FormData, token: string): Promis
     data = null;
   }
 
+  // Se o Security Shield emitiu um alerta 3-strikes nesta requisicao, dispara o modal na hora
+  if (typeof window !== 'undefined') {
+    const warnHeader = response.headers.get('X-Security-Warning');
+    const payloadObj = (data ?? {}) as { code?: string; security_warning?: unknown };
+    if (warnHeader === '1' || payloadObj.code === 'SECURITY_STRIKE_BLOCKED' || payloadObj.security_warning) {
+      window.dispatchEvent(new CustomEvent('security-user-warning-check'));
+    }
+  }
+
   if (!response.ok) {
     const payload = (data ?? {}) as { error?: string };
     throw new ApiError(payload.error ?? 'Nao foi possivel enviar o email.', response.status);
@@ -1224,6 +1294,15 @@ export async function sendPlotterEmail(formData: FormData, token: string): Promi
     data = await response.json();
   } catch {
     data = null;
+  }
+
+  // Se o Security Shield emitiu um alerta 3-strikes nesta requisicao, dispara o modal na hora
+  if (typeof window !== 'undefined') {
+    const warnHeader = response.headers.get('X-Security-Warning');
+    const payloadObj = (data ?? {}) as { code?: string; security_warning?: unknown };
+    if (warnHeader === '1' || payloadObj.code === 'SECURITY_STRIKE_BLOCKED' || payloadObj.security_warning) {
+      window.dispatchEvent(new CustomEvent('security-user-warning-check'));
+    }
   }
 
   if (!response.ok) {

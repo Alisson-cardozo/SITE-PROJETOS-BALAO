@@ -586,6 +586,46 @@ final class SecurityShieldController
         return Response::json(['data' => $this->shield->issueExportTraceToken($userId, $module)]);
     }
 
+    /** Retorna aviso progressivo (1/3, 2/3, 3/3) pendente para exibicao na tela do usuario ou visitante. */
+    public function pendingUserWarning(Request $request): Response
+    {
+        $userId = $this->shield->resolveUserIdFromBearer($request);
+        $ip = $this->shield->resolveClientIp($request);
+        $warning = $this->shield->getPendingUserWarning($userId > 0 ? $userId : null, $ip);
+        return Response::json(['data' => $warning]);
+    }
+
+    /** Marca um alerta (1/3 ou 2/3) como ciente pelo usuario. Alertas 3/3 (bloqueio) permanecem ate revisao do ADM. */
+    public function ackUserWarning(Request $request): Response
+    {
+        $id = (int) ($request->param('id') ?? 0);
+        $userId = $this->shield->resolveUserIdFromBearer($request);
+        $ip = $this->shield->resolveClientIp($request);
+        $ok = $this->shield->acknowledgeUserWarning($id, $userId > 0 ? $userId : null, $ip);
+        return Response::json(['ok' => $ok]);
+    }
+
+    /** Lista todos os alertas progressivos (3-strikes) enviados para telas de usuarios/visitantes. */
+    public function adminWarnings(Request $request): Response
+    {
+        return Response::json(['data' => $this->shield->listRecentWarnings(100)]);
+    }
+
+    /** Permite ao ADM zerar os alertas de um usuario/IP e opcionalmente desbloquear a conta/IP. */
+    public function adminResetWarnings(Request $request): Response
+    {
+        $rawUid = $request->input('user_id');
+        $userId = $rawUid !== null && (int) $rawUid > 0 ? (int) $rawUid : null;
+        $ip = is_string($request->input('ip_address')) ? trim((string) $request->input('ip_address')) : null;
+        $unblock = (bool) ($request->input('unblock_account') ?? true);
+        if ($userId === null && ($ip === null || $ip === '')) {
+            return Response::json(['error' => 'Informe o usuário ou o IP para zerar os alertas.'], 422);
+        }
+        $admin = $this->adminMeta($request);
+        $deleted = $this->shield->resetUserWarnings($userId, $ip, $unblock, $admin['id'], $admin['name'], $admin['ip']);
+        return Response::json(['ok' => true, 'deleted' => $deleted]);
+    }
+
     /** @param array<string,mixed> $r @return array<string,mixed> */
     private function formatEvent(array $r): array
     {

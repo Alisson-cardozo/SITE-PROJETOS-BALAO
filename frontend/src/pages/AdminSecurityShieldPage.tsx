@@ -39,6 +39,7 @@ import type {
   SecurityRuleItem,
   SecuritySessionItem,
   SecuritySettingsData,
+  SecurityUserWarning,
 } from '../types';
 import './AdminSecurityShieldPage.css';
 
@@ -110,6 +111,7 @@ export function AdminSecurityShieldPage() {
 
   const [incidents, setIncidents] = useState<SecurityIncidentItem[]>([]);
   const [sessions, setSessions] = useState<SecuritySessionItem[]>([]);
+  const [userWarnings, setUserWarnings] = useState<SecurityUserWarning[]>([]);
   const [blocks, setBlocks] = useState<SecurityIpBlockItem[]>([]);
   const [honeypots, setHoneypots] = useState<SecurityHoneypotItem[]>([]);
   const [rules, setRules] = useState<SecurityRuleItem[]>([]);
@@ -183,12 +185,14 @@ export function AdminSecurityShieldPage() {
         if (targetTab === 'events') {
           await loadEvents(1);
         } else if (targetTab === 'incidents') {
-          const [incRes, sesRes] = await Promise.all([
+          const [incRes, sesRes, warnRes] = await Promise.all([
             api.adminSecurityIncidents(token),
             api.adminSecuritySessions(token),
+            api.adminSecurityWarnings(token),
           ]);
           setIncidents(incRes.data ?? []);
           setSessions(sesRes.data ?? []);
+          setUserWarnings(warnRes.data ?? []);
         } else if (targetTab === 'blocks') {
           const [blkRes, hpRes] = await Promise.all([
             api.adminSecurityBlocks(token),
@@ -458,6 +462,27 @@ export function AdminSecurityShieldPage() {
       await loadTabDetails('incidents');
     } catch (err) {
       showMsg('err', err instanceof ApiError ? err.message : 'Erro ao revogar sessão.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResetUserWarnings(w: SecurityUserWarning) {
+    if (!token) return;
+    setBusy(true);
+    try {
+      await api.adminSecurityResetWarnings(
+        {
+          user_id: w.user_id,
+          ip_address: w.ip_address,
+          unblock_account: true,
+        },
+        token
+      );
+      showMsg('ok', 'Alertas zerados e acesso/IP desbloqueado com sucesso.');
+      await Promise.all([loadTabDetails('incidents'), loadOverview()]);
+    } catch (err) {
+      showMsg('err', err instanceof ApiError ? err.message : 'Erro ao zerar alertas.');
     } finally {
       setBusy(false);
     }
@@ -1234,6 +1259,80 @@ export function AdminSecurityShieldPage() {
 
           <div className="shield-card">
             <h3>
+              <ShieldAlert size={16} color="#fbbf24" /> Alertas Enviados na Tela de Usuários (Sistema 3 Alertas — {userWarnings.length})
+            </h3>
+            <p style={{ margin: 0, fontSize: '0.8rem', color: '#94a3b8' }}>
+              Mostra cada aviso exibido diretamente na tela de quem tentou acessar áreas restritas (1/3, 2/3 e 3/3 com bloqueio automático).
+            </p>
+            <div className="shield-table-wrap">
+              <table className="shield-table">
+                <thead>
+                  <tr>
+                    <th>Data</th>
+                    <th>Usuário / IP</th>
+                    <th>Alerta</th>
+                    <th>Motivo</th>
+                    <th>Status</th>
+                    <th>Ação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {userWarnings.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', padding: '18px', color: '#64748b' }}>
+                        Nenhum alerta progressivo disparado na tela de usuários até o momento.
+                      </td>
+                    </tr>
+                  ) : (
+                    userWarnings.map((w) => (
+                      <tr key={w.id}>
+                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(w.created_at)}</td>
+                        <td>
+                          {w.user_name ? (
+                            <>
+                              <strong>{w.user_name}</strong>
+                              <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{w.user_email}</div>
+                            </>
+                          ) : (
+                            <span style={{ color: '#94a3b8' }}>Visitante</span>
+                          )}
+                          <code style={{ fontSize: '0.72rem' }}>{w.ip_address}</code>
+                        </td>
+                        <td>
+                          <span className={`shield-badge ${w.blocked_account ? 'risk-critical' : w.strike_number >= w.max_strikes - 1 ? 'risk-high' : 'risk-moderate'}`}>
+                            {w.strike_number} de {w.max_strikes}
+                          </span>
+                        </td>
+                        <td>{CATEGORY_LABEL[w.category] ?? w.category}</td>
+                        <td>
+                          {w.blocked_account ? (
+                            <span className="shield-badge risk-critical">Bloqueado automaticamente</span>
+                          ) : w.acknowledged_at ? (
+                            <span className="shield-badge status-ok">Ciente em {fmtDate(w.acknowledged_at)}</span>
+                          ) : (
+                            <span className="shield-badge status-warning">Pendente na tela</span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="shield-btn sm"
+                            disabled={busy}
+                            onClick={() => void handleResetUserWarnings(w)}
+                          >
+                            Zerar alertas / Desbloquear
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="shield-card">
+            <h3>
               <KeyRound size={16} color="#38bdf8" /> Sessões Monitoradas &amp; Revogação Imediata ({sessions.length})
             </h3>
             <div className="shield-table-wrap">
@@ -1548,14 +1647,29 @@ export function AdminSecurityShieldPage() {
                 <span>Nível mínimo para gerar alertas (Pop-up / Notificações / Push)</span>
                 <select
                   className="shield-select"
-                  value={settingsDraft.alert_min_risk}
-                  onChange={(e) => setSettingsDraft({ ...settingsDraft, alert_min_risk: e.target.value as SecurityRiskLevel })}
+                  value={settingsDraft.alert_min_level ?? settingsDraft.alert_min_risk ?? 'high'}
+                  onChange={(e) => {
+                    const val = e.target.value as SecurityRiskLevel;
+                    setSettingsDraft({ ...settingsDraft, alert_min_level: val, alert_min_risk: val });
+                  }}
                 >
                   <option value="critical">Apenas Crítico (75–100)</option>
                   <option value="high">Alto e Crítico (50–100)</option>
                   <option value="moderate">Moderado, Alto e Crítico (25–100)</option>
                   <option value="low">Todos os níveis (0–100)</option>
                 </select>
+              </label>
+
+              <label className="shield-field">
+                <span>Alertas na tela do invasor antes de bloquear</span>
+                <input
+                  type="number"
+                  className="shield-input"
+                  min={1}
+                  max={10}
+                  value={settingsDraft.user_warning_max_strikes ?? 3}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, user_warning_max_strikes: Number(e.target.value) })}
+                />
               </label>
 
               <label className="shield-field">
@@ -1668,6 +1782,22 @@ export function AdminSecurityShieldPage() {
                   type="checkbox"
                   checked={settingsDraft.notify_email}
                   onChange={(e) => setSettingsDraft({ ...settingsDraft, notify_email: e.target.checked })}
+                />
+              </label>
+              <label className="shield-toggle-row">
+                <span>Avisar invasor na tela (1/3, 2/3, 3/3)</span>
+                <input
+                  type="checkbox"
+                  checked={settingsDraft.user_warning_enabled ?? true}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, user_warning_enabled: e.target.checked })}
+                />
+              </label>
+              <label className="shield-toggle-row">
+                <span>Bloquear conta/IP automaticamente no 3º alerta</span>
+                <input
+                  type="checkbox"
+                  checked={settingsDraft.user_warning_auto_block ?? true}
+                  onChange={(e) => setSettingsDraft({ ...settingsDraft, user_warning_auto_block: e.target.checked })}
                 />
               </label>
             </div>
